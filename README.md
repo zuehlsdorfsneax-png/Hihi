@@ -15,6 +15,100 @@ Grundlage ist der *TRAID-Entwicklungsfahrplan* (Stand 01.12.2026): Geld als `Dec
 
 ---
 
+## 0. Echtzeittest auf deinem PC – Schritt für Schritt
+
+Ziel: TRAID läuft auf deinem Windows-PC dauerhaft im **Testbetrieb**:
+- **echte Börsenkurse live**, aber nur gerechnetes Geld (beliebiger Betrag, auch 0,10 €, nichts einzahlen)
+- jeden Tag ein **Bericht**: was passiert ist, was schieflief und was TRAID daraus lernt
+
+**1. Programm holen.** Zwei Wege:
+- **Fertige EXE (empfohlen):** Auf GitHub im Repository → *Actions* → *Windows-Build* → neuester grüner Lauf → unten das Artefakt **TRAID-Windows** herunterladen. Darin liegen `TRAID-Setup.exe` (Installer), `TRAID-portable.zip` (ohne Installation) und `SHA256SUMS.txt`. Bei einem Versions-Tag `v…` erscheint alles zusätzlich unter *Releases*.
+  - Jeder Build wird auf einem echten Windows-Rechner gebaut. Vor dem Hochladen prüft ein Selbsttest die fertige EXE: Bibliotheken, Oberfläche, Rechenkern und eine Live-Simulation mit 0,10 €.
+  - Windows-SmartScreen kann beim ersten Start warnen, weil die EXE nicht signiert ist: „Weitere Informationen → Trotzdem ausführen“.
+- **Aus dem Quellcode:** siehe Abschnitt 1, dann `main.py` starten.
+
+**2. Einrichtungsassistent** (öffnet sich beim ersten Start):
+
+| Schritt | Auswahl |
+|---|---|
+| Wie soll TRAID handeln? | **Testbetrieb mit virtuellem Geld** |
+| Mit welchem Betrag? | beliebig, z. B. 0,10 €, 10 € oder 1.000 €. Bei Kleinstbeträgen **„Gebührenfrei (Test)“** wählen, sonst frisst 1 € Gebühr alles (der Assistent warnt). |
+| Was darf TRAID kaufen? | Häkchen setzen (Tabelle unten). Die Gesamtrisiko-Anzeige und gemessene Werte helfen bei der Wahl. |
+
+Dann „Automatisch weitermachen“ anhaken und **Speichern und Autopilot starten** klicken.
+
+**3. Laufen lassen.**
+- TRAID prüft nach jedem Börsenschluss und handelt zur nächsten Eröffnung.
+- Der PC muss laufen; Energiesparmodus aus.
+- Damit TRAID nach jedem Windows-Start von selbst weitermacht:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\autostart_windows.ps1
+```
+
+**4. Auswerten.**
+- **Übersicht:** Depotwert, Gewinn/Verlust, was TRAID gerade macht und warum.
+- **Charts:** Kurse mit Kauf-▲ und Verkauf-▼ Markierungen.
+- **Berichte:** ein Bericht pro Tag mit „Was lief schief?“ samt Tipps. Wiederkehrende Probleme werden über mehrere Tage erkannt.
+- **± Testbetrag ändern:** virtuell nachlegen oder abheben. Das zählt nicht als Gewinn oder Verlust.
+- **Bei Problemen:** *Berichte → Diagnosepaket erstellen*. Das ergibt eine ZIP mit Protokollen und Berichten, ohne Passwörter oder Schlüssel, zum Weitergeben.
+
+**5. Später mit echtem Geld (optional).**
+- *Einstellungen → Echtes Geld / Broker verbinden*: Broker wählen (Interactive Brokers oder Alpaca), **erst das Demokonto**, dann „Verbindung testen“. Der Test liest nur den Kontostand und sendet keine Aufträge.
+- **Budget-Deckel** setzen, z. B. 20 €. Mehr setzt TRAID nie ein, egal wie viel auf dem Konto liegt.
+- Echtgeld startet nur mit Häkchen und dem eingetippten Wort `ECHTGELD`.
+- Voraussetzungen: eigenes Depot mit API-Zugang (ab 18), siehe Abschnitt 7.
+
+### Risiko zum Ankreuzen
+
+| Häkchen | Was TRAID dann kaufen darf | Risiko |
+|---|---|---|
+| Geldmarkt-ETF | Xtrackers EUR Overnight (XEON) – wie Tagesgeld | sehr sicher |
+| Euro-Staatsanleihen | iShares Core € Govt Bond (EUNH) | sicher |
+| Gold | Xetra-Gold (4GLD) | mittel |
+| Aktien weltweit (ETFs) | iShares Core MSCI World (EUNL) + Schwellenländer (IS3N) | mittel |
+| Einzelaktien | SAP, Siemens, Allianz, Telekom, Munich Re | riskant |
+| Krypto | Bitcoin, Ether (in EUR, gehandelt zu Xetra-Zeiten) | sehr riskant |
+| + Short | auf fallende Kurse setzen | erhöht |
+| + Hebel 2x | Kredit, doppelte Schwankung, Zinsen | stark erhöht |
+| + kurzfristige Strategien | mehr Handel | im Test schlechter |
+
+Schnellwahl im Assistenten, gemessen mit echten Tageskursen vom 02.01.2018 bis 30.11.2026:
+- 10.000 € Start, 1 € je Auftrag, vor Steuern
+- Autopilot gegen einfaches Halten derselben Werte
+- **keine Vorhersage**
+
+| Schnellwahl | Autopilot | Einfach Halten |
+|---|---|---|
+| Nur sehr sicher (Geldmarkt, Anleihen, Gold) | 4,9 % p. a., Einbruch max. −6 % | 4,5 %, −12 % |
+| **Ausgewogen** (Anleihen, Gold, Aktien-ETFs) – empfohlen | **9,3 %, −14 %** | 8,0 %, −19 % |
+| Mehr Wachstum (+ Einzelaktien) | 8,5 %, −28 % | 11,7 %, −35 % |
+| Auch mal Risiko (+ Krypto) | 12,5 %, −28 % | 16,2 %, −38 % |
+
+Zusatz-Häkchen, gemessen auf dem riskanten Korb (Basis 12,5 % p. a., Einbruch −28 %):
+
+| Zusatz | Rendite p. a. | Einbruch | Bemerkung |
+|---|---|---|---|
+| Short | 12,4 % | −28 % | kein Vorteil |
+| Hebel 2x | 16,3 % | **−51 %** | 13.125 € Kreditzinsen auf 10.000 € |
+| Kurzfristig | 6,1 % | −43 % | deutlich schlechter |
+
+**Alle drei zusammen ergaben −5,1 % pro Jahr und −72 % Einbruch.** Deshalb sind sie standardmäßig aus.
+
+### Was TRAID protokolliert und wie es „lernt“
+
+- **Jede Order** speichert, warum sie entstand (Strategie und Signal), den Kurs bei der Entscheidung, den Ausführungskurs und die Gebühr. Der Bericht zeigt daraus die **Ausführungsqualität (Slippage)**.
+- **Jede Ablehnung** speichert ihren Grund. Der Bericht gruppiert sie (z. B. „Geld reicht nicht“, „Kurse veraltet“, „Börse geschlossen“) und gibt einen **Tipp**.
+- **Datenprobleme**, verpasste Kerzen (PC im Ruhezustand), Risikosperren und Programmfehler erscheinen als Auffälligkeiten.
+- Das **Lernjournal** (`journal.jsonl` je Lauf) erkennt Probleme, die an mehreren Tagen wiederkehren.
+- **Der Autopilot lernt aus seinen eigenen Wechseln:**
+  - Jeder Strategiewechsel wird nach 3 Monaten geprüft: Hat er sich gegenüber der alten Strategie gelohnt?
+  - Lagen die letzten Wechsel überwiegend daneben, wechselt er künftig vorsichtiger (höhere Schwelle). Lagen sie richtig, wird er wieder etwas mutiger.
+- **Ehrlicher Vergleich:** Der Bericht vergleicht jeden Tag mit „einfach Halten derselben Werte seit Start“.
+- Alle Protokolle liegen unter `%LOCALAPPDATA%\TRAID\` (`reports\`, `logs\`, `data\traid.db`).
+
+---
+
 ## 1. Installation (Windows 10/11, 64 Bit)
 
 1. **Python 3.13 (64 Bit)** von python.org installieren (Haken bei „Add python.exe to PATH“).
@@ -230,6 +324,17 @@ CSV-Format laut Fahrplan: `instrument_id;session_date;open;high;low;close;volume
 
 ## 9. EXE und Installer bauen (Windows)
 
+**Automatisch:** Bei jedem Push baut GitHub Actions (`.github/workflows/windows-build.yml`) auf `windows-latest`:
+1. Tests
+2. EXE
+3. Selbsttest der fertigen EXE (`TRAID.exe selftest`)
+4. Installer
+5. Prüfsummen
+
+Das Ergebnis liegt als Artefakt **TRAID-Windows** am jeweiligen Lauf. Ein Tag `v1.2.0` erzeugt zusätzlich ein GitHub-Release.
+
+**Lokal:**
+
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1
 ```
@@ -271,7 +376,10 @@ traid/
   strategies/              rules.py (Trend, Mean Reversion, Ausbruch, RSI, …), ml.py
   strategies/auto.py       Autopilot (Schatten-Depots, walk-forward-Auswahl)
   strategies/robust.py     Trendfilter mit Risikosteuerung, Momentum-Rotation
-  ui/                      Tkinter-Oberfläche: Übersicht, Charts, Assistent, Expertenansichten
+  report.py                Tagesberichte, Auffälligkeiten mit Tipps, Lernjournal
+  diagnostics.py           Diagnosepaket (ZIP ohne Schlüssel)
+  ui/                      Tkinter-Oberfläche: Übersicht, Charts, Berichte, Assistent, Broker verbinden, Expertenansichten
+.github/workflows/         Windows-Build mit Selbsttest der EXE
 tests/                     pytest
 TRAID.spec, installer/     PyInstaller und Inno Setup
 ```

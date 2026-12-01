@@ -39,8 +39,12 @@ def is_risk_reducing(pos_before: Decimal, delta: Decimal) -> bool:
 class RiskManager:
     def __init__(self, cfg: RiskConfig, fee_profile: FeeProfile, calendar: MarketCalendar,
                  allow_short: bool, allow_fractional: bool, min_order_value: float = 1.0,
-                 sell_fee_reserve: bool = True, enforce_hours: bool = True):
+                 sell_fee_reserve: bool = True, enforce_hours: bool = True,
+                 capital_limit: Decimal | None = None, managed_symbols: list[str] | None = None):
         self.cfg = cfg
+        #: Budget-Deckel: so viel Kapital (vor Hebel) darf TRAID in seinen Werten einsetzen
+        self.capital_limit = capital_limit if capital_limit and capital_limit > 0 else None
+        self.managed_symbols = set(managed_symbols or [])
         self.fees = fee_profile
         self.calendar = calendar
         self.allow_short = allow_short
@@ -241,6 +245,14 @@ class RiskManager:
         if not cash_only_long and gross_after > leverage_limit * D("1.0001"):
             return RiskDecision(False, f"Hebel wäre {gross_after / equity:.2f}x > erlaubt "
                                        f"{self.max_leverage:.2f}x")
+        if self.capital_limit is not None:
+            managed = self.managed_symbols | {order.symbol}
+            used = abs(after) * ref_price + sum((abs(q) * prices.get(s, ref_price) for s, q in projected.items()
+                                                 if s != order.symbol and s in managed), ZERO)
+            cap = self.capital_limit * self.max_leverage
+            if used > cap * D("1.0001"):
+                return RiskDecision(False, f"Budget-Deckel: TRAID würde {fmt_money(used, snap.currency)} einsetzen, "
+                                           f"erlaubt sind {fmt_money(cap, snap.currency)}")
 
         if self.max_leverage <= 1 and order.side is Side.BUY:
             fee = self.fees.fee(notional)

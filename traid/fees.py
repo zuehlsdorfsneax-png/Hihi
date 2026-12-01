@@ -7,7 +7,7 @@ aktuelle Preisverzeichnis des Brokers.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import ROUND_DOWN, Decimal
 
 from .money import CENT, ZERO, D, cents, price
 
@@ -124,4 +124,4 @@ def affordable_notional(cash, fee_profile: FeeProfile, sell_reserve: bool = True
     # Sicherheitsprüfung wegen Stufen (Mindestprovision / free_from)
     while value > 0 and value + fee_profile.fee(value) * (2 if sell_reserve else 1) > cash:
         value -= CENT
-    return cents(max(value, ZERO))
+    return max(value, ZERO).quantize(CENT, rounding=ROUND_DOWN)   # nie aufrunden: sonst fehlt ein halber Cent

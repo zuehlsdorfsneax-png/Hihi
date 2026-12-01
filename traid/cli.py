@@ -279,6 +279,96 @@ def cmd_strategies(args) -> int:
     return 0
 
 
+def cmd_selftest(args) -> int:
+    """Prüft das installierte Programm (auch die EXE): Bibliotheken, Oberfläche, Rechenkern, Datenbank."""
+    import json
+    import tempfile
+    import time
+    import traceback
+    from datetime import timedelta
+    results: dict = {"version": __version__, "frozen": bool(getattr(sys, "frozen", False)), "checks": {}}
+
+    def check(name, fn):
+        t0 = time.time()
+        try:
+            detail = fn()
+            results["checks"][name] = {"ok": True, "detail": detail, "s": round(time.time() - t0, 2)}
+        except Exception as exc:
+            results["checks"][name] = {"ok": False, "detail": f"{exc}", "trace": traceback.format_exc()[-1500:]}
+
+    def libs():
+        import matplotlib
+        import numpy
+        import sklearn
+        import ib_async  # noqa: F401
+        import keyring  # noqa: F401
+        from zoneinfo import ZoneInfo
+        ZoneInfo("Europe/Berlin")
+        ZoneInfo("America/New_York")
+        return f"numpy {numpy.__version__}, matplotlib {matplotlib.__version__}, sklearn {sklearn.__version__}"
+
+    def gui():
+        import tkinter as tk
+        from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg  # noqa: F401
+        root = tk.Tk()
+        root.withdraw()
+        version = root.tk.call("info", "patchlevel")
+        root.destroy()
+        return f"Tk {version}"
+
+    def backtest():
+        from .data.synthetic import SyntheticProvider
+        cfg = AppConfig(mode="backtest", symbols=["A", "B", "C"], interval="1d", starting_cash=10.0,
+                        fee_profile="zero")
+        cfg.autopilot.enabled = False
+        cal = make_calendar(cfg)
+        data = SyntheticProvider(cal, seed=1)
+        end = datetime(2026, 6, 1, tzinfo=timezone.utc)
+        bars = {s: [b for b in data.history(s, "1d", end - timedelta(days=900), end) if b.final] for s in cfg.symbols}
+        eng = TradingEngine(cfg, make_sim_broker(cfg, cal), None, create_strategy("autopilot", {"window": 120,
+                            "min_history": 60}), calendar=cal)
+        r = eng.run_backtest(bars)
+        if not r.fills:
+            raise RuntimeError("keine Ausführungen")
+        return f"{len(r.fills)} Ausführungen, Endwert {r.metrics['end_value']}"
+
+    def live_loop():
+        from .data.synthetic import SyntheticProvider
+        from .storage import Store
+        cfg = AppConfig(mode="paper", data_provider="synthetic", market="24/7", symbols=["A"], interval="1m",
+                        starting_cash=0.10, fee_profile="zero")
+        cfg.autopilot.enabled = False
+        cfg.strategy.name = "buy_hold"
+        cal = make_calendar(cfg)
+        clock = {"t": datetime(2026, 3, 2, tzinfo=timezone.utc)}
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Store(Path(tmp) / "selftest.db")
+            eng = TradingEngine(cfg, make_sim_broker(cfg, cal), SyntheticProvider(cal), create_strategy("buy_hold"),
+                                store=store, calendar=cal, clock=lambda: clock["t"])
+            eng.start_run()
+            eng.warmup()
+            for _ in range(5):
+                clock["t"] += timedelta(minutes=1)
+                eng.live_tick()
+            snap = eng.broker.account()
+            ok = store.integrity_ok() and store.ledger_balance(eng.run_id) == eng.broker.acct.cash
+            store.close()
+        if not snap.positions or not ok:
+            raise RuntimeError("Live-Simulation ohne Position oder Kassenbuch abweichend")
+        return f"0,10 € Testbetrag investiert: {snap.positions['A'].qty} Stück"
+
+    check("Bibliotheken", libs)
+    check("Oberfläche", gui)
+    check("Backtest mit Autopilot", backtest)
+    check("Live-Simulation mit Kleinstbetrag", live_loop)
+    results["ok"] = all(c["ok"] for c in results["checks"].values())
+    text = json.dumps(results, indent=2, ensure_ascii=False)
+    out = Path(args.out) if args.out else app_home() / "selftest.json"
+    out.write_text(text, encoding="utf-8")
+    print(text)
+    return 0 if results["ok"] else 1
+
+
 def cmd_gui(args) -> int:
     from .ui.app import main as gui_main
     gui_main()
@@ -358,6 +448,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     st = sub.add_parser("strategies", help="verfügbare Strategien")
     st.set_defaults(func=cmd_strategies)
+
+    stt = sub.add_parser("selftest", help="Programm prüfen (Bibliotheken, Oberfläche, Rechenkern)")
+    stt.add_argument("--out", help="Ergebnis als JSON-Datei")
+    stt.set_defaults(func=cmd_selftest)
 
     gui = sub.add_parser("gui", help="Windows-Oberfläche starten")
     gui.set_defaults(func=cmd_gui)

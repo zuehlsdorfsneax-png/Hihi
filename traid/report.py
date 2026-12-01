@@ -202,6 +202,9 @@ def analyze_day(store: Store, run_id: str, day: date, cfg: AppConfig, snapshot=N
         "fills": fills, "orders": len(orders), "rejected": len(rejected), "events": len(events),
         "findings": findings, "good": good, "learning": learning or {}, "tz": tz,
         "slippage_avg": (sum(s for s, _ in slips) / len(slips)) if slips else None,
+        # nur echte Aufträge: "Ziel 0" ohne Position heißt nur "nicht kaufen"
+        "pending": {s: t for s, t in snapshot.pending.items()
+                    if t is not None and (t != 0 or s in snapshot.account.positions)} if snapshot is not None else {},
     }
 
 
@@ -244,6 +247,9 @@ def render_markdown(a: dict, journal: list[dict] | None = None) -> str:
             lines.append(f"- … und {len(a['fills']) - 25} weitere")
     else:
         lines.append("- Keine Käufe oder Verkäufe – der Autopilot sah keinen Grund umzuschichten.")
+    for symbol, target in (a.get("pending") or {}).items():
+        action = "kaufen/aufstocken" if target and target > 0 else ("verkaufen" if target == 0 else "short")
+        lines.append(f"- Wartet auf die nächste Börsenöffnung: {symbol} {action}")
     lines.append(f"- {a['orders']} Aufträge, davon {a['rejected']} abgelehnt; {a['events']} Protokolleinträge")
     lines += ["", "## Was lief schief? (Auffälligkeiten mit Tipps)"]
     for f in a["findings"]:

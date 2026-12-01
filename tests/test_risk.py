@@ -119,3 +119,15 @@ def test_pdt_protection():
         r.on_fill("X", D(1), D(0), NOW + timedelta(minutes=1))
     d = r.check(o(Side.BUY, "1"), D("10"), snap("1000"), [], NOW)
     assert not d and "PDT" in d.reason
+
+
+def test_capital_limit_caps_traid_budget_on_big_account():
+    """Brokerkonto mit 10.000 €, TRAID darf nur 50 € nutzen."""
+    r = RiskManager(RiskConfig(max_leverage=1.0), get_fee_profile("zero"), get_calendar("XETRA"), allow_short=False,
+                    allow_fractional=True, min_order_value=0.01, capital_limit=D("50"), managed_symbols=["X", "Y"])
+    assert r.check(o(Side.BUY, "4"), D("10"), snap("10000"), [], NOW)          # 40 € ok
+    d = r.check(o(Side.BUY, "6"), D("10"), snap("10000"), [], NOW)
+    assert not d and "Budget-Deckel" in d.reason                              # 60 € > 50 €
+    # fremde Positionen des Nutzers zählen nicht gegen den Deckel
+    other = {"FREMD": Position("FREMD", D("100"), D("50"), D("50"))}
+    assert r.check(o(Side.BUY, "4"), D("10"), snap("5000", positions=other), [], NOW)

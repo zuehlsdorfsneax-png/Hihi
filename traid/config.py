@@ -313,6 +313,8 @@ class AppConfig:
         if mode in (Mode.BACKTEST, Mode.PAPER) and self.broker != "simulator":
             errors.append("Backtest und Simulation laufen mit dem lokalen Simulator (broker = simulator)")
         if mode is Mode.LIVE:
+            if self.trading.capital_limit <= 0:
+                errors.append("Echtgeld: Budget-Deckel setzen (wie viel TRAID vom Konto höchstens nutzen darf)")
             if self.risk.max_order_value <= 0:
                 errors.append("Echtgeld: 'max_order_value' (max. Orderwert) muss gesetzt sein")
             if self.risk.max_daily_loss_pct > 0.2:

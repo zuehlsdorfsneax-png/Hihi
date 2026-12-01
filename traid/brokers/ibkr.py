@@ -17,7 +17,6 @@ geschrieben. Vor Echtgeld unbedingt mit dem IBKR-Paper-Konto testen.
 from __future__ import annotations
 
 import asyncio
-import threading
 from datetime import datetime, timedelta, timezone
 
 from ..models import AccountSnapshot, Fill, Order, OrderStatus, OrderType, Position, Side, TimeInForce
@@ -70,11 +69,9 @@ class IBKRBroker(Broker):
 
     def connect(self) -> None:
         mod = self._load()
-        if threading.current_thread() is not threading.main_thread():
-            try:
-                asyncio.get_event_loop()
-            except RuntimeError:
-                asyncio.set_event_loop(asyncio.new_event_loop())
+        # ib_async braucht eine Ereignisschleife im aufrufenden Thread (Engine- bzw. Test-Thread)
+        self._loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(self._loop)
         if self.ib is None:
             self.ib = mod.IB()
         try:
@@ -104,6 +101,10 @@ class IBKRBroker(Broker):
                 self.ib.disconnect()
             except Exception:
                 pass
+        loop = getattr(self, "_loop", None)
+        if loop is not None and not loop.is_running():
+            loop.close()
+            self._loop = None
 
     def is_paper_account(self) -> bool | None:
         return is_paper_account_id(self.account_id) if self.account_id else None

@@ -37,7 +37,7 @@ class LiveConfirmDialog(tk.Toplevel):
         self.configure(bg=app.pal["panel"])
         self.transient(app)
         self.resizable(False, False)
-        cfg = app.controller.cfg
+        cfg = app.controller.effective
         frame = ttk.Frame(self, style="Inner.TFrame", padding=20)
         frame.pack(fill="both", expand=True)
         ttk.Label(frame, text="⚠  ECHTGELD", style="Badge.live.TLabel").pack(anchor="w")
@@ -48,6 +48,7 @@ class LiveConfirmDialog(tk.Toplevel):
             f"Strategie: {cfg.strategy.name} {cfg.strategy.params or ''}\n"
             f"Stil: {cfg.trading.style}   ·   Hebel: {cfg.trading.leverage:g}x (max {r.max_leverage:g}x)   ·   "
             f"Short: {'ja' if cfg.trading.allow_short else 'nein'}\n"
+            f"Budget-Deckel: {fmt_money(cfg.trading.capital_limit, cfg.currency)} – mehr setzt TRAID nicht ein   ·   "
             f"Max. Orderwert: {fmt_money(r.max_order_value, cfg.currency)}   ·   Tagesverlust-Stopp: "
             f"{fmt_pct(r.max_daily_loss_pct)}   ·   Drawdown-Stopp: {fmt_pct(r.max_drawdown_pct)}\n\n"
             "• Verluste sind möglich – mit Hebel oder Short auch über das eingesetzte Kapital hinaus.\n"
@@ -191,6 +192,16 @@ class TraidApp(tk.Tk):
             self.strategy_view.load_from_config()
             self.show("overview")
             self.start_run()
+
+    def open_connect(self):
+        if self.controller.is_running:
+            messagebox.showinfo("Broker verbinden", "Bitte zuerst den laufenden Autopiloten stoppen.")
+            return
+        from .connect import ConnectDialog
+        dlg = ConnectDialog(self)
+        self.wait_window(dlg)
+        if dlg.result:
+            self.settings_view.load_from_config()
 
     def show(self, key: str):
         if self.current:

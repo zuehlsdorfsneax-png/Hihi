@@ -22,6 +22,21 @@ from .strategies import create_strategy
 log = logging.getLogger("traid.controller")
 
 
+def connection_hint(error: str, cfg: AppConfig) -> str:
+    text = error.lower()
+    if "ib_async" in text:
+        return "Paket für Interactive Brokers fehlt – in der EXE enthalten, im Quellcode: pip install ib_async."
+    if cfg.broker == "ibkr" and any(k in text for k in ("refused", "verbindung", "timeout", "connect")):
+        return ("Läuft TWS oder IB Gateway und bist du eingeloggt? API aktiviert (Konfiguration → API → "
+                "Einstellungen → 'ActiveX- und Socket-Clients aktivieren')? Port: TWS Demo 7497 / echt 7496, "
+                "Gateway Demo 4002 / echt 4001.")
+    if "paper" in text or "echtgeld" in text:
+        return "Konto-Art passt nicht zum Modus – Demokonto mit Demo-Port, echtes Konto mit Live-Port verbinden."
+    if any(k in text for k in ("401", "403", "verweigert", "schlüssel")):
+        return "API-Schlüssel fehlen oder gehören zur anderen Konto-Art (Paper-Schlüssel ≠ Live-Schlüssel)."
+    return "Einstellungen prüfen und erneut testen. Details stehen im Protokoll."
+
+
 class Controller:
     def __init__(self, config_path: str | Path | None = None, store: Store | None = None):
         self.config_path = config_path
@@ -161,6 +176,30 @@ class Controller:
     def effective(self) -> AppConfig:
         """Die Konfiguration, mit der gehandelt wird (inkl. Autopilot-Vorgaben)."""
         return effective_config(self.cfg)
+
+    def test_connection(self, cfg: AppConfig) -> dict:
+        """Verbindet mit dem Broker, liest das Konto und trennt wieder. Sendet KEINE Aufträge."""
+        eff = effective_config(cfg)
+        broker = None
+        try:
+            broker = make_broker(eff, make_calendar(eff))
+            broker.connect()
+            snap = broker.account()
+            paper = broker.is_paper_account()
+            account = getattr(broker, "account_id", "") or str(getattr(broker, "_account_info", {}).get(
+                "account_number", ""))
+            masked = account[:3] + "…" + account[-2:] if len(account) > 6 else account
+            return {"ok": True, "broker": eff.broker, "paper": paper, "live_money": broker.is_live_money,
+                    "account": masked, "currency": snap.currency, "equity": snap.equity, "cash": snap.cash,
+                    "buying_power": snap.buying_power, "positions": len(snap.positions)}
+        except Exception as exc:
+            return {"ok": False, "broker": eff.broker, "error": str(exc), "hint": connection_hint(str(exc), eff)}
+        finally:
+            if broker is not None:
+                try:
+                    broker.close()
+                except Exception:
+                    pass
 
     def make_report(self) -> tuple[bool, str]:
         """Bericht für heute schreiben – vom laufenden Lauf oder vom zuletzt gespeicherten."""

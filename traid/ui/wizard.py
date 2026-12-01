@@ -27,7 +27,7 @@ def parse_amount(text: str) -> float:
     t = text.strip().replace(" ", "").replace("€", "")
     if "," in t:
         t = t.replace(".", "").replace(",", ".")
-    elif re.fullmatch(r"\d{1,3}(\.\d{3})+", t):
+    elif re.fullmatch(r"-?\d{1,3}(\.\d{3})+", t):
         t = t.replace(".", "")
     return float(t)
 
@@ -50,6 +50,7 @@ class SetupWizard(tk.Toplevel):
         self.transient(app)
         self.geometry("820x640")
         self.step = 0
+        self._traces: list[tuple[tk.Variable, str]] = []
         ap = self.cfg.autopilot
         self.v_mode = tk.StringVar(value=self.cfg.mode if self.cfg.mode != "backtest" else "paper")
         self.v_broker = tk.StringVar(value=self.cfg.broker if self.cfg.broker != "simulator" else "ibkr")
@@ -127,6 +128,12 @@ class SetupWizard(tk.Toplevel):
         self.render()
 
     def render(self):
+        for var, tid in self._traces:          # Beobachter des alten Schritts lösen (Widgets werden gelöscht)
+            try:
+                var.trace_remove("write", tid)
+            except tk.TclError:
+                pass
+        self._traces.clear()
         for w in self.body.winfo_children():
             w.destroy()
         self.header.configure(text=self.STEPS[self.step])
@@ -186,7 +193,7 @@ class SetupWizard(tk.Toplevel):
             else:
                 fix.pack_forget()
         for var in (self.v_cash, self.v_cap, self.v_fees):
-            var.trace_add("write", update)
+            self._traces.append((var, var.trace_add("write", update)))
         update()
 
     def _step2(self):
@@ -213,6 +220,14 @@ class SetupWizard(tk.Toplevel):
         self.fact = ttk.Label(self.body, text="", style="Muted.TLabel", wraplength=700, justify="left")
         self.fact.pack(anchor="w")
         self._update_meter()
+
+    def render_cleanup(self):
+        for var, tid in self._traces:
+            try:
+                var.trace_remove("write", tid)
+            except tk.TclError:
+                pass
+        self._traces.clear()
 
     def _apply_preset(self, key: str):
         preset = RISK_PRESETS[key]
@@ -264,6 +279,7 @@ class SetupWizard(tk.Toplevel):
             "was es daraus lernt. Du musst nichts weiter tun – der PC muss nur laufen.")).pack(anchor="w", pady=(14, 0))
 
     def finish(self):
+        self.render_cleanup()
         cfg = self.cfg
         cfg.mode = self.v_mode.get()
         cfg.broker = "simulator" if cfg.mode == "paper" else self.v_broker.get()

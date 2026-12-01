@@ -1,5 +1,25 @@
 # Änderungen
 
+## 1.2.0 – 01.12.2026
+- **Echtzeittest:** Testbetrieb mit virtuellem Geld und echten Live-Kursen. Beliebige Beträge ab 0,01 € (Bruchteile bis 1e-8). Virtuell nachlegen oder abheben.
+- **Risiko zum Ankreuzen:** Anlageklassen von Geldmarkt bis Krypto, plus Short, Hebel und kurzfristige Strategien. Schnellwahl, Gesamtrisiko-Anzeige und gemessene Werte 2018–2026.
+- **Lernprotokolle:**
+  - Tagesbericht: Was ist passiert, was lief schief (mit Tipps), was lief gut, was lernt TRAID
+  - Lernjournal mit wiederkehrenden Problemen, Ausführungsqualität je Order
+  - Diagnosepaket
+- **Autopilot lernt aus eigenen Wechseln:** Die Wechsel-Schwelle passt sich an die Trefferquote an.
+- **Echtes Geld vorbereitet:**
+  - Dialog „Broker verbinden“ mit Verbindungstest ohne Aufträge
+  - Budget-Deckel (Pflicht bei Echtgeld)
+  - ib_async und keyring im Paket
+- **Dauerbetrieb:**
+  - nur neue Kerzen abrufen (20-mal schneller)
+  - Speicher begrenzt, Langzeittest mit 3.000 Takten
+  - Schema-Migration mit automatischer Sicherung
+- **EXE:**
+  - automatischer Windows-Build bei GitHub (Tests, PyInstaller, Selbsttest der EXE, Installer, Prüfsummen)
+  - neuer Befehl `traid selftest`
+
 ## 1.1.0 – 01.12.2026
 - **Autopilot (reiner Auto-Modus):** wählt Strategie, Aufteilung und Zeitpunkt selbst. Schatten-Depots mit monatlicher walk-forward-Auswahl, Risikoprofile, Anlagekörbe (Welt-Portfolio, klassisch, Aktien, USA, eigene).
 - Neue Strategien: Trendfilter mit Risikosteuerung, Momentum-Rotation. Portfolio-Gewichte je Wert.

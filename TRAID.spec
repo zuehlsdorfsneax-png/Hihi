@@ -1,20 +1,30 @@
 # -*- mode: python ; coding: utf-8 -*-
 # PyInstaller-Spezifikation (Fahrplan Aufgabe 18): Verzeichnis-Build (onedir), Fensterbetrieb.
 # Bauen unter Windows x64:  .\.venv\Scripts\python.exe -m PyInstaller --clean TRAID.spec
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata
 
 hidden = ["matplotlib.backends.backend_tkagg", "tzdata"]
 hidden += collect_submodules("traid")
+hidden += collect_submodules("keyring.backends")
+hidden += collect_submodules("ib_async")
 try:
     hidden += collect_submodules("sklearn.utils") + ["sklearn.linear_model", "sklearn.preprocessing", "sklearn.pipeline"]
 except Exception:
     pass
 
+datas = [("README.md", "."), ("config.example.json", ".")]
+datas += collect_data_files("tzdata")          # Zeitzonen (Windows hat keine IANA-Datenbank)
+for dist in ("keyring", "ib_async"):
+    try:
+        datas += copy_metadata(dist)           # keyring findet seine Backends über Paket-Metadaten
+    except Exception:
+        pass
+
 a = Analysis(
     ["main.py"],
     pathex=[],
     binaries=[],
-    datas=[("README.md", "."), ("config.example.json", ".")],
+    datas=datas,
     hiddenimports=hidden,
     excludes=["pytest", "IPython", "notebook"],
     noarchive=False,

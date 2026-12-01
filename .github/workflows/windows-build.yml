@@ -1,0 +1,76 @@
+# Baut TRAID automatisch auf einem echten Windows-Rechner bei GitHub:
+# Tests -> EXE (PyInstaller) -> Selbsttest der fertigen EXE -> Installer (Inno Setup) -> Download.
+# Ergebnis: Actions -> letzter Lauf -> Artefakt "TRAID-Windows" (Setup, portable ZIP, Prüfsummen).
+name: Windows-Build
+
+on:
+  push:
+    branches: ["claude/**", "main", "master"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Abhängigkeiten installieren
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+
+      - name: Tests
+        run: python -m pytest -q -p no:cacheprovider
+
+      - name: EXE bauen (PyInstaller)
+        run: python -m PyInstaller --clean --noconfirm TRAID.spec
+
+      - name: Selbsttest der fertigen EXE
+        shell: pwsh
+        run: |
+          $env:TRAID_HOME = Join-Path $env:RUNNER_TEMP "traid-home"
+          $out = Join-Path $env:RUNNER_TEMP "selftest.json"
+          $p = Start-Process -FilePath "dist\TRAID\TRAID.exe" -ArgumentList "selftest", "--out", $out -Wait -PassThru
+          Get-Content $out
+          if ($p.ExitCode -ne 0) { throw "Selbsttest der EXE fehlgeschlagen (Code $($p.ExitCode))" }
+
+      - name: Installer bauen (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          & $iscc installer\TRAID.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup fehlgeschlagen" }
+
+      - name: Portable ZIP und Prüfsummen
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release | Out-Null
+          Compress-Archive -Force -Path dist\TRAID\* -DestinationPath release\TRAID-portable.zip
+          Get-FileHash release\*.exe, release\*.zip -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash)  $(Split-Path $_.Path -Leaf)" } |
+            Out-File -Encoding ascii release\SHA256SUMS.txt
+          Get-Content release\SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TRAID-Windows
+          path: release/
+          retention-days: 30
+
+      - name: GitHub-Release (nur bei Versions-Tag v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/*

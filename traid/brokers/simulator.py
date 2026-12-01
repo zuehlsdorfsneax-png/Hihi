@@ -347,6 +347,16 @@ class SimBroker(Broker):
         self.events.append(Event(ts, "error", "risk", msg))
         return self.close_all_positions(ts, reason="Margin Call")
 
+    def prune(self, keep: int = 500) -> None:
+        """Begrenzt den Arbeitsspeicher im Dauerbetrieb (die Datenbank behält alles)."""
+        final = [oid for oid, o in self._orders.items() if o.status.is_final]
+        for oid in final[:-keep] if len(final) > keep else []:
+            del self._orders[oid]
+            self._first_session.pop(oid, None)
+        if len(self.realized_by_fill) > keep * 4:
+            for fid in list(self.realized_by_fill)[:-keep * 2]:
+                del self.realized_by_fill[fid]
+
     def pop_events(self) -> list[Event]:
         events, self.events = self.events, []
         return events

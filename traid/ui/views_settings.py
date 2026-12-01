@@ -329,8 +329,10 @@ class SettingsView(View):
         f.add("Gesamtrisiko", self.risk_label)
         check(f, fr, "ap_auto", "Automatisch starten", "beim Öffnen von TRAID losgehen (nicht bei Echtgeld)")
         check(f, fr, "ap_notify", "Hinweise", "Hinweisfenster bei Käufen, Verkäufen und Warnungen")
-        ttk.Button(fr, text="Einrichtungsassistent öffnen …", command=self.app.open_wizard).grid(
-            row=f.row, column=1, sticky="w", pady=(6, 0))
+        btn_row = ttk.Frame(fr, style="Inner.TFrame")
+        ttk.Button(btn_row, text="Einrichtungsassistent öffnen …", command=self.app.open_wizard).pack(side="left")
+        ttk.Button(btn_row, text="Echtes Geld / Broker verbinden …", command=self.app.open_connect).pack(side="left", padx=8)
+        btn_row.grid(row=f.row, column=1, sticky="w", pady=(6, 0))
         f.row += 1
 
         f, fr = section("Betriebsart", expert=False)

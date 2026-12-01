@@ -141,7 +141,8 @@ class TradingEngine:
         self.risk = RiskManager(cfg.risk, self.fee_profile, self.calendar, cfg.trading.allow_short,
                                 cfg.trading.allow_fractional,
                                 max(D(str(cfg.trading.min_order_value)), broker.min_notional),
-                                cfg.trading.sell_fee_reserve, enforce_hours=self.mode is not Mode.BACKTEST)
+                                cfg.trading.sell_fee_reserve, enforce_hours=self.mode is not Mode.BACKTEST,
+                                capital_limit=self._capital_limit(cfg), managed_symbols=list(cfg.symbols))
         if self.mode is Mode.LIVE:
             if not live_confirmed:
                 raise PermissionError("Echtgeld-Modus nicht bestätigt. Start nur mit ausdrücklicher Bestätigung "
@@ -426,6 +427,12 @@ class TradingEngine:
     # ================================================================== Aufträge
     def _store_order(self, order: Order) -> None:
         self._orders[order.id] = order
+        if len(self._orders) > 3000:
+            final = [oid for oid, o in self._orders.items() if o.status.is_final]
+            for oid in final[:-1000]:
+                del self._orders[oid]
+            if isinstance(self.broker, SimBroker):
+                self.broker.prune()
         if self.store and self.run_id:
             self.store.upsert_order(self.run_id, order)
 
@@ -527,6 +534,8 @@ class TradingEngine:
                 self.store.record_fill(self.run_id, fill, realized)
             self.risk.on_fill(fill.symbol, before, after, fill.ts)
             self._fills.append(fill)
+            if len(self._fills) > 4000:
+                self._fills = self._fills[-2000:]
             side = "Kauf" if fill.side is Side.BUY else "Verkauf"
             kind = ""
             if before >= 0 > after or (before < 0 and after < before):
@@ -545,12 +554,26 @@ class TradingEngine:
         return fills
 
     # ================================================================== Strategie -> Aufträge
+    @staticmethod
+    def _capital_limit(cfg: AppConfig) -> Decimal | None:
+        limit = D(str(cfg.trading.capital_limit or 0))
+        return limit if limit > 0 else None
+
+    def _sizing_equity(self, snap: AccountSnapshot) -> Decimal:
+        """Basis für Positionsgrößen: Depotwert – mit Budget-Deckel höchstens der Deckel zuzüglich der
+        offenen Gewinne/Verluste der TRAID-Positionen (Verluste verkleinern den Einsatz)."""
+        limit = self.risk.capital_limit
+        if limit is None:
+            return snap.equity
+        managed_pnl = sum((p.unrealized_pnl for s, p in snap.positions.items() if s in self.symbols), ZERO)
+        return min(snap.equity, max(limit + managed_pnl, ZERO))
+
     def _target_qty(self, symbol: str, target: float, ref_price: Decimal, snap: AccountSnapshot,
                     weight: float | None = None) -> Decimal:
         if target == 0 or weight == 0:
             return ZERO
         weight = D(1) / D(len(self.symbols)) if weight is None else D(str(weight))
-        equity = snap.equity
+        equity = self._sizing_equity(snap)
         if equity <= 0:
             return ZERO
         budget = equity * weight
@@ -941,7 +964,14 @@ class TradingEngine:
         failures: list[str] = []
         for symbol in self.symbols:
             try:
-                bars = self.data.recent(symbol, self.interval, 5, now) if self.data else []
+                # nur Kerzen seit der letzten bekannten abrufen (kleine Antworten, schont die Kursquelle)
+                known = self.last_bar_ts.get(symbol)
+                if self.data is None:
+                    bars = []
+                elif known is not None and now - known < timedelta(days=3):
+                    bars = self.data.history(symbol, self.interval, known - self.delta * 2, now)
+                else:
+                    bars = self.data.recent(symbol, self.interval, 5, now)
                 quote = self.data.latest_quote(symbol) if self.data else None
             except DataError as exc:
                 failures.append(symbol)

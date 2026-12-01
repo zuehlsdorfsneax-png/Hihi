@@ -116,7 +116,7 @@ def explain(snap: EngineSnapshot | None, cfg: AppConfig) -> list[str]:
     elif snap.strategy_info:
         lines.append(f"Strategie: {snap.strategy_info}")
     for symbol, target in snap.pending.items():
-        if target is None:
+        if target is None or (target == 0 and symbol not in snap.account.positions):
             continue
         action = "Kaufen/Aufstocken" if target > 0 else ("Verkaufen" if target == 0 else "Short")
         lines.append(f"Wartet auf Börsenöffnung: {action} {short_name(snap, symbol)}.")

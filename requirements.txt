@@ -3,7 +3,7 @@ pandas>=2.1
 matplotlib>=3.8
 tzdata>=2024.1
 scikit-learn>=1.4
-# Optional: Interactive Brokers (TWS / IB Gateway)
-# ib_async>=1.0
-# Optional: API-Schlüssel in der Windows-Anmeldeinformationsverwaltung
-# keyring>=24
+# Interactive Brokers (TWS / IB Gateway) – für Broker-Demokonto und echtes Geld
+ib_async>=2.0
+# API-Schlüssel sicher in der Windows-Anmeldeinformationsverwaltung
+keyring>=24

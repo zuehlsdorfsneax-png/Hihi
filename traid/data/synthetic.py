@@ -33,6 +33,7 @@ class SyntheticProvider(DataProvider):
         self.annual_vol = annual_vol
         self.annual_drift = annual_drift
         self._daily_cache: dict[str, np.ndarray] = {}
+        self._bar_cache: dict[tuple, list[Bar]] = {}
 
     def _sym_seed(self, symbol: str) -> int:
         return (zlib.crc32(symbol.encode()) ^ (self.seed * 2654435761)) & 0xFFFFFFFF
@@ -99,7 +100,12 @@ class SyntheticProvider(DataProvider):
         last_day = self.calendar.session_date(end)
         while day <= last_day:
             if self.calendar.is_trading_day(day):
-                for b in self._day_bars(symbol, day, interval):
+                key = (symbol, day, interval)
+                if key not in self._bar_cache:
+                    if len(self._bar_cache) > 64:
+                        self._bar_cache.pop(next(iter(self._bar_cache)))
+                    self._bar_cache[key] = self._day_bars(symbol, day, interval)
+                for b in self._bar_cache[key]:
                     if b.ts >= start and b.ts + delta <= end + timedelta(seconds=1):
                         bars.append(b)
                     elif b.ts >= start and b.ts <= end:

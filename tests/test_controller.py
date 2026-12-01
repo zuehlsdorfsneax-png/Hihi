@@ -45,4 +45,17 @@ def test_controller_rejects_live_without_confirmation(tmp_home):
     cfg.risk.max_order_value = 100
     save_config(cfg)
     ctl = Controller(store=Store())
+    assert "Budget-Deckel" in ctl.start(live_confirmed=False)     # ohne Deckel kein Echtgeld
+    cfg.trading.capital_limit = 50
+    save_config(cfg)
+    ctl = Controller(store=Store())
     assert "nicht bestätigt" in ctl.start(live_confirmed=False)
+
+
+def test_connection_test_without_tws_gives_helpful_hint(tmp_home):
+    cfg = AppConfig(mode="broker_paper", broker="ibkr")
+    cfg.ibkr.port = 1          # dort läuft sicher kein TWS
+    ctl = Controller(store=Store())
+    result = ctl.test_connection(cfg)
+    assert result["ok"] is False
+    assert "TWS" in result["hint"] or "ib_async" in result["hint"]
