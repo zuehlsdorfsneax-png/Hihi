@@ -1,7 +1,7 @@
 ; Inno-Setup-Skript (Fahrplan Aufgabe 19): Installation pro Benutzer, ohne Administratorrechte.
 ; Programmdateien:  %LOCALAPPDATA%\Programs\TRAID
 ; Daten (bleiben bei Deinstallation erhalten): %LOCALAPPDATA%\TRAID
-#define AppVersion "1.0.0"
+#define AppVersion "1.1.0"
 
 [Setup]
 AppId={{5E0C1A3B-7C59-4B7E-9D7A-2F3B5C1E8A10}

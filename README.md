@@ -37,18 +37,85 @@ Ein Doppelklick auf `scripts\start_traid.bat` startet die App danach ohne Konsol
 
 Die Daten liegen getrennt vom Programm unter `%LOCALAPPDATA%\TRAID`: `data\traid.db` (Datenbank), `logs\` (rotierende Logs), `backups\` (tägliche Sicherung, 14 Tage), `settings.json` (Einstellungen ohne Schlüssel).
 
-## 2. Schnellstart in 3 Minuten (ohne Konto, ohne Risiko)
+## 2. Schnellstart: Autopilot in 2 Minuten (ohne Konto, ohne Risiko)
 
-1. `main.py` starten → **Einstellungen**:
-   - Modus: *Simulation mit Live-Kursen*
-   - Kursquelle: *Yahoo Finance*
-   - Markt: *XETRA*, Symbole: `SAP.DE, BMW.DE` (für US-Aktien Markt *NYSE*, Symbole `AAPL, MSFT`)
-   - Intervall `5m`, Startkapital z. B. `10000`, Strategie z. B. *Trend*
-   - **Speichern**
-2. **Dashboard → Start.** Die App lädt Kurse für die Aufwärmphase und handelt danach bei jedem neuen 5-Minuten-Balken virtuell, solange die Börse offen ist.
-3. Unter **Handel** kannst du selbst kaufen, verkaufen, shorten und eindecken. Unter **Positionen**, **Transaktionen** und **Aktivität** siehst du jede Buchung bis zum auslösenden Kurs.
+1. `main.py` starten. Beim ersten Start öffnet sich der **Einrichtungsassistent**:
+   1. Betriebsart: *Simulation* (virtuelles Geld, echte Börsenkurse)
+   2. Startkapital, z. B. 10.000 €, und das Gebührenprofil deines Brokers
+   3. Risikoprofil: *Vorsichtig*, *Ausgewogen* (empfohlen) oder *Offensiv*
+   4. Anlagekorb: z. B. *Welt-Portfolio* (MSCI World, Schwellenländer, Euro-Staatsanleihen, Gold)
+2. **Speichern und Autopilot starten.** TRAID lädt mehrere Jahre Kursgeschichte, bewertet alle Strategien und richtet das Depot sofort aus. Ist die Börse geschlossen, geschieht das zur nächsten Eröffnung.
+3. Danach musst du nichts mehr tun. Die **Übersicht** erklärt in Alltagssprache:
+   - was TRAID gerade macht und warum
+   - welche Strategie aktiv ist und wann sie gewechselt hat
+   - wie sich die Schatten-Depots in den letzten 3 Jahren entwickelt haben
+   - was gekauft und verkauft wurde
+   - wann die nächste Prüfung ansteht
 
-Außerhalb der Börsenzeiten: Markt *24/7* und Kursquelle *Synthetische Demo-Kurse* wählen. Dann läuft die Simulation sofort, aber mit erfundenen Kursen.
+   Unter **Charts** siehst du jeden Kurs mit 200-Tage-Linie und grünen ▲ (Kauf) bzw. roten ▼ (Verkauf) Markierungen.
+
+Die **einfache Ansicht** zeigt nur Übersicht, Charts, Verlauf und Einstellungen. Über **Expertenansicht** (links unten) kommen Dashboard, manueller Handel, Positionen, Transaktionen, Backtests und Risiko dazu.
+
+**Autostart:** Unter *Einstellungen → Autopilot* „Automatisch starten“ anhaken und einmal ausführen:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\autostart_windows.ps1
+```
+
+Dann startet TRAID bei jeder Windows-Anmeldung und setzt den Simulationslauf mit geprüftem Kassenbuch fort. Mit `-Headless` läuft der Autopilot ganz ohne Fenster; das Protokoll liegt in `%LOCALAPPDATA%\TRAID\logs`. Echtgeld startet nie unbeaufsichtigt ohne ausdrückliche Bestätigung.
+
+**Manueller Expertenbetrieb:** Autopilot in den Einstellungen ausschalten, dann Strategie, Symbole (z. B. `SAP.DE, BMW.DE`), Intervall (z. B. `5m`) usw. selbst wählen.
+
+## 2a. Wie der Autopilot entscheidet
+
+- **Schatten-Depots:** Alle Kandidaten laufen bei jedem Kurs im Hintergrund mit, mit virtuellem Ergebnis nach geschätzten Kosten. Kandidaten sind Halten, Trendfilter, Trendfilter mit Risikosteuerung, Momentum-Rotation und Bargeld; im Profil Offensiv zusätzlich kurzfristigere Regeln.
+- **Monatliche Bewertung, nur mit Vergangenheit:** Zum Monatswechsel vergleicht er Rendite im Verhältnis zur Schwankung und die Einbrüche der letzten 3 Jahre.
+- **Vorsicht beim Wechseln:**
+  - Ein Kandidat muss klar besser sein (Hysterese).
+  - Er muss in **beiden Hälften** des Fensters vorn liegen.
+  - Sonst bleibt es beim gestreuten Halten.
+- **Seltene Umschichtungen:** Tageskurse und ein Ausgleich erst ab 10 % Abweichung halten die Gebühren klein.
+- **Ehrlich testbar:** Weil der Autopilot nur Vergangenheit nutzt, kann er im Backtest wie im Live-Betrieb geprüft werden. Der Test `test_autopilot_has_no_lookahead` belegt, dass künftige Kurse keine vergangene Entscheidung ändern.
+
+## 2b. Forschung: gemessene Ergebnisse mit echten Kursen
+
+Messung mit echten Tageskursen (Yahoo) über den jeweils verfügbaren Zeitraum bis 30.11.2026:
+- 10.000 € Start
+- 1 € Gebühr je Auftrag, 0,03 % halber Spread und 0,02 % Slippage je Ausführung
+- vor Steuern, Dividenden ausschüttender Fonds nicht enthalten
+- Strategien und Autopilot mit festen Regeln, nicht auf diese Daten optimiert
+
+| Wert / Portfolio | Zeitraum | Kaufen & Halten | Trendfilter (200 T.) | Autopilot Ausgewogen |
+|---|---|---|---|---|
+| S&P 500 (SPY) | 2000–2026 | 6,2 % p. a., Einbruch −56 % | 6,5 %, −34 % | 7,8 %, −34 % |
+| Nasdaq-100 (QQQ) | 2000–2026 | 7,9 %, −82 % | 8,2 %, −29 % | 7,5 %, −64 % |
+| DAX-Index | 2000–2026 | 5,0 %, −73 % | 6,0 %, −32 % | 6,5 %, −44 % |
+| MSCI World (EUNL) | 2009–2026 | **12,4 %**, −34 % | 8,0 %, −23 % | 12,2 %, −34 % |
+| S&P 500 in € (SXR8) | 2010–2026 | **13,3 %**, −34 % | 10,4 %, −23 % | 10,9 %, −34 % |
+| Welt-Portfolio (EUNL, IS3N, EUNH, 4GLD) | 2014–2026 | 7,7 %, −19 % | 4,6 %, −15 % | **10,2 %, −19 %** |
+| Klassisch (EUNL, EUNH, 4GLD) | 2009–2026 | **7,7 %, −15 %** | 5,1 %, −15 % | 6,8 %, −16 % |
+| US-Mix (SPY, QQQ, TLT, GLD) | 2004–2026 | **8,7 %**, −27 % | 6,7 %, −16 % | 7,0 %, −26 % |
+
+Was daraus folgt:
+- **Breit streuen und wenig handeln** war über alle Zeiträume am stabilsten.
+- **Langsame Trendfilter** halbierten die Einbrüche in langen Baissen (2000–2003, 2008). In reinen Hausse-Phasen wie 2009–2026 kosteten sie Rendite.
+- **Der Autopilot schlägt einfaches Halten nicht immer.** Seine Stärke ist der Schutz vor großen Einbrüchen bei einzelnen Aktienindizes. Bei gestreuten Portfolios lag er mal vorn, mal hinten.
+- **Kurzfristige Regeln** (RSI, Ausbruch, 10/30-Durchschnitte, Rückkehr zum Mittel) lagen mit Tageskursen nach Kosten fast überall deutlich hinter Halten. Für Daytrading gilt das erst recht.
+- **Keine Einstellung garantiert Gewinn.** Vergangene Ergebnisse sind keine Vorhersage.
+
+Selbst nachrechnen geht unter *Strategien & Backtest* (Kursquelle Yahoo, Intervall 1d, Zeitraum z. B. 9000 Tage) oder per Kommandozeile:
+
+```powershell
+.\.venv\Scripts\python.exe -m traid backtest --source yahoo --symbols EUNL.DE,IS3N.DE,EUNH.DE,4GLD.DE --interval 1d --days 4500 --strategy autopilot --compare
+```
+
+## 2c. Live-Kurse: was man wissen muss
+
+- Yahoo liefert **Xetra-Kurse etwa 15 Minuten verzögert**, US-Kurse in Echtzeit. TRAID misst „abgeschlossene Kerze“ deshalb am Datenstand der Quelle, nicht an der Uhr.
+- Die laufende Kerze (z. B. 13:39 bei 5-Minuten-Kerzen) dient nur als aktueller Kurs und löst keine Signale aus.
+- Eine Tageskerze ist erst nach Börsenschluss fertig. Signale außerhalb der Handelszeit werden **zur nächsten Eröffnung** ausgeführt.
+- Fällt die Kursquelle für ein Symbol aus, handelt TRAID die übrigen Symbole weiter. Nach 5 Gesamt-Ausfällen in Folge pausiert der Lauf.
+- Für Echtgeld sind Broker-Kurse oder ein lizenzierter Echtzeit-Feed besser als Yahoo.
 
 ## 3. Betriebsarten
 
@@ -85,6 +152,9 @@ So rechnet der Simulator:
 
 | Strategie | Idee | gut für |
 |---|---|---|
+| **AUTOPILOT** | wählt monatlich selbst aus den Kandidaten (siehe 2a) | reiner Auto-Modus |
+| Trendfilter mit Risikosteuerung | über 200-Tage-Linie investiert, sonst Cash; monatliche Prüfung; optional Ziel-Schwankung | Halten mit Crash-Schutz |
+| Momentum-Rotation | monatlich die Werte mit dem stärksten 3/6/12-Monats-Trend, gewichtet nach Schwankung | Portfolios aus ETFs |
 | Trend (SMA) | schneller über langsamem Durchschnitt → Long, sonst Short/Cash | Swing, Halten |
 | Rückkehr zum Mittel | z-Wert: starke Abweichung nach unten kaufen, nach oben shorten | Seitwärtsmärkte |
 | Ausbruch (Donchian) | Ausbruch über Hoch → Long, unter Tief → Short | Daytrading |
@@ -145,6 +215,7 @@ Beim Start im Echtgeld-Modus musst du die Risiken bestätigen und `ECHTGELD` ein
 
 ```powershell
 .\.venv\Scripts\python.exe -m traid strategies
+.\.venv\Scripts\python.exe -m traid autopilot --mode paper --profile 1 --preset welt --cash 10000
 .\.venv\Scripts\python.exe -m traid backtest --source yahoo --symbols SAP.DE --interval 1d --days 1500 --strategy trend_sma --compare
 .\.venv\Scripts\python.exe -m traid backtest --source synthetic --symbols DEMO --interval 5m --days 30 --style daytrade --strategy breakout --short --leverage 2
 .\.venv\Scripts\python.exe -m traid backtest --csv kurse.csv --strategy mean_reversion --compare
@@ -198,7 +269,9 @@ traid/
   brokers/                 simulator.py, alpaca.py, ibkr.py
   data/                    yahoo.py, alpaca_data.py, csv_provider.py, synthetic.py
   strategies/              rules.py (Trend, Mean Reversion, Ausbruch, RSI, …), ml.py
-  ui/                      Tkinter-Oberfläche (Dashboard, Handel, Positionen, …)
+  strategies/auto.py       Autopilot (Schatten-Depots, walk-forward-Auswahl)
+  strategies/robust.py     Trendfilter mit Risikosteuerung, Momentum-Rotation
+  ui/                      Tkinter-Oberfläche: Übersicht, Charts, Assistent, Expertenansichten
 tests/                     pytest
 TRAID.spec, installer/     PyInstaller und Inno Setup
 ```
@@ -210,3 +283,5 @@ TRAID.spec, installer/     PyInstaller und Inno Setup
 - Corporate Actions (Splits und Dividenden) sind im Kontomodell vorhanden, werden aber nicht automatisch aus den Kursquellen übernommen.
 - Hebelprodukte wie CFDs, Optionsscheine oder Knock-outs werden nicht gehandelt. Hebel bedeutet hier Wertpapierkredit (Margin) beim Broker.
 - Steuern werden nicht berechnet.
+- Der Autopilot bewertet mit vereinfachten Schatten-Depots (Schlusskurs zu Schlusskurs, geschätzte Kosten). Die echte Ausführung erfolgt zum nächsten Kurs und weicht leicht ab.
+- Die Forschungszahlen enthalten keine Ausschüttungen ausschüttender Fonds (z. B. EUNH, SPY, TLT). Halten-Ergebnisse dieser Werte sind dadurch eher unterschätzt.

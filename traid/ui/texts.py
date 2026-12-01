@@ -93,6 +93,13 @@ def explain(snap: EngineSnapshot | None, cfg: AppConfig) -> list[str]:
     if snap.strategy_key == "autopilot" and snap.strategy_label:
         plain = STRATEGY_PLAIN.get(snap.strategy_label, "")
         lines.append(f"Gewählte Strategie: {snap.strategy_label} – {plain}")
+        if snap.shadow:
+            years = 3 if snap.interval == "1d" else None
+            ranked = sorted(snap.shadow, key=lambda x: x[1], reverse=True)
+            parts = [f"{name} {ann * 100:+.1f} % p. a. (Einbruch max. {mdd * 100:.0f} %)"
+                     + (" ← aktiv" if active else "") for name, ann, mdd, active in ranked]
+            span = f"der letzten {years} Jahre" if years else "des Bewertungsfensters"
+            lines.append(f"Schatten-Depots {span} (vor Steuern, nach geschätzten Kosten): " + "; ".join(parts) + ".")
         if snap.choices:
             ts, old, new = snap.choices[-1]
             lines.append(f"Letzter Wechsel: {ts:%d.%m.%Y} von „{old}“ zu „{new}“, weil sich „{new}“ "

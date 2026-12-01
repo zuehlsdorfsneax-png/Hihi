@@ -79,6 +79,7 @@ class EngineSnapshot:
     strategy_key: str = ""
     strategy_label: str = ""                           # Autopilot: aktuell gewählte Strategie
     choices: list = field(default_factory=list)        # Autopilot: Wechsel (Zeit, von, nach)
+    shadow: list = field(default_factory=list)         # Autopilot: (Name, Rendite p. a., Einbruch, aktiv)
 
 
 @dataclass
@@ -1142,7 +1143,15 @@ class TradingEngine:
             names={s: self.display_name(s) for s in self.symbols},
             pending={s: sig.target for s, sig in self._pending_signals.items()}, interval=self.interval,
             strategy_key=self.strategy.key, strategy_label=getattr(self.strategy, "current_label", ""),
-            choices=list(getattr(self.strategy, "history_of_choices", []))[-20:])
+            choices=list(getattr(self.strategy, "history_of_choices", []))[-20:],
+            shadow=self._shadow())
+
+    def _shadow(self) -> list:
+        fn = getattr(self.strategy, "shadow_summary", None)
+        try:
+            return fn(self.bars_per_year) if callable(fn) else []
+        except Exception:
+            return []
 
     def strategy_info(self) -> str:
         explain = getattr(self.strategy, "explain", None)

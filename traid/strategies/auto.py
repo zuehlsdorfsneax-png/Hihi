@@ -177,6 +177,22 @@ class AutoPilot(Strategy):
             return Signal(None, f"[Autopilot: {label}] {chosen_signal.reason if chosen_signal else ''}")
         return Signal(chosen_signal.target, f"[Autopilot: {label}] {chosen_signal.reason}", chosen_signal.weight)
 
+    def shadow_summary(self, bars_per_year: float = 252.0) -> list[tuple[str, float, float, bool]]:
+        """Je Kandidat: (Name, Rendite p. a., max. Einbruch, aktiv) im Bewertungsfenster."""
+        if not self._cands or len(self._stamps) < 20:
+            return []
+        stamps = self._stamps[-int(self.params["window"]):]
+        out = []
+        for i, (label, _) in enumerate(self._cands):
+            r = np.array([self._ret[i].get(t, 0.0) for t in stamps])
+            equity = np.cumprod(1 + r)
+            years = len(r) / bars_per_year
+            ann = float(equity[-1] ** (1 / years) - 1) if years > 0 and equity[-1] > 0 else 0.0
+            peak = np.maximum.accumulate(equity)
+            mdd = float(((peak - equity) / peak).max())
+            out.append((label, ann, mdd, i == self.selected))
+        return out
+
     @property
     def current_label(self) -> str:
         return self._cands[self.selected][0] if self._cands else "Halten"
