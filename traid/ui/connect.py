@@ -72,6 +72,8 @@ class ConnectDialog(tk.Toplevel):
         ttk.Entry(lim, textvariable=self.v_cap, width=10).pack(side="left")
         ttk.Label(lim, text="€  – so viel darf TRAID vom Konto höchstens einsetzen (egal wie viel darauf liegt)",
                   style="Muted.TLabel").pack(side="left", padx=8)
+        self.budget_info = ttk.Label(body, text="", style="Muted.TLabel")
+        self.budget_info.pack(anchor="w", pady=(2, 0))
         lim2 = ttk.Frame(body, style="Inner.TFrame")
         lim2.pack(anchor="w", pady=(4, 0))
         ttk.Label(lim2, text="Max. pro Auftrag:", style="Panel.TLabel", width=16).pack(side="left")
@@ -83,6 +85,7 @@ class ConnectDialog(tk.Toplevel):
         self.test_btn = ttk.Button(btns, text="Verbindung testen (ohne Aufträge)", style="Accent.TButton",
                                    command=self._test)
         self.test_btn.pack(side="left")
+        ttk.Button(btns, text="TRAID-Ergebnis zurücksetzen", command=self._reset_budget).pack(side="left", padx=8)
         self.result_box = tk.Text(body, height=6, wrap="word", borderwidth=0, highlightthickness=0, padx=10, pady=8,
                                   bg=app.pal["bg"], fg=app.pal["fg"], font=ui_font(10))
         self.result_box.pack(fill="both", expand=True)
@@ -101,6 +104,7 @@ class ConnectDialog(tk.Toplevel):
             ttk.Label(row, text=hint, style="Muted.TLabel").pack(side="left", padx=8)
 
     def _render(self):
+        self._update_budget_info()
         for w in self.specific.winfo_children():
             w.destroy()
         if self.v_broker.get() == "ibkr":
@@ -130,6 +134,24 @@ class ConnectDialog(tk.Toplevel):
                 "Schlüssel im Alpaca-Dashboard erzeugen (Paper und Live haben getrennte Schlüssel). Gespeichert wird "
                 "in der Windows-Anmeldeinformationsverwaltung, nie in einer Datei. Alpaca handelt US-Werte – der "
                 "Autopilot nutzt dann automatisch den US-ETF-Korb.")).pack(anchor="w", pady=(6, 0))
+
+    def _mode_key(self) -> str:
+        return "live" if self.v_kind.get() == "live" else "broker_paper"
+
+    def _update_budget_info(self):
+        result = self.app.controller.budget_result(self._mode_key(), self.v_broker.get())
+        if result is None:
+            text = "Bisher hat TRAID in diesem Konto nicht gehandelt."
+        else:
+            text = (f"Bisheriges Ergebnis von TRAID in diesem Konto: {fmt_money(result, 'EUR', signed=True)} – "
+                    "wird zum Budget-Deckel addiert (Verluste verkleinern den Einsatz, auch nach Neustarts).")
+        self.budget_info.configure(text=text)
+
+    def _reset_budget(self):
+        if messagebox.askyesno("Budget", "Bisheriges TRAID-Ergebnis für dieses Konto auf 0 setzen? Der Budget-Deckel "
+                                         "gilt dann wieder in voller Höhe.", parent=self):
+            self.app.controller.reset_budget(self._mode_key(), self.v_broker.get())
+            self._update_budget_info()
 
     def _update_port(self):
         self.v_port.set(str(PORTS[(self.v_app.get(), self.v_kind.get())]))

@@ -201,6 +201,14 @@ class Controller:
                 except Exception:
                     pass
 
+    def budget_result(self, mode: str, broker: str):
+        from .money import D
+        value = self.store.get_checkpoint("__global__", f"budget:{mode}:{broker}")
+        return D(value) if value else None
+
+    def reset_budget(self, mode: str, broker: str) -> None:
+        self.store.set_checkpoint("__global__", f"budget:{mode}:{broker}", "0")
+
     def make_report(self) -> tuple[bool, str]:
         """Bericht für heute schreiben – vom laufenden Lauf oder vom zuletzt gespeicherten."""
         if self.engine and self.engine.run_id:

@@ -22,7 +22,7 @@ class TrendFilter(Strategy):
                    "sonst Cash (oder Short, falls erlaubt). Prüft nur zum Monats-/Wochenwechsel und verkleinert die "
                    "Position, wenn der Markt stark schwankt. Ziel: lange Crashs vermeiden, wenig Gebühren.")
     params_spec = (
-        Param("sma", 200, "Durchschnitt (Balken)", 20, 1000),
+        Param("sma", 200, "Durchschnitt (Balken)", 3, 1000),
         Param("band", 0.01, "Puffer gegen Fehlsignale (0,01 = 1 %)", 0.0, 0.2),
         Param("vol_target", 0.0, "Ziel-Schwankung p. a. (0 = aus, z. B. 0,15)", 0.0, 1.0),
         Param("vol_lookback", 60, "Schwankung über (Balken)", 10, 500),
@@ -207,6 +207,10 @@ class Ensemble(Strategy):
     @property
     def warmup_bars(self) -> int:
         return 260
+
+    def reset(self) -> None:
+        super().reset()
+        self._parts = None
 
     def on_bar(self, ctx: StrategyContext, bars) -> Signal:
         universe = ctx.universe or {ctx.symbol: bars}

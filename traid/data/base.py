@@ -50,6 +50,10 @@ class DataProvider(ABC):
         """Datenstand der Quelle (None = unbekannt, dann gilt die Uhr)."""
         return None
 
+    def corporate_actions(self, symbol: str) -> list:
+        """Bekannte Dividenden/Splits (CorporateAction), sofern die Quelle sie liefert."""
+        return []
+
     def display_name(self, symbol: str) -> str | None:
         """Klarname des Wertpapiers, falls die Quelle ihn kennt."""
         return None

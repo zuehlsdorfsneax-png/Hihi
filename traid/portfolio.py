@@ -109,6 +109,12 @@ class Account:
         if pos.last_price is not None:
             pos.last_price = pos.last_price / ratio
 
+    def credit_dividend(self, amount) -> None:
+        """Bereits berechnete Dividende buchen (Wiederherstellung aus dem Kassenbuch)."""
+        amount = cents(amount)
+        self.cash += amount
+        self.dividends += amount
+
     def apply_dividend(self, symbol: str, per_share) -> Decimal:
         """Dividende: Long bekommt sie gutgeschrieben, Short muss sie zahlen."""
         pos = self.positions.get(symbol)

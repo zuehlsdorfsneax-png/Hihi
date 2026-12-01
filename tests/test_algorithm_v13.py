@@ -96,3 +96,20 @@ def test_effective_config_maps_protection_choice():
     cfg.autopilot.protection = 0.2
     eff = effective_config(cfg)
     assert eff.trading.protection == 0.2 and eff.trading.protection_multiplier == 9.0 and eff.trading.safe_symbol == ""
+
+
+def test_budget_result_survives_restart(tmp_path):
+    """Echtgeld/Broker: Verluste vor einem Neustart verkleinern weiterhin den Einsatz."""
+    store = Store(tmp_path / "budget.db")
+    cfg = cfg_for(mode="broker_paper", trading__capital_limit=50.0)
+    eng = engine(cfg, create_strategy("manual"), store=store)
+    eng.start_run()
+    eng.last_prices["X"] = (D(10), T)
+    eng._budget_account().apply_fill(Fill("a", "o", "X", Side.BUY, D(4), D(10), D(1), T))
+    eng._budget_account().apply_fill(Fill("b", "o", "X", Side.SELL, D(4), D(5), D(1), T))
+    eng._persist_budget()
+    assert eng._sizing_equity(eng.broker.account()) == D("28.00")
+    # "Neustart": neue Engine, gleiche Datenbank -> Verlust ist nicht vergessen
+    eng2 = engine(cfg, create_strategy("manual"), store=store)
+    eng2.start_run()
+    assert eng2._sizing_equity(eng2.broker.account()) == D("28.00")

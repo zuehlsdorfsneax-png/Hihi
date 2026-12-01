@@ -178,7 +178,10 @@ class TradingEngine:
         self._last_reject: dict[str, str] = {}
         self._pending_signals: dict[str, Signal] = {}
         self._protect_peaks: deque = deque()
+        self._ca_since: dict[str, datetime] = {}
+        self._run_started: datetime | None = None
         self._sub_account = None
+        self._budget_base = ZERO
         self._report_day = None
         self._thread_alive_hint = False
         self._last_signal: dict[str, Signal] = {}
@@ -251,6 +254,7 @@ class TradingEngine:
         else:
             self.run_id = f"mem{int(time.time() * 1000) % 10**8}"
         self._seen_pos = {s: p.qty for s, p in snap.positions.items()}
+        self._run_started = ts
         self.state = EngineState.RUNNING
         self.emit("info", "system",
                   f"Lauf {self.run_id} gestartet – Modus {self.mode.label}, Broker {self.broker.name}, "
@@ -276,14 +280,23 @@ class TradingEngine:
         if acct.positions or acct.fees_paid:
             raise ValueError("Simulator ist nicht frisch")
         fills = self.store.fills(run_id)
-        for fill in fills:
-            realized = acct.apply_fill(fill)
-            self.broker.realized_by_fill[fill.fill_id] = realized
+        timeline: list[tuple] = [(f.ts, 0, "fill", f) for f in fills]
         for row in self.store.ledger(run_id):
-            if row["kind"] in ("interest", "borrow"):
-                acct.charge(-D(row["amount"]), row["kind"])
-            elif row["kind"] == "deposit" and row["ref"] != "start":
-                acct.deposit(D(row["amount"]))
+            if row["kind"] in ("interest", "borrow", "dividend", "split") or \
+                    (row["kind"] == "deposit" and row["ref"] != "start"):
+                timeline.append((datetime.fromisoformat(row["ts"]), 1, row["kind"], row))
+        for _, _, kind, item in sorted(timeline, key=lambda x: (x[0], x[1])):
+            if kind == "fill":
+                self.broker.realized_by_fill[item.fill_id] = acct.apply_fill(item)
+            elif kind in ("interest", "borrow"):
+                acct.charge(-D(item["amount"]), kind)
+            elif kind == "deposit":
+                acct.deposit(D(item["amount"]))
+            elif kind == "dividend":
+                acct.credit_dividend(D(item["amount"]))
+            elif kind == "split":
+                symbol, _, ratio = item["ref"].split("|")
+                acct.apply_split(symbol, D(ratio))
         expected = self.store.ledger_balance(run_id)
         if cents(acct.cash) != cents(expected):
             raise RuntimeError(f"Kassenbuch passt nicht: Konto {acct.cash} ≠ Buchungen {expected} – "
@@ -291,6 +304,7 @@ class TradingEngine:
         for fill in fills:
             self.broker.mark(fill.symbol, fill.price, fill.ts)
         self.run_id = run_id
+        self._run_started = datetime.fromisoformat(run["created_at"])
         self._fills = fills[-200:]
         self._seen_pos = {s: p.qty for s, p in acct.positions.items()}
         self._seq = len(self.store.orders(run_id, limit=10**6))
@@ -546,6 +560,7 @@ class TradingEngine:
             self.risk.on_fill(fill.symbol, before, after, fill.ts)
             if self.risk.capital_limit is not None:
                 self._budget_account().apply_fill(fill)
+                self._persist_budget()
             self._fills.append(fill)
             if len(self._fills) > 4000:
                 self._fills = self._fills[-2000:]
@@ -585,11 +600,47 @@ class TradingEngine:
 
     def _budget_account(self):
         """TRAIDs eigenes Unterkonto im Brokerkonto: Budget-Deckel + Ergebnis aller eigenen Ausführungen
-        (realisiert UND offen, inkl. Gebühren). Verluste verkleinern den Einsatz, Gewinne arbeiten mit."""
+        (realisiert UND offen, inkl. Gebühren). Verluste verkleinern den Einsatz, Gewinne arbeiten mit.
+
+        Bei Broker-Konten wird das bisherige Ergebnis dauerhaft gespeichert (je Broker und Konto-Art) und
+        beim nächsten Start samt den beim Broker gehaltenen Positionen wiederhergestellt – ein Neustart
+        "vergisst" also keine Verluste."""
         if self._sub_account is None:
             from .portfolio import Account
-            self._sub_account = Account(self.risk.capital_limit or ZERO, self.cfg.currency)
+            from .models import Position
+            saved = self._budget_saved() if self._budget_persistent else ZERO
+            self._budget_base = saved
+            acct = Account(max((self.risk.capital_limit or ZERO) + saved, ZERO), self.cfg.currency)
+            if self._budget_persistent:
+                try:
+                    snap = self._account()
+                except Exception:
+                    snap = None
+                for symbol, pos in (snap.positions.items() if snap else []):
+                    if symbol in self.symbols and pos.qty != 0:
+                        acct.positions[symbol] = Position(symbol, pos.qty, pos.avg_price, pos.last_price)
+                        acct.cash -= pos.qty * pos.avg_price
+            self._sub_account = acct
         return self._sub_account
+
+    @property
+    def _budget_persistent(self) -> bool:
+        return self.store is not None and self.mode in (Mode.BROKER_PAPER, Mode.LIVE) \
+            and self.risk.capital_limit is not None
+
+    def _budget_key(self) -> str:
+        return f"budget:{self.mode.value}:{self.broker.name}"
+
+    def _budget_saved(self) -> Decimal:
+        value = self.store.get_checkpoint("__global__", self._budget_key()) if self.store else None
+        return D(value) if value else ZERO
+
+    def _persist_budget(self) -> None:
+        if not self._budget_persistent or self._sub_account is None:
+            return
+        a = self._sub_account
+        result = self._budget_base + a.realized_pnl - a.fees_paid + a.dividends - a.financing_paid
+        self.store.set_checkpoint("__global__", self._budget_key(), str(cents(result)))
 
     def _target_qty(self, symbol: str, target: float, ref_price: Decimal, snap: AccountSnapshot,
                     weight: float | None = None) -> Decimal:
@@ -1085,6 +1136,16 @@ class TradingEngine:
         if failures and len(failures) == len(self.symbols):
             raise DataError(f"Keine Kurse für {', '.join(failures)}")
 
+        # Dividenden und Splits (Ex-Tag erreicht) buchen; nach einem Split Kurshistorie neu laden
+        split = False
+        for symbol in self.symbols:
+            if symbol not in failures:
+                split |= self._process_corporate_actions(symbol, now)
+        if split:
+            self._rewarm()
+            self._record_equity(now)
+            return
+
         # 1) offene Aufträge gegen aktuelle Kurse (Simulator). Ausführungszeit = jetzt.
         self._sim_fill_at_prices(now)
         self._after_prices(now, live=True)
@@ -1147,6 +1208,84 @@ class TradingEngine:
                 self.emit("warn", "data", f"{symbol}: Kurs ist {int(age)} s alt – keine neuen Positionen", ts=now)
             elif not old and symbol in self._stale_warned:
                 self._stale_warned.discard(symbol)
+
+    # ------------------------------------------------------------------ Dividenden und Splits
+    def _process_corporate_actions(self, symbol: str, now: datetime) -> bool:
+        if self.data is None:
+            return False
+        actions = self.data.corporate_actions(symbol)
+        if not actions:
+            return False
+        key = f"ca:{symbol}"
+        since = self._ca_since.get(symbol)
+        if since is None:
+            stored = self.store.get_checkpoint(self.run_id, key) if self.store and self.run_id else None
+            since = datetime.fromisoformat(stored) if stored else (self._run_started or now)
+        split = False
+        for action in actions:
+            if action.ts <= since or action.ts > now:
+                continue
+            if action.kind == "dividend":
+                self._apply_dividend(action)
+            elif action.kind == "split":
+                self._apply_split(action)
+                split = True
+            since = action.ts
+        self._ca_since[symbol] = since
+        if self.store and self.run_id:
+            self.store.set_checkpoint(self.run_id, key, since.isoformat())
+        return split
+
+    def _apply_dividend(self, action) -> None:
+        symbol = action.symbol
+        qty = self.broker.acct.position_qty(symbol) if isinstance(self.broker, SimBroker) else self._pos(symbol)
+        if qty == 0:
+            return
+        ccy = self.cfg.currency
+        if isinstance(self.broker, SimBroker):
+            amount = self.broker.acct.apply_dividend(symbol, action.value)
+            if self.store and self.run_id:
+                self.store.add_ledger(self.run_id, action.ts, "dividend", amount, f"{symbol}|{action.ts.isoformat()}",
+                                      f"Dividende {fmt_qty(qty)} × {action.value}")
+            if self.risk.capital_limit is not None:
+                self._budget_account().apply_dividend(symbol, action.value)
+                self._persist_budget()
+            verb = "gutgeschrieben" if amount >= 0 else "belastet (Short-Position zahlt die Dividende)"
+            self.emit("trade", "fill", f"Dividende {self.display_name(symbol)}: {fmt_qty(qty)} × {action.value} = "
+                                       f"{fmt_money(amount, ccy, signed=True)} {verb}", ts=action.ts)
+        else:
+            self.emit("info", "fill", f"Dividende {self.display_name(symbol)} ({action.value} je Anteil) – bucht der "
+                                      "Broker selbst", ts=action.ts)
+
+    def _apply_split(self, action) -> None:
+        symbol, ratio = action.symbol, action.value
+        for order in self._open_orders():
+            if order.symbol == symbol:
+                self._cancel(order, "Aktiensplit")
+        if isinstance(self.broker, SimBroker):
+            self.broker.acct.apply_split(symbol, ratio)
+            if self.store and self.run_id:
+                self.store.add_ledger(self.run_id, action.ts, "split", 0, f"{symbol}|{action.ts.isoformat()}|{ratio}",
+                                      f"Aktiensplit {symbol} {ratio}:1")
+        if self.risk.capital_limit is not None:
+            self._budget_account().apply_split(symbol, ratio)
+        if symbol in self._seen_pos:
+            self._seen_pos[symbol] = self._seen_pos[symbol] * ratio
+        if self.store and self.run_id:
+            start = self.store.get_checkpoint(self.run_id, f"start_price:{symbol}")
+            if start:
+                self.store.set_checkpoint(self.run_id, f"start_price:{symbol}", str(D(start) / ratio))
+        self.last_prices.pop(symbol, None)
+        self.emit("warn", "fill", f"Aktiensplit {self.display_name(symbol)} {fmt_qty(ratio)}:1 – Stückzahl × "
+                                  f"{fmt_qty(ratio)}, Kurs ÷ {fmt_qty(ratio)}, Wert unverändert. Kurshistorie wird "
+                                  "neu geladen.", ts=action.ts)
+
+    def _rewarm(self) -> None:
+        """Nach einem Split: bereinigte Kurshistorie neu laden und die Strategie neu aufwärmen."""
+        self.history.clear()
+        self.last_bar_ts.clear()
+        self.strategy.reset()
+        self.warmup()
 
     def _sim_fill_at_prices(self, now: datetime) -> None:
         if not isinstance(self.broker, SimBroker):

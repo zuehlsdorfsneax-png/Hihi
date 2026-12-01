@@ -1,5 +1,13 @@
 # Änderungen
 
+## 1.3.1 – 01.12.2026
+- Dividenden (Ex-Tag) und Aktiensplits im Testbetrieb.
+  - Split: Stückzahl und Einstand anpassen, Kurshistorie neu laden – kein Panikverkauf.
+  - Fortsetzen nach Absturz rechnet beides nach.
+- Budget-Deckel: Das Ergebnis von TRAID wird je Broker und Konto-Art dauerhaft gespeichert. Anzeige und Zurücksetzen im Broker-Dialog.
+- Windows-Build: aktuelle GitHub-Bausteine (checkout v5, setup-python v6).
+- Liste möglicher Zusatzfunktionen: docs/ZUSATZFUNKTIONEN.md.
+
 ## 1.3.0 – 01.12.2026
 - Autopilot: Kandidat „Bargeld“ entfernt. Gemessen auf 12 Märkten 2000–2026: mehr Rendite, kleinere Einbrüche, höhere Sharpe.
 - Neu: Gewinnsicherung (TIPP, Verlust max. 30 % oder 20 % vom Jahreshoch) als Auswahl in Assistent und Einstellungen.

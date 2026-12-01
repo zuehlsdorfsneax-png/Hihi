@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from ..models import Bar, Quote
+from ..models import Bar, CorporateAction, Quote
 from ..money import D, price
 from ..net import HttpClient, HttpError
 from .base import DataError, DataProvider, interval_delta
@@ -33,6 +33,7 @@ class YahooProvider(DataProvider):
         # je Symbol: (Datenstand der Quelle, Beginn und Ende der aktuellen Handelssitzung)
         self._feed: dict[str, tuple[datetime | None, datetime | None, datetime | None]] = {}
         self._names: dict[str, str] = {}
+        self._actions: dict[str, dict[tuple, CorporateAction]] = {}
 
     def _fetch(self, symbol: str, interval: str, start: datetime, end: datetime) -> list[Bar]:
         params = {
@@ -58,6 +59,22 @@ class YahooProvider(DataProvider):
         if meta.get("regularMarketPrice") and meta.get("regularMarketTime"):
             feed_time = datetime.fromtimestamp(meta["regularMarketTime"], timezone.utc)
             self._quotes[symbol] = Quote(symbol, feed_time, price(D(meta["regularMarketPrice"])))
+        events = res.get("events") or {}
+        book = self._actions.setdefault(symbol, {})
+        for item in (events.get("dividends") or {}).values():
+            try:
+                ts = datetime.fromtimestamp(int(item["date"]), timezone.utc)
+                book[("dividend", ts)] = CorporateAction(symbol, ts, "dividend", D(str(item["amount"])))
+            except (KeyError, TypeError, ValueError):
+                continue
+        for item in (events.get("splits") or {}).values():
+            try:
+                ratio = D(str(item["numerator"])) / D(str(item["denominator"]))
+                ts = datetime.fromtimestamp(int(item["date"]), timezone.utc)
+                if ratio > 0 and ratio != 1:
+                    book[("split", ts)] = CorporateAction(symbol, ts, "split", ratio)
+            except (KeyError, TypeError, ValueError, ArithmeticError):
+                continue
         name = meta.get("longName") or meta.get("shortName")
         if name:
             self._names[symbol] = str(name)
@@ -137,6 +154,9 @@ class YahooProvider(DataProvider):
 
     def display_name(self, symbol: str) -> str | None:
         return self._names.get(symbol)
+
+    def corporate_actions(self, symbol: str) -> list[CorporateAction]:
+        return sorted(self._actions.get(symbol, {}).values(), key=lambda a: a.ts)
 
     def feed_time(self, symbol: str) -> datetime | None:
         """Zeitpunkt des letzten Kurses laut Quelle (bei Xetra ca. 15 Min. hinter der Uhr)."""

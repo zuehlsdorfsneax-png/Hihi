@@ -226,6 +226,15 @@ class AccountSnapshot:
         return self.net_pnl / self.deposits
 
 
+@dataclass(frozen=True)
+class CorporateAction:
+    """Dividende (value = Betrag je Anteil) oder Split (value = Verhältnis, 2:1 -> 2)."""
+    symbol: str
+    ts: datetime
+    kind: str          # dividend | split
+    value: Decimal
+
+
 @dataclass
 class Event:
     ts: datetime

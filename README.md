@@ -133,6 +133,13 @@ Was geändert wurde:
   - Mischung und Trend gestuft als zusätzliche Autopilot-Kandidaten (8,1 %)
   - seltener umschichten (8,6 %, kein Unterschied)
 
+### Dividenden, Splits und Budget (ab 1.3.1)
+
+- **Dividenden** werden im Testbetrieb am Ex-Tag gutgeschrieben (Stückzahl × Dividende je Anteil, Quelle: Yahoo). Short-Positionen zahlen sie. Bei Broker-Konten bucht der Broker selbst; TRAID protokolliert nur.
+- **Aktiensplits:** Stückzahl × Verhältnis, Einstandskurs ÷ Verhältnis, der Wert bleibt gleich. Danach lädt TRAID die bereinigte Kurshistorie neu, damit ein Split nicht wie ein Kurssturz aussieht und keinen Panikverkauf auslöst.
+- Beides steht im Kassenbuch. Auch das Fortsetzen nach einem Absturz rechnet es korrekt nach.
+- **Budget-Deckel bei Broker-Konten:** Das bisherige Ergebnis von TRAID wird dauerhaft gespeichert (je Broker und Konto-Art). Ein Neustart „vergisst“ also keine Verluste. Anzeigen und zurücksetzen: *Einstellungen → Echtes Geld / Broker verbinden*.
+
 ### Was TRAID protokolliert und wie es „lernt“
 
 - **Jede Order** speichert, warum sie entstand (Strategie und Signal), den Kurs bei der Entscheidung, den Ausführungskurs und die Gebühr. Der Bericht zeigt daraus die **Ausführungsqualität (Slippage)**.
@@ -210,6 +217,8 @@ Dann startet TRAID bei jeder Windows-Anmeldung und setzt den Simulationslauf mit
 - **Ehrlich testbar:** Weil der Autopilot nur Vergangenheit nutzt, kann er im Backtest wie im Live-Betrieb geprüft werden. Der Test `test_autopilot_has_no_lookahead` belegt, dass künftige Kurse keine vergangene Entscheidung ändern.
 
 ## 2b. Forschung: gemessene Ergebnisse mit echten Kursen
+
+> Die folgende Tabelle wurde mit Autopilot-Version 1.1 gemessen. Die aktuellen Werte (Version 1.3, 12 Märkte) stehen in Abschnitt 0 unter „Version 1.3: Algorithmus verbessert“.
 
 Messung mit echten Tageskursen (Yahoo) über den jeweils verfügbaren Zeitraum bis 30.11.2026:
 - 10.000 € Start
