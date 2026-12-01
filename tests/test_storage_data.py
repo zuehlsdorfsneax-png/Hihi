@@ -34,7 +34,7 @@ def test_schema_created_once_and_runs_are_separate(tmp_path):
     a = new_run(s1)
     s1.close()
     s2 = Store(path)                                   # zweiter Start: Schema bleibt
-    assert s2.schema_version() == 1
+    assert s2.schema_version() == 2
     b = new_run(s2)
     f = Fill("f1", "o1", "X", Side.BUY, D("1"), D("10"), D("1"), T)
     s2.record_fill(b, f)
@@ -237,3 +237,26 @@ def test_config_roundtrip_and_validation(tmp_home):
     lev = AppConfig()
     lev.trading.leverage = 3.0
     assert any("Hebel" in e for e in lev.validate())
+
+
+def test_schema_migration_keeps_history_and_makes_backup(tmp_path):
+    """Fahrplan Aufgabe 19: Update bewahrt Salden und Historie; vor dem Schemawechsel wird gesichert."""
+    import sqlite3
+    from traid.storage import SCHEMA
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    conn.executescript(SCHEMA)                         # Datenbank im Stand von Version 1
+    conn.execute("INSERT INTO meta(key, value) VALUES('schema_version', '1')")
+    conn.execute("INSERT INTO runs VALUES ('r1','2025-01-01T00:00:00+00:00','paper','simulator','yahoo','x','{}','h',"
+                 "NULL,'100.00','EUR','running',NULL,NULL)")
+    conn.execute("INSERT INTO cash_ledger(run_id, ts, kind, amount, ref) VALUES ('r1','2025-01-01T00:00:00+00:00',"
+                 "'deposit','100.00','start')")
+    conn.execute("INSERT INTO orders(run_id, order_id, symbol, side, qty, type, tif, status, filled_qty, created_at)"
+                 " VALUES ('r1','o1','X','buy','1','market','day','filled','1','2025-01-01T00:00:00+00:00')")
+    conn.commit()
+    conn.close()
+    store = Store(path)
+    assert store.schema_version() == 2
+    assert store.ledger_balance("r1") == Decimal("100.00")
+    assert store.orders("r1")[0].ref_price is None
+    assert (tmp_path / "old.db.v1.bak").exists()

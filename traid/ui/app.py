@@ -21,6 +21,7 @@ from ..money import fmt_money, fmt_pct
 from .theme import apply_theme
 from .views_main import (ActivityView, DashboardView, PositionsView, RiskView, TradeView, TransactionsView, local)
 from .views_settings import SettingsView, StrategyView
+from .views_reports import ReportsView
 from .views_simple import ChartView, OverviewView
 from .widgets import Toast
 from .wizard import SetupWizard
@@ -82,12 +83,12 @@ class LiveConfirmDialog(tk.Toplevel):
 
 
 class TraidApp(tk.Tk):
-    NAV_SIMPLE = [("overview", "Übersicht"), ("charts", "Charts"), ("activity", "Verlauf"),
+    NAV_SIMPLE = [("overview", "Übersicht"), ("charts", "Charts"), ("reports", "Berichte"), ("activity", "Verlauf"),
                   ("settings", "Einstellungen")]
     NAV_EXPERT = [("overview", "Übersicht"), ("dashboard", "Dashboard"), ("charts", "Charts"), ("trade", "Handel"),
                   ("positions", "Positionen"), ("transactions", "Transaktionen"),
-                  ("strategies", "Strategien & Backtest"), ("risk", "Risiko"), ("activity", "Aktivität"),
-                  ("settings", "Einstellungen")]
+                  ("strategies", "Strategien & Backtest"), ("risk", "Risiko"), ("reports", "Berichte"),
+                  ("activity", "Aktivität"), ("settings", "Einstellungen")]
 
     def __init__(self, controller: Controller | None = None):
         super().__init__()
@@ -137,6 +138,7 @@ class TraidApp(tk.Tk):
         self.views = {
             "overview": OverviewView(self.content, self),
             "charts": ChartView(self.content, self),
+            "reports": ReportsView(self.content, self),
             "dashboard": DashboardView(self.content, self),
             "trade": TradeView(self.content, self),
             "positions": PositionsView(self.content, self),

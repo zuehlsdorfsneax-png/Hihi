@@ -38,6 +38,8 @@ def is_paper_account_id(account_id: str) -> bool:
 class IBKRBroker(Broker):
     name = "ibkr"
     needs_prices = False
+    qty_step = D("0.0001")            # IBKR: Bruchstücke (wo erlaubt) bis 4 Stellen
+    min_notional = D("1")
 
     def __init__(self, host: str, port: int, client_id: int, live: bool, exchange: str = "SMART",
                  primary_exchange: str = "IBIS", currency: str = "EUR", ib=None, ib_module=None, clock=None):

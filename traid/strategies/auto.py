@@ -54,6 +54,7 @@ class AutoPilot(Strategy):
         Param("min_history", 252, "Mindesthistorie vor erstem Wechsel (Balken)", 20, 5000),
         Param("margin", 0.25, "Nötiger Vorsprung (Punkte Rendite/Risiko)", 0.0, 3.0),
         Param("cost_bps", 10.0, "Geschätzte Kosten je Umschichtung (Basispunkte)", 0.0, 200.0),
+        Param("aggressive", 0, "Bewertung: 0 = Einbrüche vermeiden, 1 = Rendite betonen", 0, 1),
     )
 
     def __init__(self, **params):
@@ -77,6 +78,10 @@ class AutoPilot(Strategy):
         self._last_close: dict[str, float] = {}
         self._stamps: list = []
         self.selected = 0
+        # Lernen aus eigenen Wechseln
+        self._open_evals: list[dict] = []
+        self.evaluated: list[dict] = []
+        self.margin_adj = 0.0
 
     @property
     def warmup_bars(self) -> int:
@@ -106,7 +111,7 @@ class AutoPilot(Strategy):
         equity = np.cumprod(1 + r)
         peak = np.maximum.accumulate(equity)
         mdd = float(((peak - equity) / peak).max())
-        profile = int(self.params["profile"])
+        profile = 2 if int(self.params["aggressive"]) else int(self.params["profile"])
         if sd <= 1e-12:
             sharpe = 0.0
         else:
@@ -124,13 +129,60 @@ class AutoPilot(Strategy):
         scores = [self._score(i, bars_per_year) for i in range(len(self._cands))]
         self.last_scores = {self._cands[i][0]: round(s, 3) for i, s in enumerate(scores)}
         best = int(np.argmax(scores))
-        margin = float(self.params["margin"])
+        margin = self.effective_margin
         consistent = all(self._score(best, bars_per_year, part) > self._score(self.selected, bars_per_year, part)
                          for part in (1, 2))
         if best != self.selected and scores[best] > scores[self.selected] + margin and consistent:
             old = self._cands[self.selected][0]
+            self._open_evals.append({"ts": ts, "from": self.selected, "to": best, "n": 0,
+                                     "to_ret": 0.0, "from_ret": 0.0})
             self.selected = best
             self.history_of_choices.append((ts, old, self._cands[best][0]))
+
+    # ------------------------------------------------------------------ Lernen
+    EVAL_BARS = 63          # ein Wechsel wird nach ca. 3 Monaten (Tageskurse) beurteilt
+
+    @property
+    def effective_margin(self) -> float:
+        return float(self.params["margin"]) + self.margin_adj
+
+    def _track_switches(self, key) -> None:
+        """Nach jedem abgeschlossenen Stichtag: hat sich der letzte Wechsel gelohnt?"""
+        still_open = []
+        for rec in self._open_evals:
+            rec["to_ret"] += self._ret[rec["to"]].get(key, 0.0)
+            rec["from_ret"] += self._ret[rec["from"]].get(key, 0.0)
+            rec["n"] += 1
+            if rec["n"] >= self.EVAL_BARS:
+                rec["hit"] = rec["to_ret"] > rec["from_ret"]
+                self.evaluated.append(rec)
+                self._learn()
+            else:
+                still_open.append(rec)
+        self._open_evals = still_open
+
+    def _learn(self) -> None:
+        """Wechselt der Autopilot oft daneben, wird er vorsichtiger – und umgekehrt."""
+        recent = self.evaluated[-6:]
+        if len(recent) < 3:
+            return
+        rate = sum(1 for r in recent if r["hit"]) / len(recent)
+        if rate < 0.4:
+            self.margin_adj = min(self.margin_adj + 0.10, 0.75)
+        elif rate >= 0.7:
+            self.margin_adj = max(self.margin_adj - 0.05, 0.0)
+
+    def learning_summary(self) -> dict:
+        hits = sum(1 for r in self.evaluated if r["hit"])
+        n = len(self.evaluated)
+        if n == 0:
+            text = "Noch kein Wechsel lange genug her, um ihn zu beurteilen."
+        else:
+            text = (f"{hits} von {n} Strategiewechseln haben sich in den 3 Monaten danach gelohnt. "
+                    f"Wechsel-Schwelle jetzt {self.effective_margin:.2f}"
+                    + (" (vorsichtiger geworden)" if self.margin_adj > 0 else " (Grundeinstellung)") + ".")
+        return {"evaluated": n, "hits": hits, "margin": round(self.effective_margin, 3), "text": text,
+                "open": len(self._open_evals)}
 
     # ------------------------------------------------------------------ Ablauf
     def on_bar(self, ctx: StrategyContext, bars) -> Signal:
@@ -141,11 +193,15 @@ class AutoPilot(Strategy):
         close = float(bar.close)
         prev = self._last_close.get(sym)
         self._last_close[sym] = close
-        if not self._stamps or self._stamps[-1] != bar.ts:
+        # Stichtag: bei Tageskursen das Datum (Krypto 00:00 UTC und Xetra 08:00 UTC fallen zusammen)
+        key = bar.ts.date() if ctx.bars_per_year <= 400 else bar.ts
+        if not self._stamps or self._stamps[-1] != key:
+            if self._stamps:
+                self._track_switches(self._stamps[-1])
             # neuer Stichtag: Monatswechsel? -> Auswahl prüfen (nur mit Vergangenheit)
-            if self._stamps and period_key(self._stamps[-1], "month") != period_key(bar.ts, "month"):
+            if self._stamps and period_key(self._stamps[-1], "month") != period_key(key, "month"):
                 self._maybe_switch(bar.ts, ctx.bars_per_year)
-            self._stamps.append(bar.ts)
+            self._stamps.append(key)
             if len(self._stamps) > int(self.params["window"]) * 2 + 10:
                 cut = self._stamps[0]
                 self._stamps = self._stamps[1:]
@@ -163,12 +219,12 @@ class AutoPilot(Strategy):
                 sig = Signal(None, "Fehler")
             old = self._expo[i].get(sym, 0.0)
             if prev:
-                self._ret[i][bar.ts] = self._ret[i].get(bar.ts, 0.0) + old * (close / prev - 1)
+                self._ret[i][key] = self._ret[i].get(key, 0.0) + old * (close / prev - 1)
             if sig.target is not None:
                 weight = sig.weight if sig.weight is not None else 1.0 / n
                 new = float(sig.target) * float(weight)
                 if new != old:
-                    self._ret[i][bar.ts] = self._ret[i].get(bar.ts, 0.0) - abs(new - old) * cost
+                    self._ret[i][key] = self._ret[i].get(key, 0.0) - abs(new - old) * cost
                 self._expo[i][sym] = new
             if i == self.selected:
                 chosen_signal = sig
@@ -204,5 +260,5 @@ class AutoPilot(Strategy):
         text = f"Aktive Strategie: {label}."
         if self.last_scores:
             ranking = sorted(self.last_scores.items(), key=lambda kv: kv[1], reverse=True)
-            text += " Bewertung (höher = besser): " + ", ".join(f"{k} {v:+.2f}" for k, v in ranking)
-        return text
+            text += " Bewertung (höher = besser): " + ", ".join(f"{k} {v:+.2f}" for k, v in ranking) + "."
+        return text + " " + self.learning_summary()["text"]

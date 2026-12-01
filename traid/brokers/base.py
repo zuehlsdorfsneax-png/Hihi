@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from datetime import datetime
+from decimal import Decimal
 
 from ..models import AccountSnapshot, Fill, Order
 
@@ -17,6 +18,10 @@ class Broker(ABC):
     is_live_money: bool = False
     #: True, wenn der Broker eigene Ausführungen erzeugt (Simulator braucht Kurse)
     needs_prices: bool = False
+    #: kleinster Stückschritt für Bruchstücke beim Broker
+    qty_step: Decimal = Decimal("0.00000001")
+    #: kleinster Orderwert, den der Broker annimmt
+    min_notional: Decimal = Decimal("0.01")
 
     def connect(self) -> None:  # pragma: no cover - Standard: nichts zu tun
         pass

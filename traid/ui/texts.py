@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from ..config import PRESETS, PROFILE_TEXT, AppConfig
+from ..config import ASSET_CLASSES, PRESETS, PROFILE_TEXT, RISK_FLAGS, AppConfig, risk_level
 from ..engine import EngineSnapshot, EngineState
 from ..market_calendar import get_calendar
 from ..models import Mode, Side
@@ -83,9 +83,18 @@ def explain(snap: EngineSnapshot | None, cfg: AppConfig) -> list[str]:
     """Sätze für 'Was macht TRAID gerade?'."""
     lines: list[str] = []
     if cfg.autopilot.enabled:
-        profile = PROFILE_TEXT.get(cfg.autopilot.profile, ("", ""))[0]
-        preset = PRESETS.get(cfg.autopilot.preset, PRESETS["welt"])["name"]
-        lines.append(f"Autopilot ({profile}) mit „{preset}“. Er wählt Strategie, Aufteilung und Zeitpunkt selbst.")
+        ap = cfg.autopilot
+        if ap.assets and cfg.broker != "alpaca":
+            level, word = risk_level(ap)
+            names = ", ".join(ASSET_CLASSES[a]["name"] for a in ap.assets if a in ASSET_CLASSES)
+            extra = [RISK_FLAGS[k][0] for k in RISK_FLAGS if getattr(ap, k)]
+            lines.append(f"Autopilot mit Risiko „{word}“ ({'★' * level}): darf {names} kaufen"
+                         + (f"; zusätzlich: {', '.join(extra)}" if extra else "")
+                         + ". Er wählt Strategie, Aufteilung und Zeitpunkt selbst.")
+        else:
+            profile = PROFILE_TEXT.get(ap.profile, ("", ""))[0]
+            preset = PRESETS.get(ap.preset, PRESETS["welt"])["name"]
+            lines.append(f"Autopilot ({profile}) mit „{preset}“. Er wählt Strategie, Aufteilung und Zeitpunkt selbst.")
     if snap is None:
         lines.append("Noch kein Lauf aktiv. Beim Start lädt TRAID mehrere Jahre Kursgeschichte, bewertet alle "
                      "Strategien und richtet das Depot danach aus.")

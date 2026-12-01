@@ -184,3 +184,75 @@ def test_signal_after_close_executes_at_next_open():
     eng.live_tick()
     assert eng.broker.acct.position_qty("X") > 0                               # zur Eröffnung gekauft
     assert eng.state is EngineState.RUNNING
+
+
+# ---------------------------------------------------------------- Kleinstbeträge und variable Testbeträge
+def test_micro_amounts_5_cent_positions():
+    from conftest import make_bars as mb
+    cfg = AppConfig(mode="backtest", symbols=["A", "B"], interval="1d", starting_cash=0.10, fee_profile="zero",
+                    market="NYSE")
+    cfg.autopilot.enabled = False
+    cfg.execution.half_spread_bps = 0
+    cfg.execution.slippage_bps = 0
+    cfg.backtest.liquidate_at_end = False
+    cal = make_calendar(cfg)
+    eng = TradingEngine(cfg, make_sim_broker(cfg, cal), None, create_strategy("buy_hold"), store=Store(), calendar=cal)
+    bars = {"A": mb("A", [129.33] * 4), "B": mb("B", [55640.0] * 4)}
+    res = eng.run_backtest(bars)
+    snap = eng.broker.account()
+    assert set(snap.positions) == {"A", "B"}                    # 5 Cent je Wert, auch bei 55.640 € Stückpreis
+    for pos in snap.positions.values():
+        assert D("0.04") <= pos.qty * pos.last_price <= D("0.05")
+    assert snap.cash >= 0 and snap.equity == D("0.10")
+
+
+def test_virtual_deposit_and_withdrawal_do_not_count_as_profit():
+    cfg = AppConfig(mode="paper", symbols=["X"], interval="1d", starting_cash=10.0, fee_profile="zero", market="XETRA")
+    cfg.autopilot.enabled = False
+    cal = make_calendar(cfg)
+    store = Store()
+    eng = TradingEngine(cfg, make_sim_broker(cfg, cal), None, create_strategy("manual"), store=store, calendar=cal,
+                        clock=lambda: datetime(2026, 12, 1, 10, 0, tzinfo=UTC))
+    run = eng.start_run()
+    eng.risk.update(eng.broker.account(), datetime(2026, 12, 1, 10, 0, tzinfo=UTC))
+    assert eng._do_cash(D("5.50"))[0]
+    assert not eng._do_cash(D("-100"))[0]                          # mehr als frei verfügbar
+    assert eng._do_cash(D("-0.50"))[0]
+    snap = eng.broker.account()
+    assert snap.deposits == D("15.00") and snap.equity == D("15.00") and snap.net_pnl == 0
+    assert eng.risk.day_start_equity == D("15.00")                  # keine falsche Tagesverlust-Sperre
+    assert store.ledger_balance(run) == D("15.00")
+
+
+def test_autopilot_learns_from_bad_switches():
+    ap = create_strategy("autopilot", {"profile": 1})
+    ap._ensure(3)
+    base = ap.effective_margin
+    for _ in range(4):                                   # vier Wechsel, die sich nicht gelohnt haben
+        ap.evaluated.append({"hit": False})
+        ap._learn()
+    assert ap.effective_margin > base                    # wird vorsichtiger
+    for _ in range(6):
+        ap.evaluated.append({"hit": True})
+        ap._learn()
+    assert ap.effective_margin < base + 0.4              # und bei Erfolg wieder mutiger
+    assert "Strategiewechseln" in ap.learning_summary()["text"]
+
+
+def test_risk_checkboxes_map_to_symbols_and_permissions():
+    from traid.config import RISK_PRESETS, risk_level
+    cfg = AppConfig()
+    for key, preset in RISK_PRESETS.items():
+        for field_name in ("assets", "allow_short", "allow_leverage", "short_term"):
+            setattr(cfg.autopilot, field_name, preset[field_name])
+        eff = effective_config(cfg)
+        assert eff.validate() == []
+        assert eff.symbols
+    assert risk_level(cfg.autopilot)[0] == 4             # zuletzt: "Auch mal Risiko" (ohne Hebel/Short)
+    cfg.autopilot.allow_leverage = True
+    assert risk_level(cfg.autopilot)[0] == 5
+    cfg.autopilot.assets, cfg.autopilot.allow_short, cfg.autopilot.allow_leverage = ["geldmarkt", "anleihen"], False, False
+    cfg.autopilot.short_term = False
+    eff = effective_config(cfg)
+    assert eff.symbols == ["XEON.DE", "EUNH.DE"] and eff.strategy.params["profile"] == 0
+    assert risk_level(cfg.autopilot)[0] <= 2

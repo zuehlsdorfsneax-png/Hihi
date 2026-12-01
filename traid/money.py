@@ -15,7 +15,7 @@ ONE = Decimal("1")
 CENT = Decimal("0.01")
 PRICE_STEP = Decimal("0.0001")
 AVG_STEP = Decimal("0.00000001")
-FRACTION_STEP = Decimal("0.0001")
+FRACTION_STEP = Decimal("0.00000001")   # Bruchstücke bis 1e-8 (Kleinstbeträge ab 1 Cent)
 
 
 def D(value) -> Decimal:

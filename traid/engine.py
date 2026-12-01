@@ -15,6 +15,7 @@ import logging
 import queue
 import threading
 import time
+import uuid
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -138,7 +139,8 @@ class TradingEngine:
         self.allow_short = cfg.trading.allow_short
         self.allow_fractional = cfg.trading.allow_fractional
         self.risk = RiskManager(cfg.risk, self.fee_profile, self.calendar, cfg.trading.allow_short,
-                                cfg.trading.allow_fractional, cfg.trading.min_order_value,
+                                cfg.trading.allow_fractional,
+                                max(D(str(cfg.trading.min_order_value)), broker.min_notional),
                                 cfg.trading.sell_fee_reserve, enforce_hours=self.mode is not Mode.BACKTEST)
         if self.mode is Mode.LIVE:
             if not live_confirmed:
@@ -165,6 +167,8 @@ class TradingEngine:
         self._blocked: dict[str, int] = {}        # nach Stop-Loss: Richtung gesperrt bis Signalwechsel
         self._last_reject: dict[str, str] = {}
         self._pending_signals: dict[str, Signal] = {}
+        self._report_day = None
+        self._thread_alive_hint = False
         self._last_signal: dict[str, Signal] = {}
         self._data_warned: set[str] = set()
         self._stale_warned: set[str] = set()
@@ -322,6 +326,16 @@ class TradingEngine:
     def submit_manual(self, req: ManualOrderRequest, wait: bool = True):
         return self._send("manual", req, wait=wait)
 
+    def request_report(self, day=None):
+        """Tagesbericht schreiben (thread-sicher über den Worker). Rückgabe: (ok, Pfad/Fehler)."""
+        if self._stop_event.is_set() or not (self._thread_alive_hint):
+            return self._do_report(day)
+        return self._send("report", day, wait=True)
+
+    def cash_transfer(self, amount, wait: bool = True):
+        """Virtuelles Geld ein- (positiv) oder auszahlen (negativ) – nur im Testbetrieb."""
+        return self._send("cash", amount, wait=wait)
+
     def _process_commands(self) -> None:
         while True:
             try:
@@ -343,6 +357,10 @@ class TradingEngine:
                     self.emit("info", "risk", "Risikosperre manuell aufgehoben")
                 elif cmd.name == "manual":
                     result = self._do_manual(cmd.payload)
+                elif cmd.name == "cash":
+                    result = self._do_cash(cmd.payload)
+                elif cmd.name == "report":
+                    result = self._do_report(cmd.payload)
             except Exception as exc:  # pragma: no cover - defensive
                 log.exception("Befehl %s fehlgeschlagen", cmd.name)
                 result = (False, str(exc))
@@ -375,6 +393,8 @@ class TradingEngine:
         self._stop_event.set()
         self.emit("info", "system", "Gestoppt" + (" – alle Positionen geschlossen" if flatten else
                                                  " – Positionen bleiben bestehen"))
+        if self.mode is not Mode.BACKTEST:
+            self._do_report()
         self.finish_run("stopped", self._result_summary())
 
     def _do_kill(self, reason: str) -> None:
@@ -436,6 +456,8 @@ class TradingEngine:
                     self.emit("warn", "risk", f"{order.symbol}: Signal nicht ausgeführt – {self.risk.lock_reason}",
                               ts=now)
                 return False
+        if order.ref_price is None:
+            order.ref_price = ref_price
         prices = {s: p for s, (p, _) in self.last_prices.items()}
         decision = self.risk.check(order, ref_price, self._account(), self._open_orders(), now, price_ts,
                                    prices=prices)
@@ -564,7 +586,7 @@ class TradingEngine:
         qty = value / ref_price
         # Leerverkäufe bei Brokern meist nur in ganzen Stücken
         fractional = self.allow_fractional and target > 0
-        return round_qty(qty, fractional) * (1 if target > 0 else -1)
+        return round_qty(qty, fractional, self.broker.qty_step) * (1 if target > 0 else -1)
 
     def _apply_signal(self, symbol: str, signal: Signal, now: datetime, ref_price: Decimal,
                       price_ts: datetime | None, live: bool) -> None:
@@ -603,7 +625,7 @@ class TradingEngine:
             # nur umschichten, wenn die Abweichung groß genug ist (vermeidet Gebühren-Churn)
             if abs(diff) < abs(target_qty) * D(str(self.cfg.trading.rebalance_threshold)):
                 return
-        if abs(diff) * ref_price < D(str(self.cfg.trading.min_order_value)) and target_qty != 0:
+        if abs(diff) * ref_price < self.risk.min_order_value and target_qty != 0:
             return
         if current != 0 and target_qty != 0 and sign(current) != sign(target_qty):
             # Drehung Long <-> Short in zwei Schritten: erst schließen, dann eröffnen
@@ -881,6 +903,7 @@ class TradingEngine:
             universe = self._universe()
             for bar in group:
                 self._strategy_step(bar, ts + self.delta, live=True, warmup=True, append=False, universe=universe)
+        self._record_start_prices()
         # Startaufstellung: bei Halte-/Swing-Strategien sofort (bzw. zur nächsten Eröffnung) nach der
         # aktuellen Einschätzung investieren, statt bis zum nächsten Tagesschluss zu warten.
         if self.cfg.trading.style != "daytrade":
@@ -911,6 +934,7 @@ class TradingEngine:
     def live_tick(self) -> None:
         """Ein Abfragezyklus im Live-/Paper-Betrieb."""
         now = self.clock()
+        self._maybe_daily_report(now)
         self._market_open = self._market_status(now)
         new_by_symbol: dict[str, list[Bar]] = {}
         feed_times: dict[str, datetime] = {}
@@ -1020,6 +1044,7 @@ class TradingEngine:
         """Endlosschleife (im Worker-Thread). Beenden mit stop()/kill()."""
         if self.run_id is None:
             self.start_run()
+        self._thread_alive_hint = True
         try:
             self.warmup()
         except Exception as exc:
@@ -1056,6 +1081,7 @@ class TradingEngine:
             self._wake.wait(timeout=wait)
             self._wake.clear()
         self._process_commands()
+        self._thread_alive_hint = False
         self._flush_equity()
         self._publish()
 
@@ -1087,7 +1113,7 @@ class TradingEngine:
             return False, "Menge oder Betrag angeben"
         action = req.action
         fractional = self.allow_fractional and action in ("buy", "sell")
-        qty = round_qty(qty, fractional)
+        qty = round_qty(qty, fractional, self.broker.qty_step)
         if action == "sell":
             if current <= 0:
                 return False, "Keine Long-Position zum Verkaufen (für Leerverkauf 'Short' wählen)"
@@ -1122,6 +1148,74 @@ class TradingEngine:
             self._collect_fills()
             self._publish()
         return ok, order.reason or ("ausgeführt" if order.status is OrderStatus.FILLED else "übermittelt")
+
+    def _learning(self) -> dict | None:
+        fn = getattr(self.strategy, "learning_summary", None)
+        try:
+            return fn() if callable(fn) else None
+        except Exception:
+            return None
+
+    def _do_report(self, day=None) -> tuple[bool, str]:
+        if not self.store or not self.run_id:
+            return False, "Kein gespeicherter Lauf"
+        from .report import write_report
+        day = day or self.calendar.session_date(self.clock())
+        try:
+            self._publish()
+            self._flush_equity()
+            path, analysis = write_report(self.store, self.run_id, day, self.cfg, self.snapshot(), self._learning(),
+                                          self.calendar.tz)
+        except Exception as exc:
+            log.exception("Bericht fehlgeschlagen")
+            return False, f"Bericht fehlgeschlagen: {exc}"
+        problems = [f for f in analysis["findings"] if f.level in ("warn", "error")]
+        self.emit("info", "system", f"Tagesbericht {day:%d.%m.%Y} geschrieben – "
+                                    + (f"{len(problems)} Auffälligkeit(en)" if problems else "keine Probleme")
+                                    + " (Menü Berichte)", {"path": str(path)})
+        return True, str(path)
+
+    def _maybe_daily_report(self, now: datetime) -> None:
+        day = self.calendar.session_date(now)
+        if self._report_day is None:
+            self._report_day = day
+        elif day != self._report_day:
+            previous, self._report_day = self._report_day, day
+            self._do_report(previous)
+
+    def _record_start_prices(self) -> None:
+        if not self.store or not self.run_id:
+            return
+        for symbol, (price, _) in self.last_prices.items():
+            key = f"start_price:{symbol}"
+            if self.store.get_checkpoint(self.run_id, key) is None:
+                self.store.set_checkpoint(self.run_id, key, str(price))
+
+    def _do_cash(self, amount) -> tuple[bool, str]:
+        if not isinstance(self.broker, SimBroker):
+            return False, "Ein-/Auszahlungen gibt es nur im virtuellen Testbetrieb – beim Broker direkt einzahlen."
+        try:
+            amount = cents(D(amount))
+        except ValueError as exc:
+            return False, str(exc)
+        if amount == 0:
+            return False, "Betrag ist 0"
+        acct = self.broker.acct
+        if amount < 0 and -amount > acct.cash:
+            return False, f"Es sind nur {fmt_money(acct.cash, acct.currency)} Cash frei (Rest steckt in Positionen)"
+        now = self.clock()
+        acct.deposit(amount)
+        if self.store and self.run_id:
+            self.store.add_ledger(self.run_id, now, "deposit", amount, f"cash-{now.isoformat()}-{uuid.uuid4().hex[:8]}",
+                                  "virtuelle Einzahlung" if amount > 0 else "virtuelle Auszahlung")
+        self.risk.adjust_for_cash_flow(amount)
+        word = "Einzahlung" if amount > 0 else "Auszahlung"
+        self.emit("info", "system", f"Virtuelle {word} {fmt_money(abs(amount), acct.currency)} – Testbetrag jetzt "
+                                    f"{fmt_money(acct.deposits, acct.currency)}, Depotwert "
+                                    f"{fmt_money(acct.equity, acct.currency)}", ts=now)
+        self._record_equity(now, force=True)
+        self._publish()
+        return True, f"{word} gebucht"
 
     def _market_open_now(self, now: datetime) -> bool:
         return self.calendar.is_open(now)

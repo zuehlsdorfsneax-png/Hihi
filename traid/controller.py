@@ -162,6 +162,27 @@ class Controller:
         """Die Konfiguration, mit der gehandelt wird (inkl. Autopilot-Vorgaben)."""
         return effective_config(self.cfg)
 
+    def make_report(self) -> tuple[bool, str]:
+        """Bericht für heute schreiben – vom laufenden Lauf oder vom zuletzt gespeicherten."""
+        if self.engine and self.engine.run_id:
+            return self.engine.request_report()
+        runs = self.store.list_runs(1)
+        if not runs:
+            return False, "Noch kein Lauf vorhanden."
+        from datetime import date
+        from .report import write_report
+        path, _ = write_report(self.store, runs[0]["id"], date.today(), self.cfg)
+        return True, str(path)
+
+    def diagnostics(self) -> str:
+        from .diagnostics import create_bundle
+        return str(create_bundle(self.store, self.cfg))
+
+    def cash_transfer(self, amount) -> tuple[bool, str]:
+        if not self.engine or not self.is_running:
+            return False, "Kein laufender Testlauf – zuerst starten."
+        return self.engine.cash_transfer(amount, wait=True)
+
     def snapshot(self) -> EngineSnapshot | None:
         return self.engine.snapshot() if self.engine else None
 

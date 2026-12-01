@@ -42,11 +42,12 @@ class TradingConfig:
     no_new_entries_minutes: int = 30     # Daytrading: keine neuen Positionen kurz vor Schluss
     poll_seconds: int = 30
     rebalance_threshold: float = 0.10    # erst ab 10 % Abweichung vom Ziel umschichten
-    min_order_value: float = 1.0
+    min_order_value: float = 0.01        # Kleinstbeträge: ab 1 Cent (Broker haben eigene Mindestwerte)
     sell_fee_reserve: bool = True        # Verkaufsgebühr beim Kauf reservieren (Fahrplan)
     use_stop_loss: bool = False
     stop_loss_pct: float = 0.05
     take_profit_pct: float = 0.0         # 0 = aus
+    capital_limit: float = 0.0           # Budget-Deckel bei Broker-Konten: so viel darf TRAID nutzen (0 = alles)
 
 
 @dataclass
@@ -108,6 +109,93 @@ class AutopilotConfig:
     preset: str = "welt"                 # Anlagekorb, siehe PRESETS
     auto_start: bool = False             # beim Programmstart automatisch losgehen (inkl. Fortsetzen)
     notify: bool = True                  # Hinweisfenster bei Käufen/Verkäufen und Warnungen
+    #: Risiko zum Ankreuzen: erlaubte Anlageklassen (leer = Anlagekorb 'preset' verwenden)
+    assets: list = field(default_factory=lambda: ["anleihen", "gold", "aktien_etf"])
+    allow_short: bool = False            # auf fallende Kurse setzen
+    allow_leverage: bool = False         # Hebel bis 2x
+    short_term: bool = False             # auch kurzfristige Strategien (mehr Handel)
+
+
+#: Anlageklassen zum Ankreuzen – von sehr sicher bis sehr riskant (Yahoo-Symbole, Xetra/EUR)
+ASSET_CLASSES: dict[str, dict] = {
+    "geldmarkt": {"name": "Geldmarkt-ETF", "level": "sehr sicher", "stars": 1,
+                  "text": "Wie Tagesgeld: kaum Schwankung, kleiner Zins.", "symbols": ["XEON.DE"]},
+    "anleihen": {"name": "Euro-Staatsanleihen (ETF)", "level": "sicher", "stars": 2,
+                 "text": "Schwankt wenig, gleicht Aktien-Einbrüche oft aus.", "symbols": ["EUNH.DE"]},
+    "gold": {"name": "Gold", "level": "mittel", "stars": 3,
+             "text": "Krisenschutz, schwankt aber deutlich.", "symbols": ["4GLD.DE"]},
+    "aktien_etf": {"name": "Aktien weltweit (ETFs)", "level": "mittel", "stars": 3,
+                   "text": "Tausende Firmen in einem Fonds – langfristig der Ertragsmotor.",
+                   "symbols": ["EUNL.DE", "IS3N.DE"]},
+    "einzelaktien": {"name": "Einzelaktien (DAX-Schwergewichte)", "level": "riskant", "stars": 4,
+                     "text": "SAP, Siemens, Allianz, Telekom, Munich Re – einzelne Firmen können stark fallen.",
+                     "symbols": ["SAP.DE", "SIE.DE", "ALV.DE", "DTE.DE", "MUV2.DE"]},
+    "krypto": {"name": "Krypto (Bitcoin, Ether)", "level": "sehr riskant", "stars": 5,
+               "text": "Extreme Schwankungen (−70 % kamen vor). Gehandelt zu Xetra-Zeiten.",
+               "symbols": ["BTC-EUR", "ETH-EUR"]},
+}
+
+RISK_FLAGS = {
+    "allow_short": ("Auf fallende Kurse setzen (Short)", "Gewinn bei fallenden Kursen, Verlust theoretisch unbegrenzt."),
+    "allow_leverage": ("Hebel bis 2x", "Doppelte Gewinne und Verluste, Kreditzinsen; Zwangsverkauf möglich."),
+    "short_term": ("Auch kurzfristige Strategien", "Mehr Käufe/Verkäufe; in Tests meist schlechter nach Kosten."),
+}
+
+#: Schnellwahl für die Häkchen
+RISK_PRESETS: dict[str, dict] = {
+    "sicher": {"name": "Nur sehr sicher", "assets": ["geldmarkt", "anleihen", "gold"],
+               "allow_short": False, "allow_leverage": False, "short_term": False},
+    "ausgewogen": {"name": "Ausgewogen (empfohlen)", "assets": ["anleihen", "gold", "aktien_etf"],
+                   "allow_short": False, "allow_leverage": False, "short_term": False},
+    "wachstum": {"name": "Mehr Wachstum", "assets": ["gold", "aktien_etf", "einzelaktien"],
+                 "allow_short": False, "allow_leverage": False, "short_term": False},
+    "riskant": {"name": "Auch mal Risiko", "assets": ["aktien_etf", "einzelaktien", "krypto", "gold"],
+                "allow_short": False, "allow_leverage": False, "short_term": False},
+}
+
+#: Gemessen mit echten Tageskursen 02.01.2018–30.11.2026, 10.000 € Start, 1 € je Auftrag, vor Steuern
+#: (README Abschnitt 2b). Keine Vorhersage.
+PRESET_FACTS = {
+    "sicher": "Test 2018–2026: Autopilot 4,9 % pro Jahr, größter Einbruch −6 % (einfach Halten: 4,5 %, −12 %).",
+    "ausgewogen": "Test 2018–2026: Autopilot 9,3 % pro Jahr, größter Einbruch −14 % (einfach Halten: 8,0 %, −19 %).",
+    "wachstum": "Test 2018–2026: Autopilot 8,5 % pro Jahr, größter Einbruch −28 % (einfach Halten: 11,7 %, −35 %).",
+    "riskant": "Test 2018–2026: Autopilot 12,5 % pro Jahr, größter Einbruch −28 % (einfach Halten: 16,2 %, −38 %).",
+}
+FLAG_FACTS = {
+    "allow_short": "Test mit riskanten Werten: kein Vorteil (12,4 % statt 12,5 % pro Jahr), nur mehr Handel.",
+    "allow_leverage": "Test: 16,3 % statt 12,5 % pro Jahr – aber Einbruch −51 % statt −28 % und 13.125 € Kreditzinsen.",
+    "short_term": "Test: nur 6,1 % statt 12,5 % pro Jahr, Einbruch −43 % statt −28 %. Nicht empfohlen.",
+}
+
+
+def risk_level(ap: "AutopilotConfig") -> tuple[int, str]:
+    """Gesamtrisiko 1–5 aus den Häkchen, mit Beschreibung."""
+    levels = [ASSET_CLASSES[a]["stars"] for a in ap.assets if a in ASSET_CLASSES] or [3]
+    # Mischung aus riskantester Klasse und Durchschnitt (Streuung senkt das Risiko etwas)
+    stars = int((max(levels) + sum(levels) / len(levels)) / 2 + 0.5 - 1e-9)   # x,5 wird abgerundet
+    stars += int(ap.allow_short) + int(ap.allow_leverage) + int(ap.short_term and stars < 5)
+    stars = max(1, min(stars, 5))
+    words = {1: "sehr niedrig", 2: "niedrig", 3: "mittel", 4: "hoch", 5: "sehr hoch"}
+    return stars, words[stars]
+
+
+def autopilot_profile(ap: "AutopilotConfig") -> int:
+    """Kandidatenmenge des Autopiloten aus den Häkchen ableiten."""
+    if not ap.assets:
+        return int(ap.profile)
+    if ap.short_term:
+        return 2
+    if all(a in ("geldmarkt", "anleihen", "gold") for a in ap.assets):
+        return 0
+    return 1
+
+
+def autopilot_symbols(ap: "AutopilotConfig") -> list[str]:
+    out: list[str] = []
+    for key in ASSET_CLASSES:              # feste Reihenfolge: sicher -> riskant
+        if key in ap.assets:
+            out += [s for s in ASSET_CLASSES[key]["symbols"] if s not in out]
+    return out
 
 
 #: Anlagekörbe für den Autopiloten (Yahoo-Symbole). Daten-Zeitraum der Forschung: siehe README.
@@ -242,13 +330,28 @@ def effective_config(cfg: AppConfig) -> AppConfig:
     if not ap.enabled:
         return eff
     preset = PRESETS.get(ap.preset, PRESETS["welt"])
-    if cfg.broker == "alpaca" and preset["market"] not in (None, "NYSE"):
+    if cfg.broker == "alpaca":
         preset = PRESETS["usa"]          # Alpaca handelt nur US-Werte
-    if preset["symbols"]:
+        eff.symbols, eff.market, eff.currency = list(preset["symbols"]), "NYSE", "USD"
+    elif ap.assets and autopilot_symbols(ap):
+        eff.symbols = autopilot_symbols(ap)
+        eff.market, eff.currency = "XETRA", "EUR"
+    elif preset["symbols"]:
         eff.symbols = list(preset["symbols"])
         eff.market = preset["market"]
         eff.currency = preset["currency"]
-    eff.strategy = StrategyConfig("autopilot", {"profile": int(ap.profile)})
+    risky = any(a in ("einzelaktien", "krypto") for a in ap.assets)
+    params = {"profile": autopilot_profile(ap)}
+    if risky and ap.assets:
+        params["aggressive"] = 1              # wer Risiko ankreuzt, will Rendite – Schwankung bewusst in Kauf
+    eff.strategy = StrategyConfig("autopilot", params)
+    eff.trading.allow_short = bool(ap.allow_short)
+    if ap.allow_leverage:
+        eff.trading.leverage = 2.0
+        eff.risk.max_leverage = max(eff.risk.max_leverage, 2.0)
+        eff.risk.max_position_pct = max(eff.risk.max_position_pct, 2.0)
+    else:
+        eff.trading.leverage = 1.0
     eff.interval = "1d"
     eff.trading.style = "hold"
     eff.trading.poll_seconds = max(eff.trading.poll_seconds, 120)

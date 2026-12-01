@@ -70,6 +70,13 @@ class RiskManager:
         self.lock_kind = kind
         self.lock_reason = reason
 
+    def adjust_for_cash_flow(self, amount: Decimal) -> None:
+        """Ein-/Auszahlungen sind kein Gewinn/Verlust: Bezugsgrößen mitverschieben."""
+        if self.day_start_equity is not None:
+            self.day_start_equity += amount
+        if self.peak_equity is not None:
+            self.peak_equity += amount
+
     def reset_lock(self) -> None:
         self.lock_kind = None
         self.lock_reason = None

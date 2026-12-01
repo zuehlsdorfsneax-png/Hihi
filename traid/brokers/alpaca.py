@@ -48,6 +48,8 @@ def _parse_time(text: str | None) -> datetime | None:
 class AlpacaBroker(Broker):
     name = "alpaca"
     needs_prices = False
+    qty_step = D("0.000001")          # Alpaca: Bruchstücke bis 9 Stellen, wir runden auf 6
+    min_notional = D("1")             # Alpaca: Bruchstück-Orders ab 1 USD
 
     def __init__(self, key_id: str, secret: str, live: bool, http: HttpClient | None = None, clock=None):
         if not key_id or not secret:

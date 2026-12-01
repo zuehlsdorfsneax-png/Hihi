@@ -5,14 +5,15 @@ import copy
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from ..config import INTERVALS, PRESETS, PROFILE_TEXT, STYLES, AppConfig
+from ..config import (ASSET_CLASSES, FLAG_FACTS, INTERVALS, PRESETS, PROFILE_TEXT, RISK_FLAGS, RISK_PRESETS,
+                      STYLES, AppConfig, AutopilotConfig, risk_level)
 from ..credentials import HAVE_KEYRING, alpaca_keys, mask, set_secret
 from ..fees import FEE_PROFILES
 from ..models import Mode
 from ..money import fmt_money, fmt_pct
 from ..strategies import available
 from .views_main import View
-from .widgets import EquityChart, Form, ScrollFrame, Table
+from .widgets import EquityChart, Form, ScrollFrame, Table, ToolTip
 
 MODE_LABELS = {
     "paper": "Simulation mit Live-Kursen (kein Konto nötig)",
@@ -305,8 +306,27 @@ class SettingsView(View):
         f, fr = section("Autopilot (reiner Auto-Modus)", expert=False)
         check(f, fr, "ap_enabled", "Autopilot", "TRAID wählt Werte, Strategie und Zeitpunkt selbst",
               "Aus = Strategie und Symbole unten selbst festlegen (Expertenansicht)")
-        combo(f, fr, "ap_profile", "Risikoprofil", [PROFILE_TEXT[k][0] for k in PROFILE_TEXT], width=16)
-        combo(f, fr, "ap_preset", "Anlagekorb", [p["name"] for p in PRESETS.values()])
+        quick = ttk.Frame(fr, style="Inner.TFrame")
+        for key, preset in RISK_PRESETS.items():
+            ttk.Button(quick, text=preset["name"], command=lambda k=key: self._risk_preset(k)).pack(side="left", padx=(0, 6))
+        f.add("Schnellwahl Risiko", quick)
+        assets = ttk.Frame(fr, style="Inner.TFrame")
+        for i, (key, ac) in enumerate(ASSET_CLASSES.items()):
+            var = tk.BooleanVar()
+            self.v[f"asset_{key}"] = var
+            ttk.Checkbutton(assets, text=f"{ac['name']} ({ac['level']})", variable=var,
+                            command=self._update_risk).grid(row=i // 2, column=i % 2, sticky="w", padx=(0, 24), pady=1)
+        f.add("Darf kaufen", assets)
+        flags = ttk.Frame(fr, style="Inner.TFrame")
+        for key, (label, text) in RISK_FLAGS.items():
+            var = tk.BooleanVar()
+            self.v[f"flag_{key}"] = var
+            cb = ttk.Checkbutton(flags, text=label, variable=var, command=self._update_risk)
+            cb.pack(anchor="w")
+            ToolTip(cb, f"{text}\n{FLAG_FACTS[key]}", lambda: self.app.pal)
+        f.add("Zusätzlich erlauben", flags)
+        self.risk_label = ttk.Label(fr, text="", style="H2.TLabel")
+        f.add("Gesamtrisiko", self.risk_label)
         check(f, fr, "ap_auto", "Automatisch starten", "beim Öffnen von TRAID losgehen (nicht bei Echtgeld)")
         check(f, fr, "ap_notify", "Hinweise", "Hinweisfenster bei Käufen, Verkäufen und Warnungen")
         ttk.Button(fr, text="Einrichtungsassistent öffnen …", command=self.app.open_wizard).grid(
@@ -396,6 +416,21 @@ class SettingsView(View):
     def on_palette(self, pal):
         self.scroll.set_palette(pal)
 
+    def _risk_preset(self, key: str):
+        preset = RISK_PRESETS[key]
+        for k in ASSET_CLASSES:
+            self.v[f"asset_{k}"].set(k in preset["assets"])
+        for k in RISK_FLAGS:
+            self.v[f"flag_{k}"].set(bool(preset[k]))
+        self._update_risk()
+
+    def _update_risk(self):
+        ap = AutopilotConfig(assets=[k for k in ASSET_CLASSES if self.v[f"asset_{k}"].get()])
+        for k in RISK_FLAGS:
+            setattr(ap, k, bool(self.v[f"flag_{k}"].get()))
+        level, word = risk_level(ap)
+        self.risk_label.configure(text="★" * level + "☆" * (5 - level) + f"  {word}")
+
     def on_show(self):
         self._apply_visibility()
 
@@ -422,8 +457,11 @@ class SettingsView(View):
         c = self.app.controller.cfg
         v = self.v
         v["ap_enabled"].set(c.autopilot.enabled)
-        v["ap_profile"].set(PROFILE_TEXT[c.autopilot.profile][0])
-        v["ap_preset"].set(PRESETS.get(c.autopilot.preset, PRESETS["welt"])["name"])
+        for key in ASSET_CLASSES:
+            v[f"asset_{key}"].set(key in c.autopilot.assets)
+        for key in RISK_FLAGS:
+            v[f"flag_{key}"].set(bool(getattr(c.autopilot, key)))
+        self._update_risk()
         v["ap_auto"].set(c.autopilot.auto_start)
         v["ap_notify"].set(c.autopilot.notify)
         v["mode"].set(MODE_LABELS.get(c.mode, MODE_LABELS["paper"]))
@@ -485,8 +523,9 @@ class SettingsView(View):
             text = str(v[key].get()).strip().replace(",", ".")
             return cast(float(text)) if cast is int else cast(text)
         c.autopilot.enabled = bool(v["ap_enabled"].get())
-        c.autopilot.profile = next(k for k, t in PROFILE_TEXT.items() if t[0] == v["ap_profile"].get())
-        c.autopilot.preset = next(k for k, p in PRESETS.items() if p["name"] == v["ap_preset"].get())
+        c.autopilot.assets = [k for k in ASSET_CLASSES if v[f"asset_{k}"].get()]
+        for key in RISK_FLAGS:
+            setattr(c.autopilot, key, bool(v[f"flag_{key}"].get()))
         c.autopilot.auto_start = bool(v["ap_auto"].get())
         c.autopilot.notify = bool(v["ap_notify"].get())
         c.mode = _inv(MODE_LABELS, v["mode"].get())

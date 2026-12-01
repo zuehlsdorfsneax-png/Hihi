@@ -158,7 +158,7 @@ class SimBroker(Broker):
         original = order.qty, order.filled_qty
         try:
             for _ in range(30):
-                mid = round_qty((lo + hi) / 2, self.allow_fractional)
+                mid = round_qty((lo + hi) / 2, self.allow_fractional, self.qty_step)
                 if mid <= lo:
                     break
                 order.qty, order.filled_qty = original[1] + mid, original[1]
@@ -166,7 +166,7 @@ class SimBroker(Broker):
                     hi = mid
                 else:
                     lo = mid
-            step = round_qty(hi, self.allow_fractional)
+            step = round_qty(hi, self.allow_fractional, self.qty_step)
             order.qty, order.filled_qty = original[1] + step, original[1]
             if step > 0 and not self._margin_ok(order, fill_price, self.fees.fee(step * fill_price)):
                 return step
@@ -182,7 +182,7 @@ class SimBroker(Broker):
             if problem:
                 # Kurslücke: Menge auf das noch Bezahlbare reduzieren statt ganz abzulehnen
                 fitted = self._fit_qty(order, fill_price)
-                if fitted <= 0 or fitted * fill_price < D("1"):
+                if fitted <= 0 or fitted * fill_price < self.min_notional:
                     order.status = OrderStatus.REJECTED
                     order.reason = problem
                     order.updated_at = ts
@@ -352,7 +352,7 @@ class SimBroker(Broker):
         return events
 
     def round_qty(self, qty) -> Decimal:
-        return round_qty(qty, self.allow_fractional)
+        return round_qty(qty, self.allow_fractional, self.qty_step)
 
     def cash_ledger_check(self) -> Decimal:
         """Hilfswert für Tests: Cash muss Startkapital + Summe aller Buchungen sein."""

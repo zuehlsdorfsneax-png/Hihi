@@ -51,6 +51,9 @@ class OverviewView(View):
         middle.pack(fill="both", expand=True, pady=(12, 0))
         left = ttk.Frame(middle, style="Panel.TFrame", padding=14)
         left.pack(side="left", fill="both", expand=False)
+        self.report_hint = tk.Label(left, text="", anchor="w", cursor="hand2", font=ui_font(10, True))
+        self.report_hint.pack(side="bottom", anchor="w", fill="x", pady=(10, 0))
+        self.report_hint.bind("<Button-1>", lambda e: self.app.show("reports"))
         ttk.Label(left, text="Was macht TRAID gerade?", style="H2.TLabel").pack(anchor="w")
         self.explain = ttk.Label(left, text="", style="Panel.TLabel", justify="left", wraplength=430)
         self.explain.pack(anchor="w", pady=(8, 0))
@@ -70,9 +73,13 @@ class OverviewView(View):
         self.btn_stop = ttk.Button(bar, text="■  Stopp", command=app.stop_run)
         self.btn_sell = ttk.Button(bar, text="Alles verkaufen", command=app.flatten_all)
         self.btn_setup = ttk.Button(bar, text="⚙  Einrichten …", command=app.open_wizard)
+        self.btn_cash = ttk.Button(bar, text="± Testbetrag ändern …", command=self._cash)
+        ToolTip(self.btn_cash, "Virtuelles Geld nachlegen oder abheben (nur im Testbetrieb). Zählt nicht als "
+                               "Gewinn oder Verlust.", lambda: self.app.pal)
         for b in (self.btn_start, self.btn_pause, self.btn_stop, self.btn_sell):
             b.pack(side="left", padx=(0, 8))
         self.btn_setup.pack(side="right")
+        self.btn_cash.pack(side="right", padx=(0, 8))
         ToolTip(self.btn_start, "Startet den reinen Auto-Modus: TRAID lädt Kurse, wählt die Strategie und "
                                 "kauft/verkauft selbstständig.", lambda: self.app.pal)
         ToolTip(self.btn_pause, "Keine neuen Aufträge. Bestehende Positionen bleiben.", lambda: self.app.pal)
@@ -89,6 +96,44 @@ class OverviewView(View):
         value = tk.Label(card, text="–", font=ui_font(15, True), anchor="w")
         value.pack(anchor="w", pady=(4, 0))
         return value
+
+    def _cash(self):
+        from tkinter import simpledialog
+        from .wizard import parse_amount
+        text = simpledialog.askstring("Testbetrag ändern", "Virtuellen Betrag einzahlen (z. B. 5 oder 0,10)\n"
+                                      "oder mit Minus abheben (z. B. -2,50):", parent=self)
+        if not text:
+            return
+        try:
+            amount = parse_amount(text.replace("−", "-"))
+        except ValueError:
+            messagebox.showwarning("Testbetrag", "Bitte eine Zahl eingeben.")
+            return
+        ok, msg = self.app.controller.cash_transfer(amount)
+        (messagebox.showinfo if ok else messagebox.showwarning)("Testbetrag", msg)
+
+    def _update_report_hint(self):
+        import time as _time
+        now = _time.monotonic()
+        if now - getattr(self, "_hint_at", 0) < 20:
+            return
+        self._hint_at = now
+        pal = self.app.pal
+        try:
+            from ..report import list_reports, load_journal
+            reports = list_reports()
+            if not reports:
+                self.report_hint.configure(text="📄 Noch kein Tagesbericht – entsteht automatisch.", fg=pal["muted"],
+                                           bg=pal["panel"])
+                return
+            latest = reports[0]
+            entry = next((j for j in reversed(load_journal(latest.parent.name)) if j.get("day") == latest.stem), {})
+            problems = entry.get("problems", [])
+            text = (f"⚠ Bericht {latest.stem}: {len(problems)} Auffälligkeit(en) – ansehen →" if problems
+                    else f"✓ Bericht {latest.stem}: keine Probleme – ansehen →")
+            self.report_hint.configure(text=text, fg=pal["warn"] if problems else pal["pos"], bg=pal["panel"])
+        except Exception:
+            pass
 
     def _toggle_pause(self):
         snap = self.app.controller.snapshot()
@@ -120,6 +165,8 @@ class OverviewView(View):
         if snap:
             self.btn_pause.configure(text="▶  Fortsetzen" if snap.state is EngineState.PAUSED else "⏸  Pause")
         self.explain.configure(text="\n\n".join("• " + line for line in texts.explain(snap, cfg)))
+        self._update_report_hint()
+        self.btn_cash.state(["!disabled"] if running and snap and cfg.mode == "paper" else ["disabled"])
         if snap is None:
             self.value.configure(text="–")
             self.gain.configure(text="Noch nicht gestartet", fg=pal["muted"])

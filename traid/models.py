@@ -120,6 +120,7 @@ class Order:
     reason: str = ""
     stop_triggered: bool = False
     updated_at: datetime | None = None
+    ref_price: Decimal | None = None      # Kurs zum Entscheidungszeitpunkt (für Slippage-Auswertung)
 
     @property
     def remaining(self) -> Decimal:

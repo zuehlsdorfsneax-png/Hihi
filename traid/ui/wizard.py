@@ -6,27 +6,24 @@ import re
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from ..config import PRESETS, PROFILE_TEXT
+from ..config import (ASSET_CLASSES, FLAG_FACTS, PRESET_FACTS, RISK_FLAGS, RISK_PRESETS, AutopilotConfig,
+                      risk_level)
 from ..fees import FEE_PROFILES
+from ..money import D, fmt_money
 from .theme import ui_font
 
-#: Gemessene Werte (echte Tageskurse, nach Kosten) – siehe README "Forschung"
-PROFILE_FACTS = {
-    0: "Gemessen 2000–2026 (S&P 500 / DAX): Einbruch max. ca. −30 bis −34 % statt −56 bis −73 % bei reinem Halten.",
-    1: "Gemessen Welt-Portfolio 2014–2026: 10,2 % pro Jahr, Einbruch max. −19 % (reines Halten: 7,7 %, −19 %).",
-    2: "Mehr Auswahl und Wechsel. In den Tests mal besser, mal deutlich schlechter als Halten – nur für Erfahrene.",
-}
-
 MODES = [
-    ("paper", "Simulation (empfohlen)", "Virtuelles Geld, echte Börsenkurse. Kein Konto nötig, kein Risiko."),
+    ("paper", "Testbetrieb mit virtuellem Geld (empfohlen)",
+     "Echte Börsenkurse live, aber nur gerechnetes Geld. Kein Konto, keine Einzahlung, kein Risiko."),
     ("broker_paper", "Broker-Demokonto", "Demokonto bei Interactive Brokers oder Alpaca – echte Orderabwicklung "
                                          "ohne echtes Geld."),
-    ("live", "Echtgeld", "Echte Aufträge über Interactive Brokers oder Alpaca. Erst nach Wochen in der Simulation!"),
+    ("live", "Echtes Geld", "Echte Aufträge über Interactive Brokers oder Alpaca. Erst nach Wochen im Testbetrieb! "
+                            "TRAID nutzt dann höchstens den Budget-Deckel."),
 ]
 
 
 def parse_amount(text: str) -> float:
-    """'10.000' / '10.000,50' / '10000.5' -> float (deutsche Tausenderpunkte erkannt)."""
+    """'10.000' / '10.000,50' / '10000.5' / '0,10' -> float (deutsche Tausenderpunkte erkannt)."""
     t = text.strip().replace(" ", "").replace("€", "")
     if "," in t:
         t = t.replace(".", "").replace(",", ".")
@@ -35,7 +32,14 @@ def parse_amount(text: str) -> float:
     return float(t)
 
 
+def stars_text(level: int, word: str) -> str:
+    return "★" * level + "☆" * (5 - level) + f"  {word}"
+
+
 class SetupWizard(tk.Toplevel):
+    STEPS = ["1/4 · Wie soll TRAID handeln?", "2/4 · Mit welchem Betrag?", "3/4 · Was darf TRAID kaufen? (Risiko)",
+             "4/4 · Zusammenfassung"]
+
     def __init__(self, app):
         super().__init__(app)
         self.app = app
@@ -44,21 +48,22 @@ class SetupWizard(tk.Toplevel):
         self.title("TRAID einrichten")
         self.configure(bg=app.pal["bg"])
         self.transient(app)
-        self.geometry("760x560")
+        self.geometry("820x640")
         self.step = 0
+        ap = self.cfg.autopilot
         self.v_mode = tk.StringVar(value=self.cfg.mode if self.cfg.mode != "backtest" else "paper")
         self.v_broker = tk.StringVar(value=self.cfg.broker if self.cfg.broker != "simulator" else "ibkr")
-        self.v_cash = tk.StringVar(value=f"{self.cfg.starting_cash:g}")
+        self.v_cash = tk.StringVar(value=f"{self.cfg.starting_cash:g}".replace(".", ","))
+        self.v_cap = tk.StringVar(value=f"{self.cfg.trading.capital_limit or 50:g}".replace(".", ","))
         self.v_fees = tk.StringVar(value=FEE_PROFILES[self.cfg.fee_profile].name)
-        self.v_profile = tk.IntVar(value=self.cfg.autopilot.profile)
-        self.v_preset = tk.StringVar(value=self.cfg.autopilot.preset)
-        self.v_symbols = tk.StringVar(value=", ".join(self.cfg.symbols))
-        self.v_auto = tk.BooleanVar(value=self.cfg.autopilot.auto_start)
-        self.v_notify = tk.BooleanVar(value=self.cfg.autopilot.notify)
+        self.v_assets = {k: tk.BooleanVar(value=k in ap.assets) for k in ASSET_CLASSES}
+        self.v_flags = {k: tk.BooleanVar(value=bool(getattr(ap, k))) for k in RISK_FLAGS}
+        self.v_auto = tk.BooleanVar(value=ap.auto_start)
+        self.v_notify = tk.BooleanVar(value=ap.notify)
 
         self.header = ttk.Label(self, text="", style="Title.TLabel")
         self.header.pack(anchor="w", padx=20, pady=(16, 0))
-        self.hint = ttk.Label(self, text="", style="MutedBg.TLabel")
+        self.hint = ttk.Label(self, text="", style="MutedBg.TLabel", wraplength=760, justify="left")
         self.hint.pack(anchor="w", padx=20)
         self.body = ttk.Frame(self, style="Panel.TFrame", padding=18)
         self.body.pack(fill="both", expand=True, padx=20, pady=12)
@@ -72,117 +77,208 @@ class SetupWizard(tk.Toplevel):
         self.render()
         self.grab_set()
 
+    # ------------------------------------------------------------------ Hilfen
+    def _ap(self) -> AutopilotConfig:
+        ap = copy.deepcopy(self.cfg.autopilot)
+        ap.assets = [k for k, v in self.v_assets.items() if v.get()]
+        for k, v in self.v_flags.items():
+            setattr(ap, k, bool(v.get()))
+        return ap
+
+    def _fee_warning(self) -> str:
+        try:
+            budget = parse_amount(self.v_cash.get() if self.v_mode.get() == "paper" else self.v_cap.get())
+        except ValueError:
+            return ""
+        profile = next((p for p in FEE_PROFILES.values() if p.name == self.v_fees.get()), None)
+        if not profile or budget <= 0:
+            return ""
+        per_position = D(str(budget)) / 4
+        fee = profile.fee(per_position)
+        if per_position <= 0 or fee / per_position < D("0.02"):
+            return ""
+        return (f"⚠ Bei {fmt_money(D(str(budget)))} verteilt auf ca. 4 Werte kostet jede Order "
+                f"{fmt_money(fee)} = {fee / per_position * 100:.0f} % des Einsatzes. Für einen Test mit "
+                "Kleinstbeträgen „Gebührenfrei (Test)“ wählen – sonst fressen Gebühren alles auf.")
+
+    def _radio(self, var, value, title, text):
+        frame = ttk.Frame(self.body, style="Inner.TFrame")
+        frame.pack(fill="x", pady=4)
+        ttk.Radiobutton(frame, text=title, value=value, variable=var).pack(anchor="w")
+        ttk.Label(frame, text=text, style="Muted.TLabel", wraplength=700, justify="left").pack(anchor="w", padx=(24, 0))
+
     # ------------------------------------------------------------------ Schritte
     def go(self, delta: int):
         if delta > 0 and self.step == 1:
             try:
-                if parse_amount(self.v_cash.get()) <= 0:
+                amount = parse_amount(self.v_cash.get() if self.v_mode.get() == "paper" else self.v_cap.get())
+                if amount < 0.01:
                     raise ValueError
             except ValueError:
-                messagebox.showwarning("Startkapital", "Bitte einen Betrag größer als 0 eingeben.", parent=self)
+                messagebox.showwarning("Betrag", "Bitte einen Betrag ab 0,01 € eingeben.", parent=self)
                 return
-        if delta > 0 and self.step == 4:
+        if delta > 0 and self.step == 2 and not self._ap().assets:
+            messagebox.showwarning("Risiko", "Bitte mindestens eine Anlageklasse ankreuzen.", parent=self)
+            return
+        if delta > 0 and self.step == 3:
             self.finish()
             return
-        self.step = max(0, min(4, self.step + delta))
+        self.step = max(0, min(3, self.step + delta))
         self.render()
-
-    def _radio(self, var, value, title, text):
-        frame = ttk.Frame(self.body, style="Inner.TFrame")
-        frame.pack(fill="x", pady=5)
-        ttk.Radiobutton(frame, text=title, value=value, variable=var).pack(anchor="w")
-        ttk.Label(frame, text=text, style="Muted.TLabel", wraplength=640, justify="left").pack(anchor="w", padx=(24, 0))
 
     def render(self):
         for w in self.body.winfo_children():
             w.destroy()
-        titles = ["1/5 · Womit soll TRAID handeln?", "2/5 · Wie viel Geld?", "3/5 · Wie viel Risiko?",
-                  "4/5 · Was soll gehandelt werden?", "5/5 · Zusammenfassung"]
-        self.header.configure(text=titles[self.step])
+        self.header.configure(text=self.STEPS[self.step])
         self.back.state(["disabled"] if self.step == 0 else ["!disabled"])
-        self.next.configure(text="Speichern und Autopilot starten" if self.step == 4 else "Weiter →")
-        if self.step == 0:
-            self.hint.configure(text="Tipp: Beginne immer mit der Simulation. Sie nutzt echte Kurse, aber kein echtes Geld.")
-            for key, title, text in MODES:
-                self._radio(self.v_mode, key, title, text)
-            row = ttk.Frame(self.body, style="Inner.TFrame")
-            row.pack(anchor="w", pady=(12, 0))
-            ttk.Label(row, text="Broker (für Demokonto/Echtgeld):", style="Panel.TLabel").pack(side="left")
-            ttk.Combobox(row, textvariable=self.v_broker, values=["ibkr", "alpaca"], state="readonly",
-                         width=10).pack(side="left", padx=8)
-            ttk.Label(self.body, style="Muted.TLabel", wraplength=640, justify="left", text=(
-                "Interactive Brokers: Xetra und US-Börsen, TWS/IB Gateway muss laufen. Alpaca: nur US-Werte, "
-                "API-Schlüssel unter Einstellungen > API-Schlüssel (Expertenansicht).")).pack(anchor="w", pady=(6, 0))
-        elif self.step == 1:
-            self.hint.configure(text="Mit kleinen Beträgen fressen Gebühren viel Rendite – siehe Fahrplan (1 € Gebühr bei 10 € = 10 %).")
-            row = ttk.Frame(self.body, style="Inner.TFrame")
-            row.pack(anchor="w")
-            ttk.Label(row, text="Startkapital:", style="Panel.TLabel").pack(side="left")
-            ttk.Entry(row, textvariable=self.v_cash, width=14, font=ui_font(13)).pack(side="left", padx=8)
-            ttk.Label(row, text=self.cfg.currency, style="Panel.TLabel").pack(side="left")
-            row2 = ttk.Frame(self.body, style="Inner.TFrame")
-            row2.pack(anchor="w", pady=(16, 0))
-            ttk.Label(row2, text="Gebühren wie bei:", style="Panel.TLabel").pack(side="left")
-            ttk.Combobox(row2, textvariable=self.v_fees, state="readonly", width=48,
-                         values=[p.name for p in FEE_PROFILES.values()]).pack(side="left", padx=8)
-            ttk.Label(self.body, style="Muted.TLabel", wraplength=640, justify="left", text=(
-                "Der Autopilot handelt selten (meist wenige Male pro Monat), damit Gebühren klein bleiben. "
-                "Ab etwa 1.000 € fallen 1 € Gebühren pro Auftrag kaum noch ins Gewicht.")).pack(anchor="w", pady=(12, 0))
-        elif self.step == 2:
-            self.hint.configure(text="Keine Einstellung garantiert Gewinn. Die Zahlen sind gemessene Vergangenheitswerte.")
-            for key, (title, text) in PROFILE_TEXT.items():
-                self._radio(self.v_profile, key, title, f"{text}\n{PROFILE_FACTS[key]}")
-        elif self.step == 3:
-            self.hint.configure(text="Breite Streuung über Länder und Anlageklassen war in allen Tests am stabilsten.")
-            for key, p in PRESETS.items():
-                self._radio(self.v_preset, key, p["name"], p["text"] + (
-                    f"  ({', '.join(p['symbols'])})" if p["symbols"] else ""))
-            row = ttk.Frame(self.body, style="Inner.TFrame")
-            row.pack(anchor="w", pady=(6, 0), padx=(24, 0))
-            ttk.Label(row, text="Eigene Symbole:", style="Panel.TLabel").pack(side="left")
-            ttk.Entry(row, textvariable=self.v_symbols, width=46).pack(side="left", padx=8)
-        else:
-            self.hint.configure(text="Du kannst alles später unter Einstellungen ändern.")
-            preset = PRESETS[self.v_preset.get()]
-            mode_title = dict((k, t) for k, t, _ in MODES)[self.v_mode.get()]
-            lines = [
-                f"Betriebsart:   {mode_title}" + ("" if self.v_mode.get() == "paper" else f" über {self.v_broker.get().upper()}"),
-                f"Startkapital:  {self.v_cash.get()} {self.cfg.currency}",
-                f"Risikoprofil:  {PROFILE_TEXT[self.v_profile.get()][0]}",
-                f"Anlagekorb:    {preset['name']}",
-                f"Gebühren:      {self.v_fees.get()}",
-            ]
-            ttk.Label(self.body, text="\n".join(lines), style="Panel.TLabel", justify="left",
-                      font=("Consolas", 11)).pack(anchor="w")
-            ttk.Checkbutton(self.body, text="Autopilot beim Öffnen von TRAID automatisch starten (nicht bei Echtgeld)",
-                            variable=self.v_auto).pack(anchor="w", pady=(16, 0))
-            ttk.Checkbutton(self.body, text="Hinweisfenster bei Käufen, Verkäufen und Warnungen anzeigen",
-                            variable=self.v_notify).pack(anchor="w")
-            ttk.Label(self.body, style="Muted.TLabel", wraplength=640, justify="left", text=(
-                "So geht es weiter: TRAID lädt mehrere Jahre Kursgeschichte, bewertet alle Strategien nur mit "
-                "vergangenen Daten und richtet das Depot aus. Danach prüft es täglich nach Börsenschluss und "
-                "handelt zur nächsten Eröffnung. Du musst nichts weiter tun – der PC muss nur laufen.")).pack(
-                anchor="w", pady=(14, 0))
+        self.next.configure(text="Speichern und Autopilot starten" if self.step == 3 else "Weiter →")
+        getattr(self, f"_step{self.step}")()
+
+    def _step0(self):
+        self.hint.configure(text="Für deinen Echtzeittest: „Testbetrieb mit virtuellem Geld“. Die Kurse sind echt und "
+                                 "live, das Geld wird nur gerechnet – du zahlst nichts ein.")
+        for key, title, text in MODES:
+            self._radio(self.v_mode, key, title, text)
+        row = ttk.Frame(self.body, style="Inner.TFrame")
+        row.pack(anchor="w", pady=(12, 0))
+        ttk.Label(row, text="Broker (für Demokonto/echtes Geld):", style="Panel.TLabel").pack(side="left")
+        ttk.Combobox(row, textvariable=self.v_broker, values=["ibkr", "alpaca"], state="readonly",
+                     width=10).pack(side="left", padx=8)
+        ttk.Label(self.body, style="Muted.TLabel", wraplength=700, justify="left", text=(
+            "Interactive Brokers: Xetra und US-Börsen, TWS/IB Gateway muss laufen. Alpaca: nur US-Werte. "
+            "Verbindung prüfen: Einstellungen → „Echtes Geld / Broker verbinden“ (ohne Aufträge).")).pack(
+            anchor="w", pady=(6, 0))
+
+    def _step1(self):
+        paper = self.v_mode.get() == "paper"
+        self.hint.configure(text=("Beliebiger Testbetrag – auch 0,10 € funktioniert. TRAID kauft dann Bruchteile, "
+                                  "z. B. 5 Cent eines ETFs. Du kannst später virtuell nachlegen oder abheben.")
+                            if paper else
+                            "Der Budget-Deckel begrenzt, wie viel TRAID von deinem Konto nutzen darf – egal wie viel "
+                            "darauf liegt. Für den ersten Echtgeld-Test klein anfangen (z. B. 20–50 €).")
+        row = ttk.Frame(self.body, style="Inner.TFrame")
+        row.pack(anchor="w")
+        ttk.Label(row, text="Testbetrag (virtuell):" if paper else "Budget-Deckel:", style="Panel.TLabel").pack(side="left")
+        entry = ttk.Entry(row, textvariable=self.v_cash if paper else self.v_cap, width=14, font=ui_font(13))
+        entry.pack(side="left", padx=8)
+        ttk.Label(row, text="€", style="Panel.TLabel").pack(side="left")
+        quick = ttk.Frame(self.body, style="Inner.TFrame")
+        quick.pack(anchor="w", pady=(8, 0))
+        for amount in ("0,10", "1", "10", "100", "1000", "10000"):
+            ttk.Button(quick, text=f"{amount} €", width=8,
+                       command=lambda a=amount: (self.v_cash if paper else self.v_cap).set(a)).pack(side="left", padx=(0, 6))
+        row2 = ttk.Frame(self.body, style="Inner.TFrame")
+        row2.pack(anchor="w", pady=(16, 0))
+        ttk.Label(row2, text="Gebühren rechnen wie bei:", style="Panel.TLabel").pack(side="left")
+        ttk.Combobox(row2, textvariable=self.v_fees, state="readonly", width=48,
+                     values=[p.name for p in FEE_PROFILES.values()]).pack(side="left", padx=8)
+        warn = ttk.Label(self.body, text="", style="Muted.TLabel", wraplength=700, justify="left",
+                         foreground=self.app.pal["neg"])
+        warn.pack(anchor="w", pady=(10, 0))
+        fix = ttk.Button(self.body, text="Gebührenfrei (Test) verwenden",
+                         command=lambda: self.v_fees.set(FEE_PROFILES["zero"].name))
+
+        def update(*_):
+            text = self._fee_warning()
+            warn.configure(text=text)
+            if text:
+                fix.pack(anchor="w", pady=(4, 0))
+            else:
+                fix.pack_forget()
+        for var in (self.v_cash, self.v_cap, self.v_fees):
+            var.trace_add("write", update)
+        update()
+
+    def _step2(self):
+        self.hint.configure(text="Hake an, was TRAID kaufen darf. Mehr Häkchen bei „riskant“ = mehr Chance, aber auch "
+                                 "größere Einbrüche. Keine Auswahl garantiert Gewinn.")
+        quick = ttk.Frame(self.body, style="Inner.TFrame")
+        quick.pack(anchor="w")
+        ttk.Label(quick, text="Schnellwahl:", style="Panel.TLabel").pack(side="left", padx=(0, 8))
+        for key, preset in RISK_PRESETS.items():
+            ttk.Button(quick, text=preset["name"], command=lambda k=key: self._apply_preset(k)).pack(side="left", padx=(0, 6))
+        grid = ttk.Frame(self.body, style="Inner.TFrame")
+        grid.pack(fill="x", pady=(12, 0))
+        for i, (key, ac) in enumerate(ASSET_CLASSES.items()):
+            ttk.Checkbutton(grid, text=f"{ac['name']}  ({ac['level']})", variable=self.v_assets[key],
+                            command=self._update_meter).grid(row=i, column=0, sticky="w", pady=1)
+            ttk.Label(grid, text=ac["text"], style="Muted.TLabel", wraplength=430).grid(row=i, column=1, sticky="w", padx=12)
+        ttk.Separator(self.body).pack(fill="x", pady=8)
+        for key, (label, text) in RISK_FLAGS.items():
+            ttk.Checkbutton(self.body, text=label, variable=self.v_flags[key], command=self._update_meter).pack(anchor="w")
+            ttk.Label(self.body, text=f"{text} {FLAG_FACTS[key]}", style="Muted.TLabel", wraplength=700,
+                      justify="left").pack(anchor="w", padx=(24, 0))
+        self.meter = ttk.Label(self.body, text="", style="H2.TLabel")
+        self.meter.pack(anchor="w", pady=(12, 0))
+        self.fact = ttk.Label(self.body, text="", style="Muted.TLabel", wraplength=700, justify="left")
+        self.fact.pack(anchor="w")
+        self._update_meter()
+
+    def _apply_preset(self, key: str):
+        preset = RISK_PRESETS[key]
+        for k, v in self.v_assets.items():
+            v.set(k in preset["assets"])
+        for k, v in self.v_flags.items():
+            v.set(bool(preset[k]))
+        self._update_meter()
+
+    def _matching_preset(self) -> str | None:
+        ap = self._ap()
+        for key, p in RISK_PRESETS.items():
+            if set(p["assets"]) == set(ap.assets) and all(bool(p[f]) == bool(getattr(ap, f)) for f in RISK_FLAGS):
+                return key
+        return None
+
+    def _update_meter(self):
+        ap = self._ap()
+        level, word = risk_level(ap)
+        self.meter.configure(text=f"Gesamtrisiko: {stars_text(level, word)}")
+        key = self._matching_preset()
+        self.fact.configure(text=PRESET_FACTS[key] if key else
+                            "Eigene Auswahl – die gemessenen Werte gelten für die Schnellwahl-Stufen.")
+
+    def _step3(self):
+        self.hint.configure(text="Alles lässt sich später unter Einstellungen ändern.")
+        ap = self._ap()
+        mode_title = dict((k, t) for k, t, _ in MODES)[self.v_mode.get()]
+        paper = self.v_mode.get() == "paper"
+        level, word = risk_level(ap)
+        lines = [
+            f"Betriebsart:   {mode_title}" + ("" if paper else f" über {self.v_broker.get().upper()}"),
+            (f"Testbetrag:    {self.v_cash.get()} € (virtuell)" if paper else f"Budget-Deckel: {self.v_cap.get()} €"),
+            f"Gebühren:      {self.v_fees.get()}",
+            f"Erlaubt:       {', '.join(ASSET_CLASSES[a]['name'] for a in ap.assets)}",
+            f"Zusätzlich:    {', '.join(RISK_FLAGS[k][0] for k in RISK_FLAGS if getattr(ap, k)) or '–'}",
+            f"Gesamtrisiko:  {stars_text(level, word)}",
+        ]
+        ttk.Label(self.body, text="\n".join(lines), style="Panel.TLabel", justify="left", font=ui_font(11),
+                  wraplength=740).pack(anchor="w")
+        ttk.Checkbutton(self.body, text="Beim Öffnen von TRAID automatisch weitermachen (nicht bei echtem Geld)",
+                        variable=self.v_auto).pack(anchor="w", pady=(16, 0))
+        ttk.Checkbutton(self.body, text="Hinweisfenster bei Käufen, Verkäufen und Warnungen anzeigen",
+                        variable=self.v_notify).pack(anchor="w")
+        ttk.Label(self.body, style="Muted.TLabel", wraplength=740, justify="left", text=(
+            "So geht es weiter: TRAID lädt mehrere Jahre Kursgeschichte, bewertet alle Strategien nur mit vergangenen "
+            "Daten und richtet das Depot aus. Danach prüft es täglich nach Börsenschluss, handelt zur nächsten "
+            "Eröffnung und schreibt jeden Tag einen Bericht (Menü „Berichte“): was passiert ist, was schieflief und "
+            "was es daraus lernt. Du musst nichts weiter tun – der PC muss nur laufen.")).pack(anchor="w", pady=(14, 0))
 
     def finish(self):
         cfg = self.cfg
         cfg.mode = self.v_mode.get()
         cfg.broker = "simulator" if cfg.mode == "paper" else self.v_broker.get()
         cfg.data_provider = "yahoo"
-        cfg.starting_cash = parse_amount(self.v_cash.get())
+        if cfg.mode == "paper":
+            cfg.starting_cash = parse_amount(self.v_cash.get())
+        else:
+            cfg.trading.capital_limit = parse_amount(self.v_cap.get())
+            cfg.risk.max_order_value = max(1.0, round(cfg.trading.capital_limit, 2))
         cfg.fee_profile = next(k for k, p in FEE_PROFILES.items() if p.name == self.v_fees.get())
-        cfg.autopilot.enabled = True
-        cfg.autopilot.profile = int(self.v_profile.get())
-        cfg.autopilot.preset = self.v_preset.get()
-        cfg.autopilot.auto_start = bool(self.v_auto.get())
-        cfg.autopilot.notify = bool(self.v_notify.get())
-        if cfg.autopilot.preset == "eigene":
-            cfg.symbols = [s.strip() for s in self.v_symbols.get().split(",") if s.strip()]
-            if len(cfg.symbols) < 1:
-                messagebox.showwarning("Symbole", "Bitte mindestens ein Symbol eingeben.", parent=self)
-                return
-        if cfg.mode == "live" and cfg.risk.max_order_value <= 0:
-            cfg.risk.max_order_value = max(100.0, round(cfg.starting_cash * 0.6))
+        ap = self._ap()
+        ap.enabled = True
+        ap.auto_start = bool(self.v_auto.get())
+        ap.notify = bool(self.v_notify.get())
+        cfg.autopilot = ap
         errors = self.app.controller.save(cfg)
         if errors:
             messagebox.showerror("Einrichten", "Bitte korrigieren:\n\n- " + "\n- ".join(errors), parent=self)

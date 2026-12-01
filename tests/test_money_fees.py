@@ -19,7 +19,8 @@ def test_decimal_conversion_avoids_float_errors():
 def test_round_qty_always_down_towards_zero():
     assert round_qty("3.99", fractional=False) == 3
     assert round_qty("-3.99", fractional=False) == -3
-    assert round_qty("0.123456", fractional=True) == Decimal("0.1234")
+    assert round_qty("0.123456789", fractional=True) == Decimal("0.12345678")
+    assert round_qty("0.123456", fractional=True, step=Decimal("0.0001")) == Decimal("0.1234")
 
 
 def test_german_formatting():

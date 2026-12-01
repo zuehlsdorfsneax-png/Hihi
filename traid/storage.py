@@ -18,7 +18,12 @@ from pathlib import Path
 from .models import Bar, Event, Fill, Order, OrderStatus, OrderType, Side, TimeInForce
 from .money import D, cents
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+
+#: Schritte von Version n-1 auf n. Vor jeder Migration wird automatisch gesichert.
+MIGRATIONS: dict[int, list[str]] = {
+    2: ["ALTER TABLE orders ADD COLUMN ref_price TEXT"],
+}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -143,6 +148,8 @@ class Store:
     def __init__(self, path: str | Path = ":memory:"):
         self.path = str(path)
         self._lock = threading.RLock()
+        if self.path != ":memory:":
+            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         self.conn = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None)
         self.conn.row_factory = sqlite3.Row
         if self.path != ":memory:":
@@ -157,11 +164,27 @@ class Store:
             self.conn.executescript(SCHEMA)
             row = self.conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
             if row is None:
-                self.conn.execute("INSERT INTO meta(key, value) VALUES('schema_version', ?)", (str(SCHEMA_VERSION),))
-            elif int(row["value"]) > SCHEMA_VERSION:
+                version = 1          # frisch angelegt im Grundschema
+                self.conn.execute("INSERT INTO meta(key, value) VALUES('schema_version', '1')")
+            else:
+                version = int(row["value"])
+            if version > SCHEMA_VERSION:
                 raise RuntimeError(
-                    f"Datenbank hat Schema {row['value']}, dieses Programm kennt nur {SCHEMA_VERSION}. "
+                    f"Datenbank hat Schema {version}, dieses Programm kennt nur {SCHEMA_VERSION}. "
                     "Bitte neuere TRAID-Version verwenden.")
+            if version < SCHEMA_VERSION and row is not None and self.path != ":memory:":
+                self.backup(f"{self.path}.v{version}.bak")      # Rückweg: alte Version + diese Sicherung
+            while version < SCHEMA_VERSION:
+                version += 1
+                self.conn.execute("BEGIN")
+                try:
+                    for statement in MIGRATIONS[version]:
+                        self.conn.execute(statement)
+                    self.conn.execute("UPDATE meta SET value=? WHERE key='schema_version'", (str(version),))
+                    self.conn.execute("COMMIT")
+                except Exception:
+                    self.conn.execute("ROLLBACK")
+                    raise
 
     def schema_version(self) -> int:
         row = self.conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
@@ -175,7 +198,7 @@ class Store:
         """Online-Backup (sicher auch bei offenem WAL)."""
         target = Path(target)
         target.parent.mkdir(parents=True, exist_ok=True)
-        with self._lock:
+        with self._lock:  # RLock: auch während der Migration nutzbar
             dest = sqlite3.connect(str(target))
             try:
                 self.conn.backup(dest)
@@ -265,8 +288,8 @@ class Store:
         with self._lock:
             self.conn.execute(
                 "INSERT INTO orders(run_id, order_id, symbol, side, qty, type, limit_price, stop_price, tif,"
-                " status, filled_qty, avg_fill_price, broker_order_id, tag, reason, created_at, updated_at)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+                " status, filled_qty, avg_fill_price, broker_order_id, tag, reason, created_at, updated_at, ref_price)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
                 " ON CONFLICT(run_id, order_id) DO UPDATE SET status=excluded.status,"
                 " filled_qty=excluded.filled_qty, avg_fill_price=excluded.avg_fill_price,"
                 " broker_order_id=excluded.broker_order_id, reason=excluded.reason,"
@@ -274,7 +297,8 @@ class Store:
                 (run_id, order.id, order.symbol, order.side.value, str(order.qty), order.type.value,
                  _opt(order.limit_price), _opt(order.stop_price), order.tif.value, order.status.value,
                  str(order.filled_qty), _opt(order.avg_fill_price), order.broker_order_id, order.tag,
-                 order.reason, _ts(order.created_at), _ts(order.updated_at or order.created_at)))
+                 order.reason, _ts(order.created_at), _ts(order.updated_at or order.created_at),
+                 _opt(order.ref_price)))
 
     def orders(self, run_id: str, limit: int = 1000) -> list[Order]:
         rows = self.conn.execute(
@@ -293,7 +317,8 @@ class Store:
             status=OrderStatus(r["status"]), filled_qty=D(r["filled_qty"]),
             avg_fill_price=D(r["avg_fill_price"]) if r["avg_fill_price"] else None,
             broker_order_id=r["broker_order_id"], tag=r["tag"] or "", reason=r["reason"] or "",
-            updated_at=_parse_ts(r["updated_at"]) if r["updated_at"] else None)
+            updated_at=_parse_ts(r["updated_at"]) if r["updated_at"] else None,
+            ref_price=D(r["ref_price"]) if r["ref_price"] else None)
 
     # ------------------------------------------------------------------ Ausführungen
     def record_fill(self, run_id: str, fill: Fill, realized_pnl: Decimal | None = None) -> bool:
@@ -420,6 +445,47 @@ class Store:
                     low=D(r["low"]), close=D(r["close"]),
                     volume=D(r["volume"]) if r["volume"] is not None else None)
                 for r in self.conn.execute(sql, args)]
+
+    # ------------------------------------------------------------------ Zeiträume (für Berichte)
+    def fills_between(self, run_id: str, start: datetime, end: datetime) -> list[dict]:
+        return [dict(r) for r in self.conn.execute(
+            "SELECT * FROM fills WHERE run_id=? AND ts>=? AND ts<? ORDER BY ts, rowid",
+            (run_id, _ts(start), _ts(end))).fetchall()]
+
+    def orders_between(self, run_id: str, start: datetime, end: datetime) -> list[Order]:
+        return [self._row_to_order(r) for r in self.conn.execute(
+            "SELECT * FROM orders WHERE run_id=? AND created_at>=? AND created_at<? ORDER BY created_at",
+            (run_id, _ts(start), _ts(end))).fetchall()]
+
+    def events_between(self, run_id: str, start: datetime, end: datetime) -> list[dict]:
+        return [dict(r) for r in self.conn.execute(
+            "SELECT * FROM events WHERE run_id=? AND ts>=? AND ts<? ORDER BY id",
+            (run_id, _ts(start), _ts(end))).fetchall()]
+
+    def equity_between(self, run_id: str, start: datetime, end: datetime) -> list[tuple[datetime, Decimal]]:
+        return [(_parse_ts(r["ts"]), D(r["equity"])) for r in self.conn.execute(
+            "SELECT ts, equity FROM equity WHERE run_id=? AND ts>=? AND ts<? ORDER BY ts",
+            (run_id, _ts(start), _ts(end)))]
+
+    def equity_before(self, run_id: str, ts: datetime) -> Decimal | None:
+        row = self.conn.execute("SELECT equity FROM equity WHERE run_id=? AND ts<? ORDER BY ts DESC LIMIT 1",
+                                (run_id, _ts(ts))).fetchone()
+        return D(row["equity"]) if row else None
+
+    def deposits(self, run_id: str, until: datetime | None = None) -> Decimal:
+        sql = "SELECT amount FROM cash_ledger WHERE run_id=? AND kind='deposit'"
+        args: list = [run_id]
+        if until is not None:
+            sql += " AND ts<?"
+            args.append(_ts(until))
+        return sum((D(r["amount"]) for r in self.conn.execute(sql, args)), Decimal("0"))
+
+    def stats(self) -> dict:
+        out = {}
+        for table in ("runs", "orders", "fills", "cash_ledger", "equity", "events", "bars"):
+            out[table] = self.conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+        out["schema_version"] = self.schema_version()
+        return out
 
     # ------------------------------------------------------------------ Checkpoints
     def set_checkpoint(self, run_id: str, key: str, value: str) -> None:
