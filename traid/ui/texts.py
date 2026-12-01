@@ -115,11 +115,14 @@ def explain(snap: EngineSnapshot | None, cfg: AppConfig) -> list[str]:
                          "über die letzten Jahre klar besser bewährt hat.")
     elif snap.strategy_info:
         lines.append(f"Strategie: {snap.strategy_info}")
+    waiting = []
     for symbol, target in snap.pending.items():
-        if target is None or (target == 0 and symbol not in snap.account.positions):
+        if not is_real_pending(snap, symbol, target):
             continue
-        action = "Kaufen/Aufstocken" if target > 0 else ("Verkaufen" if target == 0 else "Short")
-        lines.append(f"Wartet auf Börsenöffnung: {action} {short_name(snap, symbol)}.")
+        action = "kaufen" if target > 0 else ("verkaufen" if target == 0 else "short")
+        waiting.append(f"{short_name(snap, symbol, 28)} {action}")
+    if waiting:
+        lines.append("Wartet auf die Börsenöffnung: " + "; ".join(waiting) + ".")
     if snap.state is EngineState.RUNNING:
         lines.append(next_check_text(snap, cfg))
     a = snap.account
@@ -127,6 +130,14 @@ def explain(snap: EngineSnapshot | None, cfg: AppConfig) -> list[str]:
         invested = (a.long_value + a.short_value) / a.equity
         lines.append(f"Investiert: {fmt_pct(invested, digits=0)} · Cash: {fmt_money(a.cash, a.currency)}.")
     return lines
+
+
+def is_real_pending(snap: EngineSnapshot, symbol: str, target) -> bool:
+    """Wartet wirklich ein Auftrag? (Ziel 0 ohne Position heißt nur 'nicht kaufen'.)"""
+    if target is None:
+        return False
+    pos = snap.account.positions.get(symbol)
+    return target != 0 or (pos is not None and pos.qty != 0)
 
 
 def holding_rows(snap: EngineSnapshot) -> list[dict]:
@@ -150,7 +161,7 @@ def holding_rows(snap: EngineSnapshot) -> list[dict]:
             pnl = None
             pct = None
             state = "nicht investiert"
-        if sym in snap.pending:
+        if is_real_pending(snap, sym, snap.pending.get(sym)):
             state += " · Auftrag zur Eröffnung"
         rows.append({"symbol": sym, "name": short_name(snap, sym), "qty": pos.qty if pos else 0,
                      "price": price, "value": value, "share": share, "pnl": pnl, "pct": pct, "state": state,

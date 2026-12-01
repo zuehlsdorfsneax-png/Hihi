@@ -55,8 +55,9 @@ class OverviewView(View):
         self.report_hint.pack(side="bottom", anchor="w", fill="x", pady=(10, 0))
         self.report_hint.bind("<Button-1>", lambda e: self.app.show("reports"))
         ttk.Label(left, text="Was macht TRAID gerade?", style="H2.TLabel").pack(anchor="w")
-        self.explain = ttk.Label(left, text="", style="Panel.TLabel", justify="left", wraplength=430)
-        self.explain.pack(anchor="w", pady=(8, 0))
+        self.explain = tk.Text(left, wrap="word", borderwidth=0, highlightthickness=0, width=58, height=12,
+                               font=ui_font(10), cursor="arrow")
+        self.explain.pack(fill="both", expand=True, pady=(8, 0))
         right = ttk.Frame(middle, style="Panel.TFrame", padding=10)
         right.pack(side="left", fill="both", expand=True, padx=(12, 0))
         self.trades = tk.Frame(right)
@@ -147,6 +148,8 @@ class OverviewView(View):
         for w in (self.value, self.gain, self.today, self.invested, self.costs):
             w.configure(bg=pal["panel"], fg=pal["fg"])
         self.trades.configure(bg=pal["panel"])
+        self.explain.configure(bg=pal["panel"], fg=pal["fg"])
+        self._explained = None
         self.holdings.configure(bg=pal["panel"])
         self._sig = None
 
@@ -164,7 +167,15 @@ class OverviewView(View):
             b.state(["!disabled"] if running and snap else ["disabled"])
         if snap:
             self.btn_pause.configure(text="▶  Fortsetzen" if snap.state is EngineState.PAUSED else "⏸  Pause")
-        self.explain.configure(text="\n\n".join("• " + line for line in texts.explain(snap, cfg)))
+        explanation = "\n\n".join("• " + line for line in texts.explain(snap, cfg))
+        if explanation != getattr(self, "_explained", None):
+            self._explained = explanation
+            top = self.explain.yview()[0]
+            self.explain.configure(state="normal")
+            self.explain.delete("1.0", "end")
+            self.explain.insert("end", explanation)
+            self.explain.configure(state="disabled")
+            self.explain.yview_moveto(top)
         self._update_report_hint()
         self.btn_cash.state(["!disabled"] if running and snap and cfg.mode == "paper" else ["disabled"])
         if snap is None:
