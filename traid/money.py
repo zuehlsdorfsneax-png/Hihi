@@ -66,7 +66,17 @@ def round_qty(qty, fractional: bool, step: Decimal = FRACTION_STEP) -> Decimal:
     unit = step if fractional else ONE
     sign = -1 if qty < 0 else 1
     rounded = (abs(qty) / unit).to_integral_value(rounding=ROUND_DOWN) * unit
-    return (rounded * sign).normalize() if rounded else ZERO
+    if not rounded:
+        return ZERO
+    return plain(rounded * sign)
+
+
+def plain(value: Decimal) -> Decimal:
+    """Entfernt überflüssige Nachkommanullen ohne Exponentenschreibweise (10 statt 1E+1)."""
+    value = D(value)
+    if value == value.to_integral_value():
+        return value.quantize(ONE)
+    return value.normalize()
 
 
 def sign(value) -> int:

@@ -1,0 +1,212 @@
+# TRAID – automatischer Börsenhandel mit Simulator
+
+TRAID ist ein Windows-Programm, das selbstständig Kurse einliest, nach einer Strategie entscheidet und Aufträge ausführt:
+
+- **Simulation mit echten Live-Kursen** (virtuelles Geld, kein Konto nötig)
+- **Backtest** mit historischen Kursen (Yahoo, CSV, Alpaca oder synthetische Demo-Kurse)
+- **Broker-Papierkonto** (Alpaca Paper, Interactive Brokers Paper)
+- **Echtgeld** über die offizielle Broker-API (Alpaca, Interactive Brokers), nur nach ausdrücklicher Bestätigung
+
+Handelsarten: **Long**, **Short (Leerverkauf)**, **Hebel (Margin)**, **Daytrading** (Glattstellen vor Handelsschluss), **Swing** und **langfristig Halten**. Market-, Limit-, Stop- und Stop-Limit-Orders, automatisch oder manuell.
+
+Grundlage ist der *TRAID-Entwicklungsfahrplan* (Stand 01.12.2026): Geld als `Decimal` centgenau, SQLite-Kassenbuch, ein gemeinsamer Rechenkern für Backtest und Live-Betrieb, Tkinter-Oberfläche, pytest, PyInstaller.
+
+> **Wichtig:** Ein guter Backtest ist keine Gewinngarantie. Im Fahrplan-Versuch (S. 12–13) lag keine aktive Strategie nach Kosten vor „Kaufen und Halten“. Mit Hebel und Short können Verluste das eingesetzte Kapital übersteigen. Erst ausführlich simulieren, dann mit dem Broker-Papierkonto testen, Echtgeld nur mit Beträgen, deren Verlust du verkraften kannst.
+
+---
+
+## 1. Installation (Windows 10/11, 64 Bit)
+
+1. **Python 3.13 (64 Bit)** von python.org installieren (Haken bei „Add python.exe to PATH“).
+2. Projektordner in PowerShell öffnen und einrichten:
+
+```powershell
+py -3.13 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe main.py
+```
+
+Optional:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install keyring      # API-Schlüssel in der Windows-Anmeldeinformationsverwaltung
+.\.venv\Scripts\python.exe -m pip install ib_async     # Interactive Brokers
+```
+
+Ein Doppelklick auf `scripts\start_traid.bat` startet die App danach ohne Konsole.
+
+Die Daten liegen getrennt vom Programm unter `%LOCALAPPDATA%\TRAID`: `data\traid.db` (Datenbank), `logs\` (rotierende Logs), `backups\` (tägliche Sicherung, 14 Tage), `settings.json` (Einstellungen ohne Schlüssel).
+
+## 2. Schnellstart in 3 Minuten (ohne Konto, ohne Risiko)
+
+1. `main.py` starten → **Einstellungen**:
+   - Modus: *Simulation mit Live-Kursen*
+   - Kursquelle: *Yahoo Finance*
+   - Markt: *XETRA*, Symbole: `SAP.DE, BMW.DE` (für US-Aktien Markt *NYSE*, Symbole `AAPL, MSFT`)
+   - Intervall `5m`, Startkapital z. B. `10000`, Strategie z. B. *Trend*
+   - **Speichern**
+2. **Dashboard → Start.** Die App lädt Kurse für die Aufwärmphase und handelt danach bei jedem neuen 5-Minuten-Balken virtuell, solange die Börse offen ist.
+3. Unter **Handel** kannst du selbst kaufen, verkaufen, shorten und eindecken. Unter **Positionen**, **Transaktionen** und **Aktivität** siehst du jede Buchung bis zum auslösenden Kurs.
+
+Außerhalb der Börsenzeiten: Markt *24/7* und Kursquelle *Synthetische Demo-Kurse* wählen. Dann läuft die Simulation sofort, aber mit erfundenen Kursen.
+
+## 3. Betriebsarten
+
+| Modus | Kurse | Ausführung | Geld |
+|---|---|---|---|
+| Backtest | historisch | lokaler Simulator, nächster Eröffnungskurs | virtuell |
+| Simulation (Live-Kurse) | live (Yahoo/Alpaca) | lokaler Simulator zum aktuellen Kurs ± Spread/Slippage | virtuell |
+| Broker-Papierkonto | live | Broker-Demokonto (echte Orderbuch-Logik des Brokers) | virtuell |
+| **ECHTGELD** | live | **Broker, rechtswirksam** | **echt** |
+
+Schutz vor Verwechslung: Ein Papier-Modus verweigert den Start, wenn der Broker ein Echtgeld-Konto meldet. Umgekehrt startet der Echtgeld-Modus nicht mit einem Papierkonto. Bei IBKR beginnen Papierkonten mit „DU“.
+
+## 4. Long, Short, Hebel, Daytrading, Halten
+
+Alles unter **Einstellungen → Handel** und **Risiko**:
+
+| Wunsch | Einstellung |
+|---|---|
+| Nur kaufen und verkaufen (normal) | Hebel `1`, Leerverkauf aus |
+| Short / Leerverkauf | „Short-Positionen erlauben“; Strategien gehen dann bei Verkaufssignal Short statt in Cash |
+| Hebel | „Hebel (gewünscht)“ z. B. `2` **und** Risiko → „Max. Hebel“ ≥ 2, „Max. Position“ ≥ 2 |
+| Daytrading | Handelsstil *Daytrading*, Intervall 1m–15m: keine neuen Positionen X min vor Schluss, Glattstellen Y min vor Schluss |
+| Swing | Handelsstil *Swing*: Positionen über Nacht halten |
+| Langfristig halten | Handelsstil *Halten*, Strategie *Kaufen und Halten* oder Trend mit Tageskursen (`1d`) |
+| Nur manuell | Strategie *Nur manuell (keine Automatik)* |
+
+So rechnet der Simulator:
+- **Short:** Der Verkaufserlös wird gutgeschrieben, die Position ist eine Verbindlichkeit. Es fällt täglich eine Leihgebühr an (Standard 3 % p. a.).
+- **Hebel:** Das Cash wird negativ (Kredit), dafür fallen Sollzinsen an (Standard 7 % p. a.). Fällt das Eigenkapital unter die Mindestmarge (Standard 25 % des Brutto-Exposures), schließt ein **Margin Call** alle Positionen.
+- Jede Ausführung zahlt Gebühr (Profile: Trade Republic, Scalable, comdirect, IBKR, Alpaca), halben Spread und Slippage.
+- **Cash-Konto (Hebel 1):** Kaufgebühr und Verkaufsreserve werden vorher eingeplant. Beispiel aus dem Fahrplan: 10 € Start, 1 € Gebühr → Kauf für 8 €.
+
+## 5. Strategien
+
+| Strategie | Idee | gut für |
+|---|---|---|
+| Trend (SMA) | schneller über langsamem Durchschnitt → Long, sonst Short/Cash | Swing, Halten |
+| Rückkehr zum Mittel | z-Wert: starke Abweichung nach unten kaufen, nach oben shorten | Seitwärtsmärkte |
+| Ausbruch (Donchian) | Ausbruch über Hoch → Long, unter Tief → Short | Daytrading |
+| RSI | unter 30 Long, über 70 Short, Ausstieg bei 50 | Daytrading |
+| ML – logistische Regression | Wahrscheinlichkeit eines steigenden Folgebalkens, rollierendes Training ohne Zukunftsdaten | Experimente |
+| Kaufen und Halten / Bargeld | Vergleichsmaßstäbe | Benchmark |
+| Nur manuell | handelt nicht selbst | Handtrading |
+
+Unter **Strategien & Backtest** rechnest du jede Strategie gegen *Kaufen & Halten* und *Bargeld*, mit denselben Daten und Kosten. „Als Live-Strategie übernehmen“ speichert die getesteten Parameter für den nächsten Lauf. Signale entstehen nach Balkenschluss; ausgeführt wird frühestens zum nächsten Kurs.
+
+## 6. Risikogrenzen und Not-Aus
+
+Vor **jeder** Order prüft TRAID: Hebel, Positionsgröße, Orderwert, Cash inkl. Gebühren und Reserven offener Orders, Short-Erlaubnis, Börsenzeiten, Kursalter, Orders pro Tag und optional die US-PDT-Regel. Risikoreduzierende Orders (schließen, verkleinern) sind immer erlaubt.
+
+- **Tagesverlust-Stopp** (Standard 5 %): keine neuen Positionen bis zum nächsten Handelstag.
+- **Drawdown-Stopp** (Standard 25 %): Sperre, bis du sie unter *Risiko* manuell aufhebst.
+- **Stop-Loss / Take-Profit** je Position (optional).
+- **Pause:** keine neuen Orders, offene Orders werden storniert.
+- **Stopp:** beendet den Lauf, Positionen bleiben bestehen. **Alles schließen:** schließt alle Positionen und stoppt.
+- **NOT-AUS:** storniert alles, schließt alle Positionen und sperrt den Lauf. Funktioniert auch ohne Oberfläche: Datei `STOP` im Datenordner anlegen (`%LOCALAPPDATA%\TRAID\STOP`).
+- Nach einem Absturz bietet TRAID an, den Simulationslauf fortzusetzen. Kassenbuch und Positionen werden aus der Datenbank geprüft, der Lauf startet **pausiert**.
+
+## 7. Echtgeld einrichten
+
+Voraussetzungen: eigenes Depot bei einem Broker mit offizieller Handels-API, in Deutschland ab 18 Jahren. Der Broker muss automatisierte Orders, Margin und Leerverkauf für dein Konto freigeben. Laut Fahrplan (S. 5–6) dokumentieren Trade Republic und Scalable keine private Order-API. comdirect hat eine REST-API mit interaktiver Bestätigung, die für unbeaufsichtigten Handel nicht geeignet ist. Deshalb unterstützt TRAID **Interactive Brokers** und **Alpaca**.
+
+### Interactive Brokers (Deutschland/EU, Xetra und US-Börsen)
+1. IBKR-Konto eröffnen und das Papierkonto aktivieren.
+2. `pip install ib_async`. **TWS** oder **IB Gateway** starten und einloggen. In TWS unter *Konfiguration → API → Einstellungen* die Option „ActiveX- und Socket-Clients aktivieren“ einschalten und „Nur-Lesen-API“ ausschalten.
+3. In TRAID unter *Einstellungen*:
+   - Broker *Interactive Brokers*
+   - Port **7497** (TWS Paper) bzw. **4002** (Gateway Paper)
+   - Börse `IBIS` (Xetra), Währung `EUR`
+   - Modus *Broker-Papierkonto*
+4. Mehrere Tage im Papierkonto laufen lassen und Buchungen mit der TWS vergleichen.
+5. Für Echtgeld: TWS mit dem Live-Konto, Port **7496** (TWS) bzw. **4001** (Gateway), Modus *ECHTGELD*. Max. Orderwert, Tagesverlust- und Drawdown-Grenze setzen.
+
+Hinweis: Der IBKR-Adapter folgt der dokumentierten `ib_async`-API. Er konnte ohne IBKR-Zugang nur mit Testattrappen geprüft werden. **Unbedingt zuerst mit dem Papierkonto testen.** Kurse im Live-Betrieb kommen standardmäßig von Yahoo; für Echtgeld sind Broker-Kurse oder ein lizenzierter Datenfeed zuverlässiger.
+
+### Alpaca (US-Aktien)
+1. Konto bei alpaca.markets anlegen. Das Paper-Konto ist sofort verfügbar, mit eigenen API-Schlüsseln.
+2. *Einstellungen → API-Schlüssel*: Paper Key-ID und Secret eintragen. Gespeichert wird in der Windows-Anmeldeinformationsverwaltung, falls `keyring` installiert ist, sonst nur für die Sitzung. Alternativ Umgebungsvariablen `ALPACA_PAPER_KEY_ID`, `ALPACA_PAPER_SECRET`, `ALPACA_LIVE_KEY_ID`, `ALPACA_LIVE_SECRET`.
+3. Markt *NYSE*, Symbole wie `AAPL`, Broker *Alpaca*, Kursquelle *Alpaca* oder *Yahoo*, Modus *Broker-Papierkonto*.
+4. Echtgeld nur, wenn Alpaca dein Land für Live-Konten unterstützt. Dann die Live-Schlüssel eintragen und Modus *ECHTGELD* wählen. Hinweis USA: Margin-Konten unter 25.000 USD unterliegen der Pattern-Day-Trader-Regel; *Risiko → PDT-Schutz* einschalten.
+
+### Checkliste vor dem ersten Echtgeld-Start
+- [ ] Strategie im Backtest **nach Kosten** gegen Kaufen & Halten geprüft, mehrere Zeiträume
+- [ ] Mindestens 30 Börsensitzungen im Papierbetrieb ohne ungeklärte Abweichung
+- [ ] Max. Orderwert, Tagesverlust- und Drawdown-Grenze bewusst gesetzt; Hebel klein
+- [ ] Not-Aus ausprobiert (Knopf und `STOP`-Datei)
+- [ ] PC läuft stabil, Energiesparmodus aus, Internet stabil
+- [ ] Steuern: Gewinne aus Kapitalvermögen (u. a. §§ 20, 32d EStG), bei ausländischen Brokern ggf. selbst in der Steuererklärung angeben
+- [ ] Datenrechte: Yahoo ist inoffiziell und nur für private Nutzung gedacht
+
+Beim Start im Echtgeld-Modus musst du die Risiken bestätigen und `ECHTGELD` eintippen. Jede manuelle Echtgeld-Order fragt zusätzlich nach. Aufträge werden bei Netzwerkfehlern **nie** automatisch erneut gesendet. Eine eindeutige Auftrags-ID verhindert Doppelorders.
+
+## 8. Kommandozeile
+
+```powershell
+.\.venv\Scripts\python.exe -m traid strategies
+.\.venv\Scripts\python.exe -m traid backtest --source yahoo --symbols SAP.DE --interval 1d --days 1500 --strategy trend_sma --compare
+.\.venv\Scripts\python.exe -m traid backtest --source synthetic --symbols DEMO --interval 5m --days 30 --style daytrade --strategy breakout --short --leverage 2
+.\.venv\Scripts\python.exe -m traid backtest --csv kurse.csv --strategy mean_reversion --compare
+.\.venv\Scripts\python.exe -m traid run --mode paper --symbols SAP.DE,BMW.DE --interval 5m --strategy rsi
+.\.venv\Scripts\python.exe -m traid run --config meine.json --mode live
+.\.venv\Scripts\python.exe -m traid flatten --mode broker_paper --broker ibkr
+.\.venv\Scripts\python.exe -m traid import-csv kurse.csv --symbol SAP.DE --currency EUR
+.\.venv\Scripts\python.exe -m traid runs
+```
+
+CSV-Format laut Fahrplan: `instrument_id;session_date;open;high;low;close;volume;currency`. Exporte von Yahoo oder Stooq (`Date,Open,High,Low,Close,Volume`) und deutsches Dezimalkomma werden ebenfalls erkannt. Fehlerhafte Zeilen landen in Quarantäne (NaN, 0-Kurs, High < Low, falsche Währung, Duplikate).
+
+## 9. EXE und Installer bauen (Windows)
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1
+```
+
+Das Skript führt die Tests aus und erzeugt `requirements-lock.txt` sowie mit PyInstaller `dist\TRAID\TRAID.exe` (Verzeichnis-Build). Ist Inno Setup 6 installiert, entsteht außerdem `release\TRAID-Setup.exe` mit `SHA256SUMS.txt`, sonst eine portable ZIP. Die Installation läuft pro Benutzer ohne Administratorrechte. Eine Deinstallation lässt `%LOCALAPPDATA%\TRAID` (Daten) unangetastet.
+
+## 10. Tests
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+Die Tests decken die Testmatrix des Fahrplans ab:
+- **A:** Gebühren in Euro
+- **B:** kleine Konten
+- **C:** Tarife
+- **D:** reproduzierbarer Backtest
+- **E:** Split, Dividende, Datenquarantäne
+- **H:** Absturz und Wiederanlauf
+- **K:** Kapitallimit und Doppelsignal
+- **L:** Backup
+
+Außerdem: Short, Hebel, Margin Call, Zinsen, Daytrading-Glattstellung, Stop-Loss, keine Zukunftsdaten, Live-Simulation, Not-Aus, Alpaca- und IBKR-Adapter mit simulierten Antworten.
+
+## 11. Projektstruktur
+
+```
+main.py                    Start (ohne Argumente: Oberfläche, sonst Kommandozeile)
+traid/
+  engine.py                gemeinsamer Rechenkern (Backtest + Live), Zustände, Not-Aus
+  controller.py            Worker-Thread zwischen Oberfläche und Engine
+  risk.py                  Risikoprüfung vor jeder Order, Tagesverlust/Drawdown/PDT
+  portfolio.py             Konto: Long/Short/Hebel, Kassenbuch-Logik
+  fees.py                  Gebührenprofile, Spread/Slippage, Zinsen
+  storage.py               SQLite (Läufe, Orders, Fills, Kassenbuch, Equity, Ereignisse, Kurse)
+  market_calendar.py       Xetra/NYSE-Feiertage und Handelszeiten, 24/7
+  brokers/                 simulator.py, alpaca.py, ibkr.py
+  data/                    yahoo.py, alpaca_data.py, csv_provider.py, synthetic.py
+  strategies/              rules.py (Trend, Mean Reversion, Ausbruch, RSI, …), ml.py
+  ui/                      Tkinter-Oberfläche (Dashboard, Handel, Positionen, …)
+tests/                     pytest
+TRAID.spec, installer/     PyInstaller und Inno Setup
+```
+
+## 12. Bekannte Grenzen
+
+- Der Simulator kennt kein Orderbuch: Teilausführungen, Liquidität und Kurslücken sind vereinfacht. Echte Ausführungen weichen ab.
+- Yahoo-Kurse sind inoffiziell, teils verzögert, und die Schnittstelle kann sich ändern.
+- Corporate Actions (Splits und Dividenden) sind im Kontomodell vorhanden, werden aber nicht automatisch aus den Kursquellen übernommen.
+- Hebelprodukte wie CFDs, Optionsscheine oder Knock-outs werden nicht gehandelt. Hebel bedeutet hier Wertpapierkredit (Margin) beim Broker.
+- Steuern werden nicht berechnet.

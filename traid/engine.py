@@ -232,6 +232,47 @@ class TradingEngine:
                                         f"konfigurierten Symbolen werden von der Strategie verwaltet.", ts=ts)
         return self.run_id
 
+    def resume_run(self, run_id: str) -> None:
+        """Setzt einen gespeicherten Simulationslauf fort (nach Absturz/Neustart).
+
+        Kassenbuch und Positionen werden aus der Datenbank neu aufgebaut und
+        gegen den Kassenbuch-Saldo geprüft. Der Lauf startet PAUSIERT.
+        """
+        if not self.store or not isinstance(self.broker, SimBroker):
+            raise ValueError("Fortsetzen ist nur für Simulationsläufe mit Datenbank möglich")
+        run = self.store.get_run(run_id)
+        if run is None:
+            raise ValueError(f"Lauf {run_id} nicht gefunden")
+        acct = self.broker.acct
+        if acct.positions or acct.fees_paid:
+            raise ValueError("Simulator ist nicht frisch")
+        fills = self.store.fills(run_id)
+        for fill in fills:
+            realized = acct.apply_fill(fill)
+            self.broker.realized_by_fill[fill.fill_id] = realized
+        for row in self.store.ledger(run_id):
+            if row["kind"] in ("interest", "borrow"):
+                acct.charge(-D(row["amount"]), row["kind"])
+            elif row["kind"] == "deposit" and row["ref"] != "start":
+                acct.deposit(D(row["amount"]))
+        expected = self.store.ledger_balance(run_id)
+        if cents(acct.cash) != cents(expected):
+            raise RuntimeError(f"Kassenbuch passt nicht: Konto {acct.cash} ≠ Buchungen {expected} – "
+                               "Lauf wird nicht fortgesetzt")
+        for fill in fills:
+            self.broker.mark(fill.symbol, fill.price, fill.ts)
+        self.run_id = run_id
+        self._fills = fills[-200:]
+        self._seen_pos = {s: p.qty for s, p in acct.positions.items()}
+        self._seq = len(self.store.orders(run_id, limit=10**6))
+        self.equity_curve = self.store.equity_curve(run_id)[-5000:]
+        self.state = EngineState.PAUSED
+        self.store.set_run_status(run_id, "paused")
+        positions = ", ".join(f"{s} {fmt_qty(p.qty)}" for s, p in acct.positions.items() if p.qty) or "keine"
+        self.emit("warn", "system", f"Lauf {run_id} wiederhergestellt – Kassenbuch geprüft "
+                                    f"(Cash {fmt_money(acct.cash, acct.currency)}, Positionen: {positions}). "
+                                    "Lauf ist PAUSIERT – zum Weiterhandeln 'Fortsetzen' drücken.")
+
     def finish_run(self, status: str = "finished", result: dict | None = None) -> None:
         self._flush_equity()
         if self.store and self.run_id:
@@ -480,6 +521,20 @@ class TradingEngine:
         value = budget * self.leverage * D(str(abs(target)))
         if self.leverage > 1 or target < 0:
             value *= D("0.98")  # Puffer für Kursbewegung, Spread und Gebühren bei Margin
+            # nur so viel, wie neben den anderen Positionen (inkl. offener Aufträge) noch in den Hebel passt
+            others = ZERO
+            pending: dict[str, Decimal] = {}
+            for o in self._open_orders():
+                pending[o.symbol] = pending.get(o.symbol, ZERO) + o.signed_remaining
+            for sym in set(snap.positions) | set(pending):
+                if sym == symbol:
+                    continue
+                qty = (snap.positions[sym].qty if sym in snap.positions else ZERO) + pending.get(sym, ZERO)
+                px = self.last_prices.get(sym, (None, None))[0] or (
+                    snap.positions[sym].last_price if sym in snap.positions else None) or ref_price
+                others += abs(qty) * px
+            headroom = equity * D(str(self.cfg.risk.max_leverage)) * D("0.99") - others
+            value = min(value, max(headroom, ZERO))
         if self.leverage <= 1 and target > 0:
             # Cash-Konto: Kauf- und Verkaufsgebühr aus dem Budget einplanen (Fahrplan S. 9/10)
             value = min(value, affordable_notional(budget, self.fee_profile, self.cfg.trading.sell_fee_reserve))

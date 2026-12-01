@@ -1,0 +1,74 @@
+{
+  "mode": "paper",
+  "broker": "simulator",
+  "data_provider": "yahoo",
+  "market": "XETRA",
+  "currency": "EUR",
+  "symbols": [
+    "SAP.DE"
+  ],
+  "interval": "5m",
+  "starting_cash": 10000.0,
+  "fee_profile": "trade_republic",
+  "theme": "light",
+  "extra_holidays": [],
+  "strategy": {
+    "name": "trend_sma",
+    "params": {}
+  },
+  "trading": {
+    "style": "swing",
+    "leverage": 1.0,
+    "allow_short": false,
+    "allow_fractional": true,
+    "intraday_flatten_minutes": 10,
+    "no_new_entries_minutes": 30,
+    "poll_seconds": 30,
+    "rebalance_threshold": 0.1,
+    "min_order_value": 1.0,
+    "sell_fee_reserve": true,
+    "use_stop_loss": false,
+    "stop_loss_pct": 0.05,
+    "take_profit_pct": 0.0
+  },
+  "execution": {
+    "half_spread_bps": 3.0,
+    "slippage_bps": 2.0
+  },
+  "financing": {
+    "margin_rate_pa": 0.07,
+    "borrow_rate_pa": 0.03,
+    "maintenance_margin": 0.25
+  },
+  "risk": {
+    "max_leverage": 1.0,
+    "max_position_pct": 1.0,
+    "max_order_value": 0.0,
+    "max_daily_loss_pct": 0.05,
+    "max_drawdown_pct": 0.25,
+    "max_orders_per_day": 50,
+    "max_data_age_seconds": 900,
+    "trading_hours_only": true,
+    "pdt_protection": false
+  },
+  "backtest": {
+    "source": "synthetic",
+    "csv_path": "",
+    "start": "",
+    "end": "",
+    "days": 365,
+    "seed": 173,
+    "liquidate_at_end": true
+  },
+  "alpaca": {
+    "feed": "iex"
+  },
+  "ibkr": {
+    "host": "127.0.0.1",
+    "port": 7497,
+    "client_id": 17,
+    "exchange": "SMART",
+    "primary_exchange": "IBIS",
+    "currency": "EUR"
+  }
+}

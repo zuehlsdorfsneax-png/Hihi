@@ -1,0 +1,523 @@
+"""Ansichten: Strategien & Backtest, Einstellungen."""
+from __future__ import annotations
+
+import copy
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+
+from ..config import INTERVALS, STYLES, AppConfig
+from ..credentials import HAVE_KEYRING, alpaca_keys, mask, set_secret
+from ..fees import FEE_PROFILES
+from ..models import Mode
+from ..money import fmt_money, fmt_pct
+from ..strategies import available
+from .views_main import View
+from .widgets import EquityChart, Form, ScrollFrame, Table
+
+MODE_LABELS = {
+    "paper": "Simulation mit Live-Kursen (kein Konto nötig)",
+    "broker_paper": "Broker-Papierkonto (Alpaca/IBKR Demo)",
+    "live": "ECHTGELD (Alpaca/IBKR)",
+}
+BROKER_LABELS = {"simulator": "Lokaler Simulator", "alpaca": "Alpaca (US-Aktien)", "ibkr": "Interactive Brokers"}
+DATA_LABELS = {"yahoo": "Yahoo Finance (kostenlos, inoffiziell)", "alpaca": "Alpaca Market Data (Schlüssel)",
+               "synthetic": "Synthetische Demo-Kurse (offline)", "csv": "CSV-Datei"}
+
+
+def _inv(d: dict, label: str) -> str:
+    return next(k for k, v in d.items() if v == label)
+
+
+class ParamEditor(ttk.Frame):
+    """Dynamische Felder für die Parameter der gewählten Strategie."""
+
+    def __init__(self, parent):
+        super().__init__(parent, style="Inner.TFrame")
+        self.vars: dict[str, tk.StringVar] = {}
+        self.cls = None
+
+    def load(self, key: str, params: dict) -> None:
+        for w in self.winfo_children():
+            w.destroy()
+        self.vars.clear()
+        self.cls = available().get(key)
+        if self.cls is None:
+            return
+        ttk.Label(self, text=self.cls.description, style="Muted.TLabel", wraplength=360,
+                  justify="left").grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 6))
+        for i, p in enumerate(self.cls.params_spec, start=1):
+            var = tk.StringVar(value=str(params.get(p.name, p.default)))
+            self.vars[p.name] = var
+            ttk.Label(self, text=p.label, style="Panel.TLabel").grid(row=i, column=0, sticky="w", padx=(0, 10), pady=2)
+            ttk.Entry(self, textvariable=var, width=12).grid(row=i, column=1, sticky="w", pady=2)
+
+    def values(self) -> dict:
+        out = {}
+        for p in self.cls.params_spec if self.cls else ():
+            text = self.vars[p.name].get().strip().replace(",", ".")
+            out[p.name] = type(p.default)(float(text)) if isinstance(p.default, int) else float(text)
+        return out
+
+
+# ====================================================================== Strategien & Backtest
+class StrategyView(View):
+    title = "Strategien & Backtest"
+
+    def __init__(self, parent, app):
+        super().__init__(parent, app)
+        left = ttk.Frame(self, style="Panel.TFrame", padding=14)
+        left.pack(side="left", fill="y")
+        right = ttk.Frame(self)
+        right.pack(side="left", fill="both", expand=True, padx=(12, 0))
+
+        ttk.Label(left, text="Backtest einrichten", style="H2.TLabel").grid(row=0, column=0, sticky="w")
+        box = ttk.Frame(left, style="Inner.TFrame")
+        box.grid(row=1, column=0, sticky="nsew", pady=(8, 0))
+        form = Form(box)
+        strategies = available()
+        self.strat_var = tk.StringVar()
+        self.strat_box = ttk.Combobox(box, textvariable=self.strat_var, state="readonly", width=30,
+                                      values=[cls.title for cls in strategies.values()])
+        self.strat_box.bind("<<ComboboxSelected>>", lambda e: self._load_params())
+        form.add("Strategie", self.strat_box)
+        self.params = ParamEditor(box)
+        form.full(self.params)
+        self.source = tk.StringVar()
+        form.add("Kursquelle", ttk.Combobox(box, textvariable=self.source, state="readonly", width=30,
+                                            values=[DATA_LABELS[k] for k in ("synthetic", "yahoo", "csv", "alpaca")]))
+        csv_row = ttk.Frame(box, style="Inner.TFrame")
+        self.csv_path = tk.StringVar()
+        ttk.Entry(csv_row, textvariable=self.csv_path, width=24).pack(side="left", fill="x", expand=True)
+        ttk.Button(csv_row, text="…", width=3, command=self._pick_csv).pack(side="left", padx=(4, 0))
+        form.add("CSV-Datei", csv_row)
+        self.symbols = tk.StringVar()
+        form.add("Symbole", ttk.Entry(box, textvariable=self.symbols, width=30))
+        self.interval = tk.StringVar()
+        form.add("Intervall", ttk.Combobox(box, textvariable=self.interval, values=INTERVALS, state="readonly", width=8))
+        self.days = tk.StringVar()
+        form.add("Zeitraum (Tage)", ttk.Entry(box, textvariable=self.days, width=10))
+        self.cash = tk.StringVar()
+        form.add("Startkapital", ttk.Entry(box, textvariable=self.cash, width=12))
+        self.fees = tk.StringVar()
+        form.add("Gebühren", ttk.Combobox(box, textvariable=self.fees, state="readonly", width=30,
+                                          values=[p.name for p in FEE_PROFILES.values()]))
+        self.style_var = tk.StringVar()
+        form.add("Handelsstil", ttk.Combobox(box, textvariable=self.style_var, state="readonly", width=30,
+                                             values=list(STYLES.values())))
+        self.short = tk.BooleanVar()
+        form.add("Short", ttk.Checkbutton(box, text="Leerverkäufe erlauben", variable=self.short))
+        self.leverage = tk.StringVar()
+        form.add("Hebel", ttk.Entry(box, textvariable=self.leverage, width=8))
+        self.compare = tk.BooleanVar(value=True)
+        form.add("Vergleich", ttk.Checkbutton(box, text="Kaufen & Halten + Bargeld mitrechnen", variable=self.compare))
+        btns = ttk.Frame(box, style="Inner.TFrame")
+        self.run_btn = ttk.Button(btns, text="Backtest starten", style="Accent.TButton", command=self._run)
+        self.run_btn.pack(side="left")
+        ttk.Button(btns, text="Abbrechen", command=self.app.controller.cancel_backtest).pack(side="left", padx=6)
+        form.full(btns, pady=(12, 4))
+        self.progress = ttk.Progressbar(box, mode="determinate", maximum=100)
+        form.full(self.progress)
+        self.status = ttk.Label(box, text="", style="Muted.TLabel", wraplength=420)
+        form.full(self.status)
+        ttk.Button(box, text="Als Live-Strategie übernehmen", command=self._adopt).grid(
+            row=form.row, column=0, columnspan=3, sticky="w", pady=(6, 0))
+
+        res = ttk.Frame(right, style="Panel.TFrame", padding=10)
+        res.pack(fill="x")
+        ttk.Label(res, text="Ergebnisse (nach Kosten)", style="H2.TLabel").pack(anchor="w")
+        self.table = Table(res, [("name", "Strategie", 190, "w"), ("end", "Endwert", 95, "e"),
+                                 ("ret", "Rendite", 70, "e"), ("dd", "Rückgang", 70, "e"),
+                                 ("sharpe", "Sharpe", 50, "e"), ("trades", "Trades", 50, "e"),
+                                 ("win", "Treffer", 60, "e"), ("fees", "Kosten", 75, "e")], height=4)
+        self.table.pack(fill="x", pady=(6, 0))
+        chart_panel = ttk.Frame(right, style="Panel.TFrame", padding=10)
+        chart_panel.pack(fill="both", expand=True, pady=(12, 0))
+        self.chart = EquityChart(chart_panel, app.pal, height=3.2)
+        self.chart.pack(fill="both", expand=True)
+        self.note = ttk.Label(right, style="MutedBg.TLabel", wraplength=560, justify="left", text=(
+            "Ein Backtest zeigt, wie eine Regel in der Vergangenheit nach Kosten abgeschnitten hätte – "
+            "keine Garantie für die Zukunft. Signale entstehen nach Balkenschluss, Ausführung frühestens zum "
+            "nächsten Eröffnungskurs (keine Zukunftsdaten)."))
+        self.note.pack(anchor="w", pady=(8, 0))
+        self._results = []
+        self.load_from_config()
+
+    def load_from_config(self):
+        cfg = self.app.controller.cfg
+        strategies = available()
+        cls = strategies.get(cfg.strategy.name) or next(iter(strategies.values()))
+        self.strat_var.set(cls.title)
+        self.params.load(cls.key, cfg.strategy.params if cls.key == cfg.strategy.name else {})
+        self.source.set(DATA_LABELS.get(cfg.backtest.source, DATA_LABELS["synthetic"]))
+        self.csv_path.set(cfg.backtest.csv_path)
+        self.symbols.set(", ".join(cfg.symbols))
+        self.interval.set(cfg.interval)
+        self.days.set(str(cfg.backtest.days))
+        self.cash.set(f"{cfg.starting_cash:g}")
+        self.fees.set(FEE_PROFILES[cfg.fee_profile].name)
+        self.style_var.set(STYLES[cfg.trading.style])
+        self.short.set(cfg.trading.allow_short)
+        self.leverage.set(f"{cfg.trading.leverage:g}")
+
+    def on_palette(self, pal):
+        self.chart.set_palette(pal)
+        self.table.apply_palette(pal)
+
+    def _strategy_key(self) -> str:
+        return next(k for k, c in available().items() if c.title == self.strat_var.get())
+
+    def _load_params(self):
+        self.params.load(self._strategy_key(), {})
+
+    def _pick_csv(self):
+        path = filedialog.askopenfilename(filetypes=[("CSV", "*.csv"), ("Alle", "*.*")])
+        if path:
+            self.csv_path.set(path)
+            self.source.set(DATA_LABELS["csv"])
+
+    def _build_cfg(self) -> AppConfig:
+        cfg = copy.deepcopy(self.app.controller.cfg)
+        cfg.strategy.name = self._strategy_key()
+        cfg.strategy.params = self.params.values()
+        cfg.backtest.source = _inv(DATA_LABELS, self.source.get())
+        cfg.backtest.csv_path = self.csv_path.get().strip()
+        cfg.symbols = [s.strip() for s in self.symbols.get().split(",") if s.strip()]
+        cfg.interval = self.interval.get()
+        cfg.backtest.days = int(self.days.get())
+        cfg.starting_cash = float(self.cash.get().replace(",", "."))
+        cfg.fee_profile = next(k for k, p in FEE_PROFILES.items() if p.name == self.fees.get())
+        cfg.trading.style = _inv(STYLES, self.style_var.get())
+        cfg.trading.allow_short = self.short.get()
+        lev = float(self.leverage.get().replace(",", "."))
+        cfg.trading.leverage = lev
+        cfg.risk.max_leverage = max(cfg.risk.max_leverage, lev)
+        cfg.risk.max_position_pct = max(cfg.risk.max_position_pct, lev)
+        return cfg
+
+    def _run(self):
+        try:
+            cfg = self._build_cfg()
+        except (ValueError, StopIteration) as exc:
+            messagebox.showerror("Backtest", f"Ungültige Eingabe: {exc}")
+            return
+        runs = [(cfg.strategy.name, cfg.strategy.params)]
+        if self.compare.get():
+            for extra in ("buy_hold", "cash"):
+                if extra != cfg.strategy.name:
+                    runs.append((extra, {}))
+        self.progress["value"] = 0
+        self.status.configure(text="Starte …")
+        self.run_btn.state(["disabled"])
+
+        def progress(p, label):
+            self.after(0, lambda: (self.progress.configure(value=p * 100),
+                                   self.status.configure(text=f"{label}: {p * 100:.0f} %")))
+
+        def done(results, warnings, error):
+            self.after(0, lambda: self._show(results, warnings, error))
+        err = self.app.controller.run_backtest(cfg, runs, progress, done)
+        if err:
+            self.run_btn.state(["!disabled"])
+            messagebox.showerror("Backtest", err)
+
+    def _show(self, results, warnings, error):
+        self.run_btn.state(["!disabled"])
+        self._results = results
+        if error:
+            self.status.configure(text=f"Fehler: {error}")
+            messagebox.showerror("Backtest", error)
+        else:
+            text = "Fertig."
+            if warnings:
+                text += " Hinweise: " + "; ".join(warnings[:4])
+            self.status.configure(text=text)
+        cfg = self.app.controller.cfg
+        rows, tags = [], []
+        for r in results:
+            m = r.metrics
+            rows.append((r.strategy, fmt_money(m["end_value"], cfg.currency), fmt_pct(m["total_return"], True),
+                         fmt_pct(m["max_drawdown"]), f"{m.get('sharpe', 0):.2f}", m.get("trades", 0),
+                         fmt_pct(m["win_rate"]) if "win_rate" in m else "–",
+                         fmt_money(m["fees"] + m["financing"], cfg.currency)))
+            tags.append("pos" if m["total_return"] > 0 else ("neg" if m["total_return"] < 0 else "info"))
+        self.table.set_rows(rows, tags)
+        colors = ["line1", "line2", "muted", "warn"]
+        self.chart.plot([(r.strategy[:40], r.equity_curve, colors[i % 4]) for i, r in enumerate(results)],
+                        "Kapitalentwicklung")
+
+    def _adopt(self):
+        try:
+            new = self._build_cfg()
+        except (ValueError, StopIteration) as exc:
+            messagebox.showerror("Übernehmen", str(exc))
+            return
+        cfg = copy.deepcopy(self.app.controller.cfg)
+        cfg.strategy = new.strategy
+        cfg.symbols, cfg.interval = new.symbols, new.interval
+        cfg.trading.style, cfg.trading.allow_short = new.trading.style, new.trading.allow_short
+        cfg.trading.leverage = new.trading.leverage
+        cfg.risk.max_leverage, cfg.risk.max_position_pct = new.risk.max_leverage, new.risk.max_position_pct
+        cfg.fee_profile = new.fee_profile
+        errors = self.app.controller.save(cfg)
+        if errors:
+            messagebox.showerror("Übernehmen", "\n".join(errors))
+        else:
+            self.app.settings_view.load_from_config()
+            messagebox.showinfo("Übernehmen", "Strategie und Parameter für den nächsten Lauf gespeichert.")
+
+
+# ====================================================================== Einstellungen
+class SettingsView(View):
+    title = "Einstellungen"
+
+    def __init__(self, parent, app):
+        super().__init__(parent, app)
+        self.scroll = ScrollFrame(self, app.pal)
+        self.scroll.pack(fill="both", expand=True)
+        body = self.scroll.inner
+        self.v: dict[str, tk.Variable] = {}
+
+        def section(title):
+            frame = ttk.LabelFrame(body, text=title, padding=12)
+            frame.pack(fill="x", pady=(0, 12), padx=(0, 8))
+            return Form(frame), frame
+
+        def entry(form, frame, key, label, hint="", width=14):
+            var = tk.StringVar()
+            self.v[key] = var
+            form.add(label, ttk.Entry(frame, textvariable=var, width=width), hint)
+
+        def combo(form, frame, key, label, values, hint="", width=40):
+            var = tk.StringVar()
+            self.v[key] = var
+            box = ttk.Combobox(frame, textvariable=var, values=values, state="readonly", width=width)
+            form.add(label, box, hint)
+            return box
+
+        def check(form, frame, key, label, text, hint=""):
+            var = tk.BooleanVar()
+            self.v[key] = var
+            form.add(label, ttk.Checkbutton(frame, text=text, variable=var), hint)
+
+        f, fr = section("Betriebsart")
+        combo(f, fr, "mode", "Modus", list(MODE_LABELS.values()),
+              "Simulation handelt virtuell mit echten Kursen. Echtgeld nur nach Bestätigung beim Start.")
+        combo(f, fr, "broker", "Broker", list(BROKER_LABELS.values()), "Simulation nutzt immer den lokalen Simulator")
+        combo(f, fr, "data", "Kursquelle (live)", [DATA_LABELS[k] for k in ("yahoo", "alpaca", "synthetic")])
+        combo(f, fr, "market", "Markt / Handelszeiten", ["XETRA", "NYSE", "24/7"], width=12)
+        entry(f, fr, "symbols", "Symbole", "z. B. SAP.DE, BMW.DE (Yahoo) oder AAPL, MSFT (USA)", width=40)
+        combo(f, fr, "interval", "Kursintervall", INTERVALS, "Daytrading: 1m–15m", width=8)
+        entry(f, fr, "cash", "Startkapital (Simulation)")
+        combo(f, fr, "currency", "Währung", ["EUR", "USD"], width=8)
+        combo(f, fr, "fees", "Gebührenprofil", [p.name for p in FEE_PROFILES.values()])
+        combo(f, fr, "theme", "Darstellung", ["Hell", "Dunkel"], width=10)
+
+        f, fr = section("Strategie")
+        strat_box = combo(f, fr, "strategy", "Strategie", [c.title for c in available().values()])
+        self.param_editor = ParamEditor(fr)
+        f.full(self.param_editor)
+        strat_box.bind("<<ComboboxSelected>>", lambda e: self.param_editor.load(
+            next(k for k, c in available().items() if c.title == self.v["strategy"].get()), {}))
+
+        f, fr = section("Handel")
+        combo(f, fr, "style", "Handelsstil", list(STYLES.values()))
+        entry(f, fr, "leverage", "Hebel (gewünscht)", "1 = ohne Kredit; max. siehe Risiko")
+        check(f, fr, "short", "Leerverkauf", "Short-Positionen erlauben", "Broker muss Short freigeben")
+        check(f, fr, "fractional", "Bruchstücke", "Bruchteile von Aktien erlauben")
+        entry(f, fr, "poll", "Abfrageintervall (s)", "Wie oft neue Kurse geholt werden")
+        entry(f, fr, "flatten", "Glattstellen vor Schluss (min)", "nur Daytrading")
+        entry(f, fr, "noentry", "Keine neuen Positionen (min)", "nur Daytrading")
+        entry(f, fr, "rebalance", "Umschicht-Schwelle", "0,1 = erst ab 10 % Abweichung")
+        check(f, fr, "stoploss", "Stop-Loss", "automatischen Stop-Loss je Position verwenden")
+        entry(f, fr, "stoploss_pct", "Stop-Loss %", "0,05 = 5 %")
+        entry(f, fr, "takeprofit", "Take-Profit %", "0 = aus")
+
+        f, fr = section("Risiko (Schutzgrenzen)")
+        entry(f, fr, "max_lev", "Max. Hebel", "1–10; EU-Privatkunden meist max. 2 (Aktienmarge) bzw. 5 (CFD)")
+        entry(f, fr, "max_pos", "Max. Position", "1,0 = 100 % des Depotwerts je Wert")
+        entry(f, fr, "max_order", "Max. Orderwert", "0 = keine Grenze (Echtgeld: Pflicht)")
+        entry(f, fr, "daily", "Tagesverlust-Stopp", "0,05 = 5 %")
+        entry(f, fr, "dd", "Drawdown-Stopp", "0,25 = 25 %")
+        entry(f, fr, "orders_day", "Orders pro Tag")
+        entry(f, fr, "data_age", "Max. Kursalter (s)")
+        check(f, fr, "pdt", "PDT-Schutz", "US Pattern-Day-Trader-Regel beachten (< 25.000 USD)")
+        f2, fr2 = section("Simulation: Ausführung und Finanzierung")
+        entry(f2, fr2, "spread", "Halber Spread (bps)", "3 = 0,03 %")
+        entry(f2, fr2, "slip", "Slippage (bps)")
+        entry(f2, fr2, "margin_rate", "Sollzins p. a.", "für Hebel (negatives Cash)")
+        entry(f2, fr2, "borrow_rate", "Leihgebühr p. a.", "für Short-Positionen")
+        entry(f2, fr2, "maint", "Mindestmarge", "0,25 = Margin Call unter 25 % Eigenkapital")
+
+        f, fr = section("Broker-Verbindung")
+        combo(f, fr, "alpaca_feed", "Alpaca-Datenfeed", ["iex", "sip"], "iex ist kostenlos", width=8)
+        entry(f, fr, "ib_host", "IBKR Host")
+        entry(f, fr, "ib_port", "IBKR Port", "TWS: Paper 7497 / Live 7496 · Gateway: 4002 / 4001")
+        entry(f, fr, "ib_client", "IBKR Client-ID")
+        entry(f, fr, "ib_primary", "IBKR Börse", "IBIS = Xetra, NASDAQ, NYSE …")
+        entry(f, fr, "ib_ccy", "IBKR Währung")
+
+        f, fr = section("API-Schlüssel (werden nicht in Dateien gespeichert)")
+        self.key_info = ttk.Label(fr, text="", style="Muted.TLabel", justify="left")
+        f.full(self.key_info)
+        for key, label in [("ALPACA_PAPER_KEY_ID", "Alpaca Paper Key-ID"), ("ALPACA_PAPER_SECRET", "Alpaca Paper Secret"),
+                           ("ALPACA_LIVE_KEY_ID", "Alpaca LIVE Key-ID"), ("ALPACA_LIVE_SECRET", "Alpaca LIVE Secret")]:
+            var = tk.StringVar()
+            self.v[key] = var
+            f.add(label, ttk.Entry(fr, textvariable=var, width=40, show="•"))
+        ttk.Button(fr, text="Schlüssel speichern", command=self._save_keys).grid(row=f.row, column=1, sticky="w")
+        f.row += 1
+
+        bar = ttk.Frame(body)
+        bar.pack(fill="x", pady=(4, 20))
+        ttk.Button(bar, text="Speichern", style="Accent.TButton", command=self._save).pack(side="left")
+        ttk.Button(bar, text="Verwerfen", command=self.load_from_config).pack(side="left", padx=8)
+        self.msg = ttk.Label(bar, text="", style="MutedBg.TLabel")
+        self.msg.pack(side="left", padx=12)
+        self.load_from_config()
+
+    def on_palette(self, pal):
+        self.scroll.set_palette(pal)
+
+    def _update_key_info(self):
+        pk, ps = alpaca_keys(False)
+        lk, ls = alpaca_keys(True)
+        store = "Windows-Anmeldeinformationsverwaltung" if HAVE_KEYRING else \
+            "nur Sitzung bzw. Umgebungsvariablen ('pip install keyring' für dauerhaft)"
+        self.key_info.configure(text=f"Alpaca Paper: {mask(pk)} / {mask(ps)}\nAlpaca LIVE:  {mask(lk)} / {mask(ls)}\n"
+                                     f"Speicherort: {store}")
+
+    def load_from_config(self):
+        c = self.app.controller.cfg
+        v = self.v
+        v["mode"].set(MODE_LABELS.get(c.mode, MODE_LABELS["paper"]))
+        v["broker"].set(BROKER_LABELS[c.broker])
+        v["data"].set(DATA_LABELS.get(c.data_provider, DATA_LABELS["yahoo"]))
+        v["market"].set(c.market)
+        v["symbols"].set(", ".join(c.symbols))
+        v["interval"].set(c.interval)
+        v["cash"].set(f"{c.starting_cash:g}")
+        v["currency"].set(c.currency)
+        v["fees"].set(FEE_PROFILES[c.fee_profile].name)
+        v["theme"].set("Dunkel" if c.theme == "dark" else "Hell")
+        strategies = available()
+        cls = strategies.get(c.strategy.name) or next(iter(strategies.values()))
+        v["strategy"].set(cls.title)
+        self.param_editor.load(cls.key, c.strategy.params)
+        t = c.trading
+        v["style"].set(STYLES[t.style])
+        v["leverage"].set(f"{t.leverage:g}")
+        v["short"].set(t.allow_short)
+        v["fractional"].set(t.allow_fractional)
+        v["poll"].set(str(t.poll_seconds))
+        v["flatten"].set(str(t.intraday_flatten_minutes))
+        v["noentry"].set(str(t.no_new_entries_minutes))
+        v["rebalance"].set(f"{t.rebalance_threshold:g}")
+        v["stoploss"].set(t.use_stop_loss)
+        v["stoploss_pct"].set(f"{t.stop_loss_pct:g}")
+        v["takeprofit"].set(f"{t.take_profit_pct:g}")
+        r = c.risk
+        v["max_lev"].set(f"{r.max_leverage:g}")
+        v["max_pos"].set(f"{r.max_position_pct:g}")
+        v["max_order"].set(f"{r.max_order_value:g}")
+        v["daily"].set(f"{r.max_daily_loss_pct:g}")
+        v["dd"].set(f"{r.max_drawdown_pct:g}")
+        v["orders_day"].set(str(r.max_orders_per_day))
+        v["data_age"].set(str(r.max_data_age_seconds))
+        v["pdt"].set(r.pdt_protection)
+        v["spread"].set(f"{c.execution.half_spread_bps:g}")
+        v["slip"].set(f"{c.execution.slippage_bps:g}")
+        v["margin_rate"].set(f"{c.financing.margin_rate_pa:g}")
+        v["borrow_rate"].set(f"{c.financing.borrow_rate_pa:g}")
+        v["maint"].set(f"{c.financing.maintenance_margin:g}")
+        v["alpaca_feed"].set(c.alpaca.feed)
+        v["ib_host"].set(c.ibkr.host)
+        v["ib_port"].set(str(c.ibkr.port))
+        v["ib_client"].set(str(c.ibkr.client_id))
+        v["ib_primary"].set(c.ibkr.primary_exchange)
+        v["ib_ccy"].set(c.ibkr.currency)
+        self._update_key_info()
+        self.msg.configure(text="")
+
+    def _collect(self) -> AppConfig:
+        c = copy.deepcopy(self.app.controller.cfg)
+        v = self.v
+
+        def num(key, cast=float):
+            text = str(v[key].get()).strip().replace(",", ".")
+            return cast(float(text)) if cast is int else cast(text)
+        c.mode = _inv(MODE_LABELS, v["mode"].get())
+        c.broker = _inv(BROKER_LABELS, v["broker"].get())
+        if c.mode == Mode.PAPER.value:
+            c.broker = "simulator"
+        c.data_provider = _inv(DATA_LABELS, v["data"].get())
+        c.market = v["market"].get()
+        c.symbols = [s.strip() for s in v["symbols"].get().split(",") if s.strip()]
+        c.interval = v["interval"].get()
+        c.starting_cash = num("cash")
+        c.currency = v["currency"].get()
+        c.fee_profile = next(k for k, p in FEE_PROFILES.items() if p.name == v["fees"].get())
+        c.theme = "dark" if v["theme"].get() == "Dunkel" else "light"
+        c.strategy.name = next(k for k, cl in available().items() if cl.title == v["strategy"].get())
+        c.strategy.params = self.param_editor.values()
+        t = c.trading
+        t.style = _inv(STYLES, v["style"].get())
+        t.leverage = num("leverage")
+        t.allow_short = bool(v["short"].get())
+        t.allow_fractional = bool(v["fractional"].get())
+        t.poll_seconds = num("poll", int)
+        t.intraday_flatten_minutes = num("flatten", int)
+        t.no_new_entries_minutes = num("noentry", int)
+        t.rebalance_threshold = num("rebalance")
+        t.use_stop_loss = bool(v["stoploss"].get())
+        t.stop_loss_pct = num("stoploss_pct")
+        t.take_profit_pct = num("takeprofit")
+        r = c.risk
+        r.max_leverage = num("max_lev")
+        r.max_position_pct = num("max_pos")
+        r.max_order_value = num("max_order")
+        r.max_daily_loss_pct = num("daily")
+        r.max_drawdown_pct = num("dd")
+        r.max_orders_per_day = num("orders_day", int)
+        r.max_data_age_seconds = num("data_age", int)
+        r.pdt_protection = bool(v["pdt"].get())
+        c.execution.half_spread_bps = num("spread")
+        c.execution.slippage_bps = num("slip")
+        c.financing.margin_rate_pa = num("margin_rate")
+        c.financing.borrow_rate_pa = num("borrow_rate")
+        c.financing.maintenance_margin = num("maint")
+        c.alpaca.feed = v["alpaca_feed"].get()
+        c.ibkr.host = v["ib_host"].get().strip()
+        c.ibkr.port = num("ib_port", int)
+        c.ibkr.client_id = num("ib_client", int)
+        c.ibkr.primary_exchange = v["ib_primary"].get().strip()
+        c.ibkr.currency = v["ib_ccy"].get().strip()
+        return c
+
+    def _save(self):
+        if self.app.controller.is_running:
+            if not messagebox.askyesno("Speichern", "Ein Lauf ist aktiv. Änderungen gelten erst für den nächsten "
+                                                    "Lauf. Trotzdem speichern?"):
+                return
+        try:
+            cfg = self._collect()
+        except (ValueError, StopIteration) as exc:
+            messagebox.showerror("Einstellungen", f"Ungültige Eingabe: {exc}")
+            return
+        errors = self.app.controller.save(cfg)
+        if errors:
+            messagebox.showerror("Einstellungen", "Bitte korrigieren:\n\n- " + "\n- ".join(errors))
+            return
+        self.msg.configure(text=f"Gespeichert (Version {cfg.config_hash()})")
+        self.app.apply_theme(cfg.theme)
+        self.app.strategy_view.load_from_config()
+
+    def _save_keys(self):
+        where = None
+        for key in ("ALPACA_PAPER_KEY_ID", "ALPACA_PAPER_SECRET", "ALPACA_LIVE_KEY_ID", "ALPACA_LIVE_SECRET"):
+            value = self.v[key].get().strip()
+            if value:
+                where = set_secret(key, value)
+                self.v[key].set("")
+        self._update_key_info()
+        if where:
+            messagebox.showinfo("API-Schlüssel", f"Gespeichert: {where}")

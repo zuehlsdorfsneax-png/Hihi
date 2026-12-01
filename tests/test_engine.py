@@ -256,3 +256,32 @@ def test_run_is_persisted_with_ledger_matching_cash(tmp_path):
     assert run["status"] == "finished" and run["data_hash"] == h
     assert len(store.fills(res.run_id)) == len(res.fills)
     assert store.integrity_ok()
+
+
+def test_resume_paper_run_after_crash_roadmap_case_H(tmp_path):
+    """Lauf abbrechen, neu starten: gleiche Positionen, gleiches Cash, Start pausiert, keine Doppelbuchung."""
+    store = Store(tmp_path / "crash.db")
+    cfg = cfg_for(mode="paper", interval="5m", trading__allow_short=True, fee_profile="trade_republic")
+    start = datetime(2025, 1, 6, 9, 0, tzinfo=UTC)
+    bars = make_bars("X", [50] * 20, start=start, step=timedelta(minutes=5))
+    now = {"t": start + timedelta(minutes=100)}
+    eng = engine(cfg, create_strategy("manual"), store=store, data=FakeLive(bars), clock=lambda: now["t"])
+    run_id = eng.start_run()
+    eng.warmup()
+    eng.live_tick()
+    assert eng._do_manual(ManualOrderRequest("X", "short", qty=D("3")))[0]
+    assert eng._do_manual(ManualOrderRequest("X", "cover", qty=D("1")))[0]
+    cash_before = eng.broker.acct.cash
+    # "Absturz": neue Engine mit frischem Simulator auf derselben Datenbank
+    eng2 = engine(cfg, create_strategy("manual"), store=store, data=FakeLive(bars), clock=lambda: now["t"])
+    eng2.resume_run(run_id)
+    assert eng2.state is EngineState.PAUSED
+    assert eng2.broker.acct.position_qty("X") == -2
+    assert eng2.broker.acct.cash == cash_before
+    eng2._do_resume()
+    eng2.live_tick()
+    ok, _ = eng2._do_manual(ManualOrderRequest("X", "cover", qty=D("2")))
+    assert ok and eng2.broker.acct.position_qty("X") == 0
+    ids = [o.id for o in store.orders(run_id)]
+    assert len(ids) == len(set(ids)) == 3          # fortlaufende, eindeutige Auftragsnummern
+    assert store.ledger_balance(run_id) == eng2.broker.acct.cash
