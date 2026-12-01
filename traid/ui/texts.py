@@ -123,6 +123,14 @@ def explain(snap: EngineSnapshot | None, cfg: AppConfig) -> list[str]:
         waiting.append(f"{short_name(snap, symbol, 28)} {action}")
     if waiting:
         lines.append("Wartet auf die Börsenöffnung: " + "; ".join(waiting) + ".")
+    if snap.protection is not None:
+        share = snap.protection
+        if share >= 0.999:
+            lines.append(f"Gewinnsicherung aktiv (Verlust max. ca. {snap.protection_limit * 100:.0f} % vom Jahreshoch): "
+                         "alles im grünen Bereich, voll investiert.")
+        else:
+            lines.append(f"Gewinnsicherung greift: nur {share * 100:.0f} % riskant investiert, der Rest ist geschützt. "
+                         "Steigt das Depot wieder, wird schrittweise zurückinvestiert.")
     if snap.state is EngineState.RUNNING:
         lines.append(next_check_text(snap, cfg))
     a = snap.account

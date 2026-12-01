@@ -5,8 +5,8 @@ import copy
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from ..config import (ASSET_CLASSES, FLAG_FACTS, INTERVALS, PRESETS, PROFILE_TEXT, RISK_FLAGS, RISK_PRESETS,
-                      STYLES, AppConfig, AutopilotConfig, risk_level)
+from ..config import (ASSET_CLASSES, FLAG_FACTS, INTERVALS, PRESETS, PROFILE_TEXT, PROTECTION_OPTIONS, RISK_FLAGS,
+                      RISK_PRESETS, STYLES, AppConfig, AutopilotConfig, risk_level)
 from ..credentials import HAVE_KEYRING, alpaca_keys, mask, set_secret
 from ..fees import FEE_PROFILES
 from ..models import Mode
@@ -327,6 +327,8 @@ class SettingsView(View):
         f.add("Zusätzlich erlauben", flags)
         self.risk_label = ttk.Label(fr, text="", style="H2.TLabel")
         f.add("Gesamtrisiko", self.risk_label)
+        combo(f, fr, "ap_protect", "Gewinnsicherung", [label for label, _ in PROTECTION_OPTIONS.values()],
+              "Begrenzt Verluste vom Jahreshoch; kostet etwas Rendite", width=40)
         check(f, fr, "ap_auto", "Automatisch starten", "beim Öffnen von TRAID losgehen (nicht bei Echtgeld)")
         check(f, fr, "ap_notify", "Hinweise", "Hinweisfenster bei Käufen, Verkäufen und Warnungen")
         btn_row = ttk.Frame(fr, style="Inner.TFrame")
@@ -386,6 +388,7 @@ class SettingsView(View):
         entry(f2, fr2, "margin_rate", "Sollzins p. a.", "für Hebel (negatives Cash)")
         entry(f2, fr2, "borrow_rate", "Leihgebühr p. a.", "für Short-Positionen")
         entry(f2, fr2, "maint", "Mindestmarge", "0,25 = Margin Call unter 25 % Eigenkapital")
+        entry(f2, fr2, "cash_rate", "Guthabenzins p. a.", "Zinsen auf Cash im Testbetrieb, z. B. 0,02 = 2 % (0 = aus)")
 
         f, fr = section("Broker-Verbindung")
         combo(f, fr, "alpaca_feed", "Alpaca-Datenfeed", ["iex", "sip"], "iex ist kostenlos", width=8)
@@ -463,6 +466,7 @@ class SettingsView(View):
             v[f"asset_{key}"].set(key in c.autopilot.assets)
         for key in RISK_FLAGS:
             v[f"flag_{key}"].set(bool(getattr(c.autopilot, key)))
+        v["ap_protect"].set(PROTECTION_OPTIONS.get(round(c.autopilot.protection, 2), PROTECTION_OPTIONS[0.0])[0])
         self._update_risk()
         v["ap_auto"].set(c.autopilot.auto_start)
         v["ap_notify"].set(c.autopilot.notify)
@@ -506,6 +510,7 @@ class SettingsView(View):
         v["margin_rate"].set(f"{c.financing.margin_rate_pa:g}")
         v["borrow_rate"].set(f"{c.financing.borrow_rate_pa:g}")
         v["maint"].set(f"{c.financing.maintenance_margin:g}")
+        v["cash_rate"].set(f"{c.financing.cash_rate_pa:g}")
         v["alpaca_feed"].set(c.alpaca.feed)
         v["ib_host"].set(c.ibkr.host)
         v["ib_port"].set(str(c.ibkr.port))
@@ -526,6 +531,8 @@ class SettingsView(View):
             return cast(float(text)) if cast is int else cast(text)
         c.autopilot.enabled = bool(v["ap_enabled"].get())
         c.autopilot.assets = [k for k in ASSET_CLASSES if v[f"asset_{k}"].get()]
+        c.autopilot.protection = next(val for val, (label, _) in PROTECTION_OPTIONS.items()
+                                      if label == v["ap_protect"].get())
         for key in RISK_FLAGS:
             setattr(c.autopilot, key, bool(v[f"flag_{key}"].get()))
         c.autopilot.auto_start = bool(v["ap_auto"].get())
@@ -570,6 +577,7 @@ class SettingsView(View):
         c.financing.margin_rate_pa = num("margin_rate")
         c.financing.borrow_rate_pa = num("borrow_rate")
         c.financing.maintenance_margin = num("maint")
+        c.financing.cash_rate_pa = num("cash_rate")
         c.alpaca.feed = v["alpaca_feed"].get()
         c.ibkr.host = v["ib_host"].get().strip()
         c.ibkr.port = num("ib_port", int)

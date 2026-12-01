@@ -4,12 +4,12 @@ from __future__ import annotations
 from .auto import AutoPilot
 from .base import Param, Signal, Strategy, StrategyContext
 from .ml import HAVE_SKLEARN, LogisticML
-from .robust import MomentumRotation, TrendFilter
+from .robust import Ensemble, MomentumRotation, TrendFilter, TrendMulti
 from .rules import Breakout, BuyAndHold, Cash, ManualOnly, MeanReversion, RSIReversal, TrendSMA
 
 REGISTRY: dict[str, type[Strategy]] = {
     cls.key: cls
-    for cls in (AutoPilot, TrendFilter, MomentumRotation, TrendSMA, MeanReversion, Breakout, RSIReversal, LogisticML,
+    for cls in (AutoPilot, Ensemble, TrendMulti, TrendFilter, MomentumRotation, TrendSMA, MeanReversion, Breakout, RSIReversal, LogisticML,
                 BuyAndHold, Cash, ManualOnly)
 }
 

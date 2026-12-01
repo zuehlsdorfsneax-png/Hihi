@@ -93,6 +93,7 @@ class FinancingModel:
     borrow_rate_pa: Decimal = D("0.03")
     maintenance_margin: Decimal = D("0.25")   # Mindest-Eigenkapital je Brutto-Exposure
     day_count: int = 360
+    cash_rate_pa: Decimal = D("0")            # Guthabenzins auf positives Cash (viele Broker zahlen 2–4 %)
 
     def daily_cost(self, cash: Decimal, short_value: Decimal, days: int = 1) -> tuple[Decimal, Decimal]:
         interest = ZERO
@@ -101,6 +102,8 @@ class FinancingModel:
             interest = cents(-cash * self.margin_rate_pa * days / self.day_count)
         if short_value > 0:
             borrow = cents(short_value * self.borrow_rate_pa * days / self.day_count)
+        if cash > 0 and self.cash_rate_pa > 0:
+            interest -= cents(cash * self.cash_rate_pa * days / 365)   # negativ = Gutschrift
         return interest, borrow
 
 

@@ -48,6 +48,12 @@ class TradingConfig:
     stop_loss_pct: float = 0.05
     take_profit_pct: float = 0.0         # 0 = aus
     capital_limit: float = 0.0           # Budget-Deckel bei Broker-Konten: so viel darf TRAID nutzen (0 = alles)
+    #: Gewinnsicherung (TIPP): max. Verlust vom Höchststand der letzten 12 Monate, 0 = aus (z. B. 0,2 = 20 %)
+    protection: float = 0.0
+    protection_multiplier: float = 5.0   # wie schnell bei Verlusten umgeschichtet wird
+    protection_window_days: int = 365    # Höchststand rollierend – verhindert dauerhaftes Festhängen in Cash
+    safe_symbol: str = ""                # sicherer Baustein für den geschützten Teil (z. B. XEON.DE), leer = Cash
+    safe_extra: bool = False             # True = sicherer Baustein nur für den Schutz, nicht Teil der Strategie
 
 
 @dataclass
@@ -61,6 +67,7 @@ class FinancingConfig:
     margin_rate_pa: float = 0.07
     borrow_rate_pa: float = 0.03
     maintenance_margin: float = 0.25
+    cash_rate_pa: float = 0.0            # Guthabenzins auf Cash im Testbetrieb (z. B. 0,02 = 2 % p. a.)
 
 
 @dataclass
@@ -114,6 +121,7 @@ class AutopilotConfig:
     allow_short: bool = False            # auf fallende Kurse setzen
     allow_leverage: bool = False         # Hebel bis 2x
     short_term: bool = False             # auch kurzfristige Strategien (mehr Handel)
+    protection: float = 0.0              # Gewinnsicherung: 0 = aus, 0,3 / 0,2 = max. Verlust vom Jahreshoch
 
 
 #: Anlageklassen zum Ankreuzen – von sehr sicher bis sehr riskant (Yahoo-Symbole, Xetra/EUR)
@@ -161,6 +169,15 @@ PRESET_FACTS = {
     "wachstum": "Test 2018–2026: Autopilot 8,5 % pro Jahr, größter Einbruch −28 % (einfach Halten: 11,7 %, −35 %).",
     "riskant": "Test 2018–2026: Autopilot 12,5 % pro Jahr, größter Einbruch −28 % (einfach Halten: 16,2 %, −38 %).",
 }
+#: Gewinnsicherung (TIPP mit Umschichtung ab halbem Weg zur Grenze), gemessen auf 12 Märkten 2000–2026
+PROTECTION_OPTIONS = {
+    0.0: ("Aus", "Volle Investition. Test: Ø 8,6 % pro Jahr, Ø größter Einbruch −28 %."),
+    0.3: ("Verlust max. ca. 30 % vom Jahreshoch",
+          "Test: Ø 8,1 % pro Jahr, Ø größter Einbruch −23 % – kleiner Sicherheitsgurt."),
+    0.2: ("Verlust max. ca. 20 % vom Jahreshoch",
+          "Test: Ø 7,1 % pro Jahr, Ø größter Einbruch −21 % – sichert Gewinne stärker, kostet Rendite."),
+}
+
 FLAG_FACTS = {
     "allow_short": "Test mit riskanten Werten: kein Vorteil (12,4 % statt 12,5 % pro Jahr), nur mehr Handel.",
     "allow_leverage": "Test: 16,3 % statt 12,5 % pro Jahr – aber Einbruch −51 % statt −28 % und 13.125 € Kreditzinsen.",
@@ -347,6 +364,12 @@ def effective_config(cfg: AppConfig) -> AppConfig:
     if risky and ap.assets:
         params["aggressive"] = 1              # wer Risiko ankreuzt, will Rendite – Schwankung bewusst in Kauf
     eff.strategy = StrategyConfig("autopilot", params)
+    if ap.protection > 0:
+        p = float(ap.protection)
+        eff.trading.protection = p
+        eff.trading.protection_multiplier = round((2 - p) / p, 2)   # erst ab halbem Weg zur Grenze umschichten
+        eff.trading.protection_window_days = 365
+        eff.trading.safe_symbol = ""                               # geschützter Teil bleibt Cash (s. README)
     eff.trading.allow_short = bool(ap.allow_short)
     if ap.allow_leverage:
         eff.trading.leverage = 2.0

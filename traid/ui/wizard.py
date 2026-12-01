@@ -6,11 +6,12 @@ import re
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from ..config import (ASSET_CLASSES, FLAG_FACTS, PRESET_FACTS, RISK_FLAGS, RISK_PRESETS, AutopilotConfig,
-                      risk_level)
+from ..config import (ASSET_CLASSES, FLAG_FACTS, PRESET_FACTS, PROTECTION_OPTIONS, RISK_FLAGS, RISK_PRESETS,
+                      AutopilotConfig, risk_level)
 from ..fees import FEE_PROFILES
 from ..money import D, fmt_money
 from .theme import ui_font
+from .widgets import ScrollFrame
 
 MODES = [
     ("paper", "Testbetrieb mit virtuellem Geld (empfohlen)",
@@ -48,7 +49,9 @@ class SetupWizard(tk.Toplevel):
         self.title("TRAID einrichten")
         self.configure(bg=app.pal["bg"])
         self.transient(app)
-        self.geometry("820x640")
+        height = min(780, self.winfo_screenheight() - 80)
+        self.geometry(f"860x{height}")
+        self.minsize(700, 480)
         self.step = 0
         self._traces: list[tuple[tk.Variable, str]] = []
         ap = self.cfg.autopilot
@@ -59,6 +62,7 @@ class SetupWizard(tk.Toplevel):
         self.v_fees = tk.StringVar(value=FEE_PROFILES[self.cfg.fee_profile].name)
         self.v_assets = {k: tk.BooleanVar(value=k in ap.assets) for k in ASSET_CLASSES}
         self.v_flags = {k: tk.BooleanVar(value=bool(getattr(ap, k))) for k in RISK_FLAGS}
+        self.v_protect = tk.DoubleVar(value=float(ap.protection))
         self.v_auto = tk.BooleanVar(value=ap.auto_start)
         self.v_notify = tk.BooleanVar(value=ap.notify)
 
@@ -66,10 +70,13 @@ class SetupWizard(tk.Toplevel):
         self.header.pack(anchor="w", padx=20, pady=(16, 0))
         self.hint = ttk.Label(self, text="", style="MutedBg.TLabel", wraplength=760, justify="left")
         self.hint.pack(anchor="w", padx=20)
-        self.body = ttk.Frame(self, style="Panel.TFrame", padding=18)
-        self.body.pack(fill="both", expand=True, padx=20, pady=12)
+        # Knöpfe zuerst unten verankern – sie bleiben auch auf kleinen Bildschirmen sichtbar
         nav = ttk.Frame(self)
-        nav.pack(fill="x", padx=20, pady=(0, 16))
+        nav.pack(side="bottom", fill="x", padx=20, pady=(0, 16))
+        self.scroll = ScrollFrame(self, app.pal)
+        self.scroll.pack(fill="both", expand=True, padx=20, pady=12)
+        self.body = ttk.Frame(self.scroll.inner, style="Panel.TFrame", padding=18)
+        self.body.pack(fill="both", expand=True)
         self.back = ttk.Button(nav, text="← Zurück", command=lambda: self.go(-1))
         self.back.pack(side="left")
         self.next = ttk.Button(nav, text="Weiter →", style="Accent.TButton", command=lambda: self.go(1))
@@ -84,6 +91,7 @@ class SetupWizard(tk.Toplevel):
         ap.assets = [k for k, v in self.v_assets.items() if v.get()]
         for k, v in self.v_flags.items():
             setattr(ap, k, bool(v.get()))
+        ap.protection = float(self.v_protect.get())
         return ap
 
     def _fee_warning(self) -> str:
@@ -140,6 +148,7 @@ class SetupWizard(tk.Toplevel):
         self.back.state(["disabled"] if self.step == 0 else ["!disabled"])
         self.next.configure(text="Speichern und Autopilot starten" if self.step == 3 else "Weiter →")
         getattr(self, f"_step{self.step}")()
+        self.scroll.canvas.yview_moveto(0)
 
     def _step0(self):
         self.hint.configure(text="Für deinen Echtzeittest: „Testbetrieb mit virtuellem Geld“. Die Kurse sind echt und "
@@ -215,6 +224,15 @@ class SetupWizard(tk.Toplevel):
             ttk.Checkbutton(self.body, text=label, variable=self.v_flags[key], command=self._update_meter).pack(anchor="w")
             ttk.Label(self.body, text=f"{text} {FLAG_FACTS[key]}", style="Muted.TLabel", wraplength=700,
                       justify="left").pack(anchor="w", padx=(24, 0))
+        ttk.Separator(self.body).pack(fill="x", pady=8)
+        prow = ttk.Frame(self.body, style="Inner.TFrame")
+        prow.pack(anchor="w")
+        ttk.Label(prow, text="Gewinnsicherung:", style="Panel.TLabel").pack(side="left", padx=(0, 8))
+        for value, (label, _) in PROTECTION_OPTIONS.items():
+            ttk.Radiobutton(prow, text=label, value=value, variable=self.v_protect,
+                            command=self._update_meter).pack(side="left", padx=(0, 10))
+        self.protect_fact = ttk.Label(self.body, text="", style="Muted.TLabel", wraplength=700, justify="left")
+        self.protect_fact.pack(anchor="w", padx=(24, 0))
         self.meter = ttk.Label(self.body, text="", style="H2.TLabel")
         self.meter.pack(anchor="w", pady=(12, 0))
         self.fact = ttk.Label(self.body, text="", style="Muted.TLabel", wraplength=700, justify="left")
@@ -251,6 +269,9 @@ class SetupWizard(tk.Toplevel):
         key = self._matching_preset()
         self.fact.configure(text=PRESET_FACTS[key] if key else
                             "Eigene Auswahl – die gemessenen Werte gelten für die Schnellwahl-Stufen.")
+        protect = PROTECTION_OPTIONS.get(round(float(self.v_protect.get()), 2), ("", ""))
+        self.protect_fact.configure(text=protect[1] + " Bei Verlusten schichtet TRAID schrittweise in Cash um und "
+                                    "steigt bei Erholung wieder ein. Kurslücken können die Grenze überschreiten.")
 
     def _step3(self):
         self.hint.configure(text="Alles lässt sich später unter Einstellungen ändern.")
@@ -264,6 +285,7 @@ class SetupWizard(tk.Toplevel):
             f"Gebühren:      {self.v_fees.get()}",
             f"Erlaubt:       {', '.join(ASSET_CLASSES[a]['name'] for a in ap.assets)}",
             f"Zusätzlich:    {', '.join(RISK_FLAGS[k][0] for k in RISK_FLAGS if getattr(ap, k)) or '–'}",
+            f"Gewinnsicherung: {PROTECTION_OPTIONS.get(round(ap.protection, 2), ('Aus', ''))[0]}",
             f"Gesamtrisiko:  {stars_text(level, word)}",
         ]
         ttk.Label(self.body, text="\n".join(lines), style="Panel.TLabel", justify="left", font=ui_font(11),

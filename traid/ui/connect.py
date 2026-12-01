@@ -23,7 +23,7 @@ class ConnectDialog(tk.Toplevel):
         self.title("Echtes Geld / Broker verbinden")
         self.configure(bg=app.pal["bg"])
         self.transient(app)
-        self.geometry("820x700")
+        self.geometry(f"820x{min(720, self.winfo_screenheight() - 80)}")
         c = self.cfg
         self.v_broker = tk.StringVar(value=c.broker if c.broker in ("ibkr", "alpaca") else "ibkr")
         self.v_kind = tk.StringVar(value="live" if c.mode == "live" else "paper")
@@ -43,6 +43,10 @@ class ConnectDialog(tk.Toplevel):
             "Positionen – es werden KEINE Aufträge gesendet. Gehandelt wird erst, wenn du im Modus „Echtes Geld“ "
             "startest und das ausdrücklich bestätigst. Voraussetzung: eigenes Konto (ab 18), API-Zugang beim Broker."
         )).pack(anchor="w", padx=20)
+        nav = ttk.Frame(self)                       # Knöpfe zuerst unten verankern (kleine Bildschirme)
+        nav.pack(side="bottom", fill="x", padx=20, pady=(0, 16))
+        ttk.Button(nav, text="Übernehmen", style="Accent.TButton", command=self._apply).pack(side="right")
+        ttk.Button(nav, text="Abbrechen", command=self.destroy).pack(side="right", padx=8)
         body = ttk.Frame(self, style="Panel.TFrame", padding=16)
         body.pack(fill="both", expand=True, padx=20, pady=10)
 
@@ -79,15 +83,11 @@ class ConnectDialog(tk.Toplevel):
         self.test_btn = ttk.Button(btns, text="Verbindung testen (ohne Aufträge)", style="Accent.TButton",
                                    command=self._test)
         self.test_btn.pack(side="left")
-        self.result_box = tk.Text(body, height=9, wrap="word", borderwidth=0, highlightthickness=0, padx=10, pady=8,
+        self.result_box = tk.Text(body, height=6, wrap="word", borderwidth=0, highlightthickness=0, padx=10, pady=8,
                                   bg=app.pal["bg"], fg=app.pal["fg"], font=ui_font(10))
         self.result_box.pack(fill="both", expand=True)
         self._say("Noch nicht getestet.")
 
-        nav = ttk.Frame(self)
-        nav.pack(fill="x", padx=20, pady=(0, 16))
-        ttk.Button(nav, text="Übernehmen", style="Accent.TButton", command=self._apply).pack(side="right")
-        ttk.Button(nav, text="Abbrechen", command=self.destroy).pack(side="right", padx=8)
         self._render()
         self.grab_set()
 

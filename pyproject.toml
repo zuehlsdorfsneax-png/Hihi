@@ -1,6 +1,6 @@
 [project]
 name = "traid"
-version = "1.2.0"
+version = "1.3.0"
 description = "TRAID – automatischer Handel: Simulator mit Live-Kursen, Backtest, Broker-Paper und Echtgeld (Long, Short, Hebel, Daytrading)"
 readme = "README.md"
 requires-python = ">=3.11"

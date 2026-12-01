@@ -1,5 +1,13 @@
 # Änderungen
 
+## 1.3.0 – 01.12.2026
+- Autopilot: Kandidat „Bargeld“ entfernt. Gemessen auf 12 Märkten 2000–2026: mehr Rendite, kleinere Einbrüche, höhere Sharpe.
+- Neu: Gewinnsicherung (TIPP, Verlust max. 30 % oder 20 % vom Jahreshoch) als Auswahl in Assistent und Einstellungen.
+- Neu: Strategien „Trend gestuft“ (1/3/6/12 Monate, gestufte Investitionsquote) und „Mischung“ (Halten + Trend + Rotation).
+- Neu: Guthabenzins auf Cash im Testbetrieb.
+- Fehler behoben: Budget-Deckel berücksichtigt jetzt auch realisierte Verluste (eigenes Unterkonto).
+- Messwerkzeug über 12 Märkte; Ergebnisse in der README.
+
 ## 1.2.0 – 01.12.2026
 - **Echtzeittest:** Testbetrieb mit virtuellem Geld und echten Live-Kursen. Beliebige Beträge ab 0,01 € (Bruchteile bis 1e-8). Virtuell nachlegen oder abheben.
 - **Risiko zum Ankreuzen:** Anlageklassen von Geldmarkt bis Krypto, plus Short, Hebel und kurzfristige Strategien. Schnellwahl, Gesamtrisiko-Anzeige und gemessene Werte 2018–2026.

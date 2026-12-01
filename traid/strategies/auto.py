@@ -31,8 +31,8 @@ def _candidates(profile: int, n_symbols: int) -> list[tuple[str, str, dict]]:
     if n_symbols >= 3:
         # Rotation bleibt gestreut: mindestens die Hälfte der Werte (nie alles auf einen Wert)
         base.append(("Rotation", "momentum_rotation", {"top": max(2, math.ceil(n_symbols / 2))}))
-    if profile >= 1:
-        base.append(("Bargeld", "cash", {}))
+    # Kein "Bargeld"-Kandidat: Er wurde nach Einbrüchen gewählt und verpasste die Erholung
+    # (gemessen 2000–2026 auf 12 Märkten: ohne ihn mehr Rendite, kleinere Einbrüche, mehr Gewinnjahre).
     if profile >= 2:
         base += [("Trend 50/200", "trend_sma", {"fast": 50, "slow": 200}),
                  ("Rückkehr zum Mittel", "mean_reversion", {}),

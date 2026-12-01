@@ -95,6 +95,44 @@ Zusatz-Häkchen, gemessen auf dem riskanten Korb (Basis 12,5 % p. a., Einbruch �
 
 **Alle drei zusammen ergaben −5,1 % pro Jahr und −72 % Einbruch.** Deshalb sind sie standardmäßig aus.
 
+### Version 1.3: Algorithmus verbessert – gemessen auf 12 Märkten
+
+Messung über 12 Märkte und Portfolios mit echten Tageskursen:
+- S&P 500, Nasdaq-100 und DAX seit 2000
+- MSCI World und S&P 500 in € seit 2009/2010
+- drei gemischte Portfolios
+- die vier Risiko-Schnellwahlen ab 2018
+
+Jeweils 10.000 € Start, 1 € je Auftrag, vor Steuern. Durchschnitt über alle 12:
+
+| Variante | Rendite p. a. | Größter Einbruch | Jahre mit Gewinn | Schlechtestes Jahr |
+|---|---|---|---|---|
+| Einfach Halten | 8,9 % | −36,6 % | 77 % | −19,4 % |
+| Autopilot 1.2 | 8,5 % | −28,6 % | 74 % | −13,8 % |
+| **Autopilot 1.3** (ohne „Bargeld“-Kandidat) | **8,6 %** | **−27,7 %** | 74 % | −13,8 % |
+| Autopilot 1.3 + Gewinnsicherung 30 % | 8,1 % | −23,0 % | 74 % | −14,3 % |
+| Autopilot 1.3 + Gewinnsicherung 20 % | 7,1 % | −20,8 % | 71 % | −12,9 % |
+| Mischung (Halten + Trend gestuft + Rotation) | 7,4 % | −26,7 % | 75 % | −13,8 % |
+| Trend gestuft | 5,9 % | −18,9 % | 69 % | −10,0 % |
+
+In **allen 12 Märkten** lag jede Variante über den ganzen Zeitraum im Plus. In einzelnen Jahren gab es aber Verluste. **Kein Algorithmus kann Gewinn garantieren.**
+
+Was geändert wurde:
+- **„Bargeld“ ist kein Autopilot-Kandidat mehr.** Er wurde nach Einbrüchen gewählt und verpasste dann die Erholung, z. B. im US-Mix ab 11/2023 für 15 Monate. Ohne ihn:
+  - DAX: 6,5 → 7,4 % p. a.
+  - US-Mix: 4,5 → 5,5 % p. a.
+- **Gewinnsicherung** (Methode TIPP): Untergrenze = Jahreshoch × (1 − max. Verlust).
+  - Bis zum halben Weg zur Grenze bleibt TRAID voll investiert; danach schichtet es schrittweise in Cash um und bei Erholung zurück.
+  - Gemessen kostet sie Rendite, begrenzt aber den Einbruch.
+  - Cash statt Geldmarkt-ETF, weil der Euro-Geldmarkt 2014–2022 negative Zinsen hatte und Umschichtungen Gebühren kosten.
+  - Kurslücken können die Grenze überschreiten.
+- **Budget-Deckel:** TRAID führt jetzt ein eigenes Unterkonto. Auch **realisierte** Verluste verkleinern den Einsatz; vorher zählten nur offene.
+- **Neu:** Guthabenzins im Testbetrieb (Einstellungen → Simulation; viele Broker zahlen 2–4 % auf Cash). Neue Strategien „Trend gestuft“ und „Mischung“ in der Expertenansicht.
+- **Geprüft und verworfen** (keine Verbesserung):
+  - höhere Wechselschwelle des Autopiloten (7,8 %)
+  - Mischung und Trend gestuft als zusätzliche Autopilot-Kandidaten (8,1 %)
+  - seltener umschichten (8,6 %, kein Unterschied)
+
 ### Was TRAID protokolliert und wie es „lernt“
 
 - **Jede Order** speichert, warum sie entstand (Strategie und Signal), den Kurs bei der Entscheidung, den Ausführungskurs und die Gebühr. Der Bericht zeigt daraus die **Ausführungsqualität (Slippage)**.

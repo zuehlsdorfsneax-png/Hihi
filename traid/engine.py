@@ -81,6 +81,8 @@ class EngineSnapshot:
     strategy_label: str = ""                           # Autopilot: aktuell gewählte Strategie
     choices: list = field(default_factory=list)        # Autopilot: Wechsel (Zeit, von, nach)
     shadow: list = field(default_factory=list)         # Autopilot: (Name, Rendite p. a., Einbruch, aktiv)
+    protection: float | None = None                    # Gewinnsicherung: riskant investierbarer Anteil (0–1)
+    protection_limit: float = 0.0                      # eingestellter max. Verlust
 
 
 @dataclass
@@ -132,6 +134,13 @@ class TradingEngine:
         self.listener = listener
         self.kill_file = kill_file
         self.symbols = list(dict.fromkeys(s.strip() for s in cfg.symbols if s.strip()))
+        safe = cfg.trading.safe_symbol.strip()
+        if safe and cfg.trading.protection > 0 and safe not in self.symbols:
+            self.symbols.append(safe)
+            cfg.trading.safe_extra = True
+        #: Sicherer Baustein, der nur den geschützten Teil aufnimmt (nicht von der Strategie verteilt)
+        self.safe_only = safe if (safe and cfg.trading.safe_extra and cfg.trading.protection > 0) else None
+        self.strategy_symbols = [s for s in self.symbols if s != self.safe_only]
         self.interval = cfg.interval
         self.delta = interval_delta(cfg.interval)
         self.fee_profile = get_fee_profile(cfg.fee_profile)
@@ -168,6 +177,8 @@ class TradingEngine:
         self._blocked: dict[str, int] = {}        # nach Stop-Loss: Richtung gesperrt bis Signalwechsel
         self._last_reject: dict[str, str] = {}
         self._pending_signals: dict[str, Signal] = {}
+        self._protect_peaks: deque = deque()
+        self._sub_account = None
         self._report_day = None
         self._thread_alive_hint = False
         self._last_signal: dict[str, Signal] = {}
@@ -533,6 +544,8 @@ class TradingEngine:
             if self.store and self.run_id:
                 self.store.record_fill(self.run_id, fill, realized)
             self.risk.on_fill(fill.symbol, before, after, fill.ts)
+            if self.risk.capital_limit is not None:
+                self._budget_account().apply_fill(fill)
             self._fills.append(fill)
             if len(self._fills) > 4000:
                 self._fills = self._fills[-2000:]
@@ -565,14 +578,24 @@ class TradingEngine:
         limit = self.risk.capital_limit
         if limit is None:
             return snap.equity
-        managed_pnl = sum((p.unrealized_pnl for s, p in snap.positions.items() if s in self.symbols), ZERO)
-        return min(snap.equity, max(limit + managed_pnl, ZERO))
+        sub = self._budget_account()
+        for symbol, (price, _) in self.last_prices.items():
+            sub.mark(symbol, price)
+        return min(snap.equity, max(sub.equity, ZERO))
+
+    def _budget_account(self):
+        """TRAIDs eigenes Unterkonto im Brokerkonto: Budget-Deckel + Ergebnis aller eigenen Ausführungen
+        (realisiert UND offen, inkl. Gebühren). Verluste verkleinern den Einsatz, Gewinne arbeiten mit."""
+        if self._sub_account is None:
+            from .portfolio import Account
+            self._sub_account = Account(self.risk.capital_limit or ZERO, self.cfg.currency)
+        return self._sub_account
 
     def _target_qty(self, symbol: str, target: float, ref_price: Decimal, snap: AccountSnapshot,
                     weight: float | None = None) -> Decimal:
         if target == 0 or weight == 0:
             return ZERO
-        weight = D(1) / D(len(self.symbols)) if weight is None else D(str(weight))
+        weight = D(1) / D(len(self.strategy_symbols)) if weight is None else D(str(weight))
         equity = self._sizing_equity(snap)
         if equity <= 0:
             return ZERO
@@ -619,6 +642,8 @@ class TradingEngine:
         target = max(-1.0, min(1.0, float(target)))
         if target < 0 and not self.allow_short:
             target = 0.0
+        if self.cfg.trading.protection > 0:
+            signal, target = self._protect(symbol, signal, target)
         blocked = self._blocked.get(symbol)
         if blocked:
             if sign(D(str(target))) == blocked:
@@ -631,6 +656,53 @@ class TradingEngine:
                     target = 0.0
         self._rebalance(symbol, target, signal.reason, now, ref_price, price_ts, tag=f"strategie:{self.strategy.key}",
                         weight=signal.weight)
+
+    # ------------------------------------------------------------------ Gewinnsicherung (TIPP)
+    def protection_factor(self) -> float:
+        """Anteil, der riskant investiert sein darf: min(1, m × Polster / Depotwert).
+
+        Polster = Depotwert − Untergrenze; Untergrenze = (1 − max. Verlust) × Höchststand der letzten 12 Monate.
+        Steigt das Depot, steigt die Untergrenze mit (Gewinne werden gesichert); fällt es, wird schrittweise in
+        den sicheren Baustein umgeschichtet. Kurslücken können die Grenze trotzdem unterschreiten.
+        """
+        p = float(self.cfg.trading.protection)
+        if p <= 0:
+            return 1.0
+        equity = float(self._sizing_equity(self._account()))
+        if equity <= 0:
+            return 0.0
+        peak = max([v for _, v in self._protect_peaks] + [equity])
+        floor = (1 - p) * peak
+        cushion = max(equity - floor, 0.0)
+        return max(0.0, min(1.0, float(self.cfg.trading.protection_multiplier) * cushion / equity))
+
+    def _update_protection_peak(self, now: datetime, equity: Decimal) -> None:
+        if self.cfg.trading.protection <= 0:
+            return
+        day = self.calendar.session_date(now)
+        if self._protect_peaks and self._protect_peaks[-1][0] == day:
+            if float(equity) > self._protect_peaks[-1][1]:
+                self._protect_peaks[-1] = (day, float(equity))
+        else:
+            self._protect_peaks.append((day, float(equity)))
+        horizon = day.toordinal() - int(self.cfg.trading.protection_window_days)
+        while self._protect_peaks and self._protect_peaks[0][0].toordinal() < horizon:
+            self._protect_peaks.popleft()
+
+    def _protect(self, symbol: str, signal: Signal, target: float) -> tuple[Signal, float]:
+        if symbol == self.safe_only:
+            return signal, target                   # Anteil wurde schon im Strategie-Schritt berechnet
+        f = self.protection_factor()
+        base = signal.weight if signal.weight is not None else 1.0 / len(self.strategy_symbols)
+        safe = self.cfg.trading.safe_symbol
+        if symbol == safe and not self.safe_only:
+            weight = base * abs(target) * f + (1 - f)
+            reason = f"{signal.reason} · Gewinnsicherung: {(1 - f) * 100:.0f} % geschützt"
+            return Signal(1.0 if weight > 0 else 0.0, reason, weight=weight), (1.0 if weight > 0 else 0.0)
+        if f >= 0.999:
+            return signal, target
+        reason = f"{signal.reason} · Gewinnsicherung: nur {f * 100:.0f} % riskant investiert"
+        return Signal(signal.target, reason, weight=base * f), target
 
     def _rebalance(self, symbol: str, target: float, reason: str, now: datetime, ref_price: Decimal,
                    price_ts: datetime | None, tag: str, weight: float | None = None) -> None:
@@ -724,8 +796,11 @@ class TradingEngine:
             if day != self._last_day:
                 interest, borrow = self.broker.accrue_financing(day, now)
                 if self.store and self.run_id:
-                    if interest:
+                    if interest > 0:
                         self.store.add_ledger(self.run_id, now, "interest", -interest, day.isoformat(), "Sollzinsen (Hebel)")
+                    elif interest < 0:
+                        self.store.add_ledger(self.run_id, now, "interest", -interest, day.isoformat(),
+                                              "Guthabenzinsen")
                     if borrow:
                         self.store.add_ledger(self.run_id, now, "borrow", -borrow, day.isoformat(), "Leihgebühr (Short)")
                 self._last_day = day
@@ -739,6 +814,7 @@ class TradingEngine:
 
     def _record_equity(self, now: datetime, force: bool = False) -> None:
         snap = self._account()
+        self._update_protection_peak(now, self._sizing_equity(snap))
         self.equity_curve.append((now, snap.equity))
         if len(self.equity_curve) > 20000:
             self.equity_curve = self.equity_curve[::2]
@@ -787,7 +863,7 @@ class TradingEngine:
             self._apply_signal(bar.symbol, signal, now, price, pts, live=live)
 
     def _universe(self) -> dict[str, list[Bar]]:
-        return {s: list(h) for s, h in self.history.items()}
+        return {s: list(h) for s, h in self.history.items() if s != self.safe_only}
 
     def _append_bar(self, bar: Bar) -> None:
         self.history[bar.symbol].append(bar)
@@ -810,12 +886,24 @@ class TradingEngine:
                        universe: dict[str, list[Bar]] | None = None) -> Signal | None:
         if append:
             self._append_bar(bar)
+        if bar.symbol == self.safe_only:
+            if warmup or self.state is not EngineState.RUNNING:
+                return None
+            protected = 1.0 - self.protection_factor()
+            signal = Signal(1.0 if protected > 0.001 else 0.0,
+                            f"Gewinnsicherung: {protected * 100:.0f} % im sicheren Baustein", weight=protected)
+            self.signals[bar.symbol] = (signal.target, signal.reason)
+            if apply:
+                self._rebalance(bar.symbol, signal.target, signal.reason, now, ref_price or bar.close,
+                                price_ts or now, tag="schutz", weight=signal.weight)
+                return None
+            return signal
         if universe is None:
             universe = self._universe()
         hist = universe.get(bar.symbol) or list(self.history[bar.symbol])
         ctx = StrategyContext(bar.symbol, now, self._pos(bar.symbol), self.allow_short, warmup,
                               self.strategy.symbol_state(bar.symbol),
-                              universe=universe if len(self.symbols) > 1 else {},
+                              universe=universe if len(self.strategy_symbols) > 1 else {},
                               bars_per_year=self.bars_per_year)
         try:
             signal = self.strategy.on_bar(ctx, hist)
@@ -1239,6 +1327,7 @@ class TradingEngine:
             self.store.add_ledger(self.run_id, now, "deposit", amount, f"cash-{now.isoformat()}-{uuid.uuid4().hex[:8]}",
                                   "virtuelle Einzahlung" if amount > 0 else "virtuelle Auszahlung")
         self.risk.adjust_for_cash_flow(amount)
+        self._protect_peaks = deque((d, v + float(amount)) for d, v in self._protect_peaks)
         word = "Einzahlung" if amount > 0 else "Auszahlung"
         self.emit("info", "system", f"Virtuelle {word} {fmt_money(abs(amount), acct.currency)} – Testbetrag jetzt "
                                     f"{fmt_money(acct.deposits, acct.currency)}, Depotwert "
@@ -1268,7 +1357,9 @@ class TradingEngine:
             pending={s: sig.target for s, sig in self._pending_signals.items()}, interval=self.interval,
             strategy_key=self.strategy.key, strategy_label=getattr(self.strategy, "current_label", ""),
             choices=list(getattr(self.strategy, "history_of_choices", []))[-20:],
-            shadow=self._shadow())
+            shadow=self._shadow(),
+            protection=self.protection_factor() if self.cfg.trading.protection > 0 else None,
+            protection_limit=float(self.cfg.trading.protection))
 
     def _shadow(self) -> list:
         fn = getattr(self.strategy, "shadow_summary", None)

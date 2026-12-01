@@ -27,7 +27,8 @@ def make_sim_broker(cfg: AppConfig, calendar: MarketCalendar) -> SimBroker:
         fee_profile=get_fee_profile(cfg.fee_profile),
         execution=ExecutionModel(D(str(cfg.execution.half_spread_bps)), D(str(cfg.execution.slippage_bps))),
         financing=FinancingModel(D(str(cfg.financing.margin_rate_pa)), D(str(cfg.financing.borrow_rate_pa)),
-                                 D(str(cfg.financing.maintenance_margin))),
+                                 D(str(cfg.financing.maintenance_margin)),
+                                 cash_rate_pa=D(str(cfg.financing.cash_rate_pa))),
         max_leverage=D(str(cfg.risk.max_leverage)), allow_short=cfg.trading.allow_short,
         allow_fractional=cfg.trading.allow_fractional, calendar=calendar)
 
