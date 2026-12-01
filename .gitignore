@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+
+# Build
+build/
+dist/
+release/
+
+# Lokale Daten, Schlüssel, Logs – niemals committen
+*.db
+*.db-wal
+*.db-shm
+settings.json
+.env
+logs/
+backups/
+traid_home/

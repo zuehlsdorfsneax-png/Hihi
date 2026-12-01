@@ -1,0 +1,25 @@
+[project]
+name = "traid"
+version = "1.0.0"
+description = "TRAID – automatischer Handel: Simulator mit Live-Kursen, Backtest, Broker-Paper und Echtgeld (Long, Short, Hebel, Daytrading)"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26",
+    "pandas>=2.1",
+    "matplotlib>=3.8",
+    "tzdata>=2024.1",
+]
+
+[project.optional-dependencies]
+ml = ["scikit-learn>=1.4"]
+ibkr = ["ib_async>=1.0"]
+keyring = ["keyring>=24"]
+dev = ["pytest>=8", "pyinstaller>=6"]
+
+[project.scripts]
+traid = "traid.cli:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

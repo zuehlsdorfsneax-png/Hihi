@@ -1,0 +1,318 @@
+"""Kommandozeile: Backtest, Live-/Paper-Betrieb, CSV-Import, Läufe, Not-Aus.
+
+Beispiele
+---------
+    python -m traid backtest --strategy trend_sma --symbols SAP.DE --source yahoo --interval 1d --days 730
+    python -m traid backtest --source synthetic --strategy breakout --interval 5m --style daytrade --short --leverage 2
+    python -m traid run --mode paper --symbols SAP.DE,BMW.DE --interval 5m --strategy rsi
+    python -m traid run --config meine.json --mode live --confirm-live ECHTGELD
+    python -m traid flatten --config meine.json --mode broker_paper
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import signal
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import __version__
+from .config import AppConfig, app_home, load_config, save_config
+from .engine import LIVE_CONFIRM_WORD, TradingEngine
+from .factory import load_backtest_bars, make_broker, make_calendar, make_data, make_sim_broker, open_store
+from .logsetup import setup_logging
+from .models import Mode
+from .money import fmt_money, fmt_pct
+from .strategies import available, create_strategy
+
+
+def _apply_overrides(cfg: AppConfig, args) -> AppConfig:
+    if getattr(args, "mode", None):
+        cfg.mode = args.mode
+    if getattr(args, "broker", None):
+        cfg.broker = args.broker
+    if getattr(args, "symbols", None):
+        cfg.symbols = [s.strip() for s in args.symbols.split(",") if s.strip()]
+    if getattr(args, "interval", None):
+        cfg.interval = args.interval
+    if getattr(args, "market", None):
+        cfg.market = args.market
+    if getattr(args, "strategy", None):
+        cfg.strategy.name = args.strategy
+    if getattr(args, "params", None):
+        cfg.strategy.params = json.loads(args.params)
+    if getattr(args, "cash", None):
+        cfg.starting_cash = args.cash
+    if getattr(args, "fees", None):
+        cfg.fee_profile = args.fees
+    if getattr(args, "style", None):
+        cfg.trading.style = args.style
+    if getattr(args, "short", False):
+        cfg.trading.allow_short = True
+    if getattr(args, "leverage", None):
+        cfg.trading.leverage = args.leverage
+        cfg.risk.max_leverage = max(cfg.risk.max_leverage, args.leverage)
+        cfg.risk.max_position_pct = max(cfg.risk.max_position_pct, args.leverage)
+    if getattr(args, "data", None):
+        cfg.data_provider = args.data
+    if getattr(args, "source", None):
+        cfg.backtest.source = args.source
+    if getattr(args, "csv", None):
+        cfg.backtest.csv_path = args.csv
+        cfg.backtest.source = "csv"
+    if getattr(args, "days", None):
+        cfg.backtest.days = args.days
+    if getattr(args, "start", None):
+        cfg.backtest.start = args.start
+    if getattr(args, "end", None):
+        cfg.backtest.end = args.end
+    return cfg
+
+
+def _print_metrics(title: str, m: dict, currency: str = "EUR") -> None:
+    print(f"\n== {title} ==")
+    print(f"  Endwert:          {fmt_money(m['end_value'], currency)}  (Start {fmt_money(m['start_value'], currency)})")
+    print(f"  Netto:            {fmt_money(m['net_pnl'], currency, signed=True)}  ({fmt_pct(m['total_return'], signed=True)})")
+    if "cagr" in m:
+        print(f"  Rendite p. a.:    {fmt_pct(m['cagr'], signed=True)}")
+    print(f"  Max. Rückgang:    {fmt_pct(m['max_drawdown'])}")
+    if "sharpe" in m:
+        print(f"  Sharpe:           {m['sharpe']:.2f}")
+    print(f"  Ausführungen:     {m['fills']}   Trades: {m['trades']}   Abgelehnt: {m.get('rejected', 0)}")
+    if m.get("trades"):
+        print(f"  Trefferquote:     {fmt_pct(m.get('win_rate', 0))}")
+    print(f"  Gebühren:         {fmt_money(m['fees'], currency)}   Zinsen/Leihe: {fmt_money(m['financing'], currency)}")
+
+
+def cmd_backtest(args) -> int:
+    cfg = _apply_overrides(load_config(args.config) if args.config else AppConfig(), args)
+    cfg.mode = Mode.BACKTEST.value
+    cfg.broker = "simulator"
+    errors = cfg.validate()
+    if errors:
+        print("Konfigurationsfehler:\n  - " + "\n  - ".join(errors))
+        return 2
+    cal = make_calendar(cfg)
+    bars, dhash, warnings = load_backtest_bars(cfg, cal)
+    for w in warnings:
+        print("Hinweis:", w)
+    if not bars:
+        print("Keine Kursdaten – Abbruch.")
+        return 1
+    store = open_store(args.db) if not args.no_db else None
+    names = [cfg.strategy.name] + (["buy_hold"] if args.compare and cfg.strategy.name != "buy_hold" else [])
+    for name in names:
+        params = cfg.strategy.params if name == cfg.strategy.name else {}
+        engine = TradingEngine(cfg, make_sim_broker(cfg, cal), None, create_strategy(name, params),
+                               store=store, calendar=cal)
+        result = engine.run_backtest(bars, dhash)
+        n = sum(len(v) for v in bars.values())
+        _print_metrics(f"{result.strategy} | {', '.join(bars)} | {n} Balken {cfg.interval} | Daten {dhash}",
+                       result.metrics, cfg.currency)
+        if result.run_id and store:
+            print(f"  Lauf-ID:          {result.run_id}")
+    print("\nHinweis: Vergangene Ergebnisse sind keine Garantie für künftige Gewinne.")
+    return 0
+
+
+def cmd_run(args) -> int:
+    cfg = _apply_overrides(load_config(args.config) if args.config else load_config(), args)
+    mode = cfg.mode_enum
+    if mode is Mode.BACKTEST:
+        print("Für Backtests 'traid backtest' verwenden.")
+        return 2
+    if mode is Mode.PAPER:
+        cfg.broker = "simulator"
+    errors = cfg.validate()
+    if errors:
+        print("Konfigurationsfehler:\n  - " + "\n  - ".join(errors))
+        return 2
+    confirmed = False
+    if mode is Mode.LIVE:
+        print("!" * 70)
+        print("  ECHTGELD-MODUS: Aufträge werden mit echtem Geld beim Broker ausgeführt.")
+        print(f"  Broker: {cfg.broker} | Symbole: {', '.join(cfg.symbols)} | Strategie: {cfg.strategy.name}")
+        print(f"  Max. Hebel {cfg.risk.max_leverage}x | Max. Order {cfg.risk.max_order_value} | "
+              f"Tagesverlust-Stopp {cfg.risk.max_daily_loss_pct * 100:.1f} %")
+        print("  Verluste können das eingesetzte Kapital übersteigen (Hebel/Short).")
+        print("!" * 70)
+        word = args.confirm_live or input(f"Zum Bestätigen '{LIVE_CONFIRM_WORD}' eingeben: ").strip()
+        if word != LIVE_CONFIRM_WORD:
+            print("Nicht bestätigt – Abbruch.")
+            return 3
+        confirmed = True
+    cal = make_calendar(cfg)
+    broker = make_broker(cfg, cal)
+    broker.connect()
+    if mode is Mode.BROKER_PAPER and broker.is_paper_account() is False:
+        print("Broker meldet ein ECHTGELD-Konto, Modus ist Papier – Abbruch.")
+        return 3
+    data = make_data(cfg, cal)
+    store = open_store(args.db)
+    kill_file = app_home() / "STOP"
+    engine = TradingEngine(cfg, broker, data, create_strategy(cfg.strategy.name, cfg.strategy.params),
+                           store=store, calendar=cal, live_confirmed=confirmed, kill_file=kill_file)
+    engine.listener = lambda ev: print(f"{ev.ts.astimezone():%H:%M:%S} [{ev.level:5}] {ev.message}")
+
+    def handle_sigint(*_):
+        print("\nStopp angefordert (Positionen bleiben bestehen). Not-Aus: Datei", kill_file, "anlegen.")
+        engine.stop(flatten=False)
+    signal.signal(signal.SIGINT, handle_sigint)
+    print(f"TRAID {__version__} – {mode.label}. Beenden mit Strg+C. Not-Aus: Datei '{kill_file}' anlegen.")
+    engine.run_live()
+    broker.close()
+    return 0
+
+
+def cmd_flatten(args) -> int:
+    cfg = _apply_overrides(load_config(args.config) if args.config else load_config(), args)
+    mode = cfg.mode_enum
+    if mode in (Mode.BACKTEST, Mode.PAPER):
+        print("Glattstellen betrifft nur Broker-Konten (broker_paper/live).")
+        return 2
+    if mode is Mode.LIVE and args.confirm_live != LIVE_CONFIRM_WORD:
+        print(f"Echtgeld-Konto: mit --confirm-live {LIVE_CONFIRM_WORD} bestätigen.")
+        return 3
+    broker = make_broker(cfg, make_calendar(cfg))
+    broker.connect()
+    broker.cancel_all()
+    broker.close_all_positions()
+    print("Alle offenen Aufträge storniert und Schließaufträge für alle Positionen gesendet.")
+    broker.close()
+    return 0
+
+
+def cmd_import(args) -> int:
+    from .data.csv_provider import load_csv
+    cfg = load_config(args.config) if args.config else AppConfig()
+    if args.market:
+        cfg.market = args.market
+    res = load_csv(args.path, args.symbol, make_calendar(cfg), args.currency)
+    store = open_store(args.db)
+    total = 0
+    for symbol, bars in res.bars.items():
+        total += store.save_bars(bars, args.interval, f"csv:{Path(args.path).name}")
+    print(f"{res.count} gültige Balken gelesen, {total} neu gespeichert, {res.duplicates} Duplikate, "
+          f"{len(res.errors)} Zeilen in Quarantäne.")
+    for err in res.errors[:20]:
+        print("  Quarantäne:", err)
+    return 0 if res.count else 1
+
+
+def cmd_runs(args) -> int:
+    store = open_store(args.db)
+    for r in store.list_runs(args.limit):
+        res = r["result"]
+        end = res.get("end_value")
+        print(f"{r['id']}  {r['created_at'][:19]}  {r['mode']:12} {r['status']:9} {r['strategy'][:40]:40} "
+              f"Start {r['starting_cash']:>10} -> {end if end is not None else '–'}")
+    return 0
+
+
+def cmd_init(args) -> int:
+    path = save_config(AppConfig(), args.path)
+    print("Beispielkonfiguration geschrieben:", path)
+    return 0
+
+
+def cmd_strategies(args) -> int:
+    for key, cls in available().items():
+        params = ", ".join(f"{p.name}={p.default}" for p in cls.params_spec)
+        print(f"{key:15} {cls.title}\n{'':15} {cls.description}\n{'':15} Parameter: {params or '–'}\n")
+    return 0
+
+
+def cmd_gui(args) -> int:
+    from .ui.app import main as gui_main
+    gui_main()
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="traid", description="TRAID – automatischer Handel")
+    p.add_argument("--version", action="version", version=f"TRAID {__version__}")
+    p.add_argument("--db", default=None, help="Pfad zur Datenbank (Standard: Datenordner)")
+    sub = p.add_subparsers(dest="cmd")
+
+    def common(sp):
+        sp.add_argument("--config")
+        sp.add_argument("--symbols", help="z. B. SAP.DE,BMW.DE oder AAPL,MSFT")
+        sp.add_argument("--interval", choices=["1m", "2m", "5m", "15m", "30m", "1h", "1d"])
+        sp.add_argument("--market", choices=["XETRA", "NYSE", "24/7"])
+        sp.add_argument("--strategy", choices=sorted(available()))
+        sp.add_argument("--params", help='JSON, z. B. \'{"fast": 10, "slow": 30}\'')
+        sp.add_argument("--cash", type=float)
+        sp.add_argument("--fees")
+        sp.add_argument("--style", choices=["daytrade", "swing", "hold"])
+        sp.add_argument("--short", action="store_true", help="Leerverkäufe erlauben")
+        sp.add_argument("--leverage", type=float, help="Hebel (z. B. 2)")
+
+    bt = sub.add_parser("backtest", help="historischer Test")
+    common(bt)
+    bt.add_argument("--source", choices=["synthetic", "csv", "yahoo", "alpaca"])
+    bt.add_argument("--csv")
+    bt.add_argument("--days", type=int)
+    bt.add_argument("--start")
+    bt.add_argument("--end")
+    bt.add_argument("--compare", action="store_true", help="zusätzlich Kaufen & Halten")
+    bt.add_argument("--no-db", action="store_true")
+    bt.set_defaults(func=cmd_backtest)
+
+    run = sub.add_parser("run", help="Live-Simulation, Broker-Papier oder Echtgeld")
+    common(run)
+    run.add_argument("--mode", choices=["paper", "broker_paper", "live"])
+    run.add_argument("--broker", choices=["simulator", "alpaca", "ibkr"])
+    run.add_argument("--data", choices=["yahoo", "alpaca", "synthetic"])
+    run.add_argument("--confirm-live", help=f"'{LIVE_CONFIRM_WORD}' zum Bestätigen von Echtgeld")
+    run.set_defaults(func=cmd_run)
+
+    fl = sub.add_parser("flatten", help="Not-Aus beim Broker: alles stornieren und schließen")
+    fl.add_argument("--config")
+    fl.add_argument("--mode", choices=["broker_paper", "live"])
+    fl.add_argument("--broker", choices=["alpaca", "ibkr"])
+    fl.add_argument("--confirm-live")
+    fl.set_defaults(func=cmd_flatten)
+
+    im = sub.add_parser("import-csv", help="Kursdatei prüfen und speichern")
+    im.add_argument("path")
+    im.add_argument("--symbol")
+    im.add_argument("--interval", default="1d")
+    im.add_argument("--currency")
+    im.add_argument("--market", choices=["XETRA", "NYSE", "24/7"])
+    im.add_argument("--config")
+    im.set_defaults(func=cmd_import)
+
+    rs = sub.add_parser("runs", help="gespeicherte Läufe anzeigen")
+    rs.add_argument("--limit", type=int, default=20)
+    rs.set_defaults(func=cmd_runs)
+
+    ini = sub.add_parser("init-config", help="Beispielkonfiguration schreiben")
+    ini.add_argument("path", nargs="?")
+    ini.set_defaults(func=cmd_init)
+
+    st = sub.add_parser("strategies", help="verfügbare Strategien")
+    st.set_defaults(func=cmd_strategies)
+
+    gui = sub.add_parser("gui", help="Windows-Oberfläche starten")
+    gui.set_defaults(func=cmd_gui)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    setup_logging()
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if not getattr(args, "cmd", None):
+        return cmd_gui(args)
+    try:
+        return args.func(args)
+    except KeyboardInterrupt:
+        return 130
+    except Exception as exc:
+        print(f"Fehler: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

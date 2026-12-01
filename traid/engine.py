@@ -1,0 +1,963 @@
+"""Handels-Engine: EIN Rechenkern für Backtest, Live-Simulation, Broker-Paper und Echtgeld.
+
+Nur Uhr, Datenquelle und Broker wechseln. Ablauf je abgeschlossenem Balken:
+
+1. offene Aufträge ausführen (Simulator) / neue Ausführungen abholen (Broker)
+2. Zinsen/Leihgebühren, Margin-Prüfung, Risikostatus (Tagesverlust, Drawdown)
+3. Stop-Loss / Take-Profit
+4. Strategie -> Zielposition -> Risikoprüfung -> Auftrag
+5. Daytrading: vor Handelsschluss glattstellen
+6. Depotwert protokollieren
+"""
+from __future__ import annotations
+
+import logging
+import queue
+import threading
+import time
+from collections import defaultdict, deque
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from decimal import Decimal
+from enum import Enum
+from pathlib import Path
+from typing import Callable
+
+from .brokers.base import Broker, BrokerError
+from .brokers.simulator import SimBroker
+from .config import AppConfig
+from .data.base import DataError, DataProvider, interval_delta
+from .fees import affordable_notional, get_fee_profile
+from .market_calendar import MarketCalendar, get_calendar
+from .metrics import compute_metrics
+from .models import (AccountSnapshot, Bar, Event, Fill, Mode, Order, OrderStatus, OrderType, Quote, Side,
+                     TimeInForce, utcnow)
+from .money import ZERO, D, cents, fmt_money, fmt_qty, round_qty, sign
+from .risk import RiskManager, is_risk_reducing
+from .storage import Store
+from .strategies.base import Signal, Strategy, StrategyContext
+
+log = logging.getLogger("traid.engine")
+
+LIVE_CONFIRM_WORD = "ECHTGELD"
+
+
+class EngineState(str, Enum):
+    IDLE = "idle"
+    RUNNING = "running"
+    PAUSED = "paused"
+    STOPPED = "stopped"
+    ERROR = "error"
+
+    @property
+    def label(self) -> str:
+        return {"idle": "Bereit", "running": "Läuft", "paused": "Pausiert",
+                "stopped": "Gestoppt", "error": "Fehler"}[self.value]
+
+
+@dataclass
+class EngineSnapshot:
+    ts: datetime
+    state: EngineState
+    mode: Mode
+    run_id: str | None
+    account: AccountSnapshot
+    open_orders: list[Order]
+    recent_fills: list[Fill]
+    equity_curve: list[tuple[datetime, Decimal]]
+    last_prices: dict[str, tuple[Decimal, datetime]]
+    signals: dict[str, tuple[float | None, str]]
+    risk: dict
+    market_open: bool
+    message: str = ""
+    max_leverage: Decimal = D("1")
+
+
+@dataclass
+class BacktestResult:
+    run_id: str | None
+    metrics: dict
+    equity_curve: list[tuple[datetime, Decimal]]
+    fills: list[Fill]
+    orders: list[Order]
+    events: list[Event]
+    rejected: int = 0
+    data_hash: str = ""
+    strategy: str = ""
+
+
+@dataclass
+class ManualOrderRequest:
+    symbol: str
+    action: str                 # buy | sell | short | cover
+    qty: Decimal | None = None
+    amount: Decimal | None = None
+    order_type: OrderType = OrderType.MARKET
+    limit_price: Decimal | None = None
+    stop_price: Decimal | None = None
+    tif: TimeInForce = TimeInForce.DAY
+
+
+@dataclass
+class _Command:
+    name: str
+    payload: object = None
+    reply: "queue.Queue | None" = field(default=None)
+
+
+class TradingEngine:
+    def __init__(self, cfg: AppConfig, broker: Broker, data: DataProvider | None, strategy: Strategy,
+                 store: Store | None = None, clock: Callable[[], datetime] | None = None,
+                 calendar: MarketCalendar | None = None, live_confirmed: bool = False,
+                 listener: Callable[[Event], None] | None = None, kill_file: Path | None = None,
+                 record_equity_every: int = 1):
+        self.cfg = cfg
+        self.mode = cfg.mode_enum
+        self.broker = broker
+        self.data = data
+        self.strategy = strategy
+        self.store = store
+        self.clock = clock or utcnow
+        self.calendar = calendar or get_calendar(cfg.market, cfg.extra_holidays)
+        self.listener = listener
+        self.kill_file = kill_file
+        self.symbols = list(dict.fromkeys(s.strip() for s in cfg.symbols if s.strip()))
+        self.interval = cfg.interval
+        self.delta = interval_delta(cfg.interval)
+        self.fee_profile = get_fee_profile(cfg.fee_profile)
+        self.leverage = D(str(cfg.trading.leverage))
+        self.allow_short = cfg.trading.allow_short
+        self.allow_fractional = cfg.trading.allow_fractional
+        self.risk = RiskManager(cfg.risk, self.fee_profile, self.calendar, cfg.trading.allow_short,
+                                cfg.trading.allow_fractional, cfg.trading.min_order_value,
+                                cfg.trading.sell_fee_reserve, enforce_hours=self.mode is not Mode.BACKTEST)
+        if self.mode is Mode.LIVE:
+            if not live_confirmed:
+                raise PermissionError("Echtgeld-Modus nicht bestätigt. Start nur mit ausdrücklicher Bestätigung "
+                                      f"('{LIVE_CONFIRM_WORD}').")
+            if not broker.is_live_money:
+                raise PermissionError("Echtgeld-Modus verlangt einen Echtgeld-Broker-Zugang")
+        if self.mode is not Mode.LIVE and broker.is_live_money:
+            raise PermissionError("Broker ist auf ECHTGELD konfiguriert, Modus ist aber nicht 'live'")
+
+        self.state = EngineState.IDLE
+        self.run_id: str | None = None
+        self.history: dict[str, deque[Bar]] = defaultdict(lambda: deque(maxlen=max(strategy.warmup_bars * 2, 600)))
+        self.last_bar_ts: dict[str, datetime] = {}
+        self.last_prices: dict[str, tuple[Decimal, datetime]] = {}
+        self.quotes: dict[str, Quote] = {}
+        self.signals: dict[str, tuple[float | None, str]] = {}
+        self.events: deque[Event] = deque(maxlen=2000)
+        self.equity_curve: list[tuple[datetime, Decimal]] = []
+        self._equity_rows: list[tuple] = []
+        self._orders: dict[str, Order] = {}
+        self._fills: list[Fill] = []
+        self._seen_pos: dict[str, Decimal] = {}
+        self._blocked: dict[str, int] = {}        # nach Stop-Loss: Richtung gesperrt bis Signalwechsel
+        self._last_reject: dict[str, str] = {}
+        self._seq = 0
+        self._last_day = None
+        self._lock = threading.RLock()
+        self._commands: queue.Queue[_Command] = queue.Queue()
+        self._wake = threading.Event()
+        self._stop_event = threading.Event()
+        self._snapshot: EngineSnapshot | None = None
+        self._market_open = False
+        self._market_msg_shown: bool | None = None
+        self._consecutive_errors = 0
+        self._last_equity_write = 0.0
+        self._rejected = 0
+        self._record_every = max(1, record_equity_every)
+        self._bar_counter = 0
+
+    # ================================================================== Hilfen
+    def emit(self, level: str, category: str, message: str, data: dict | None = None,
+             ts: datetime | None = None) -> Event:
+        event = Event(ts or self._now(), level, category, message, data or {})
+        self.events.append(event)
+        if self.store:
+            try:
+                self.store.add_event(self.run_id, event)
+            except Exception:  # pragma: no cover - Protokoll darf Handel nicht stoppen
+                log.exception("Ereignis konnte nicht gespeichert werden")
+        getattr(log, "warning" if level == "warn" else ("error" if level == "error" else "info"))(
+            "[%s] %s", category, message)
+        if self.listener:
+            try:
+                self.listener(event)
+            except Exception:  # pragma: no cover
+                log.exception("Listener-Fehler")
+        return event
+
+    def _now(self) -> datetime:
+        return getattr(self, "_sim_now", None) or self.clock()
+
+    @property
+    def is_sim(self) -> bool:
+        return isinstance(self.broker, SimBroker)
+
+    def _account(self) -> AccountSnapshot:
+        return self.broker.account()
+
+    def _open_orders(self) -> list[Order]:
+        return [o for o in self._orders.values() if not o.status.is_final]
+
+    def _next_order_id(self) -> str:
+        self._seq += 1
+        return f"{self.run_id or 'run'}-{self._seq:05d}"
+
+    def _pos(self, symbol: str) -> Decimal:
+        return self._seen_pos.get(symbol, ZERO)
+
+    # ================================================================== Lauf
+    def start_run(self, data_hash: str | None = None, ts: datetime | None = None) -> str:
+        ts = ts or self.clock()
+        snap = self._account()
+        starting = snap.equity if not self.is_sim else D(str(self.cfg.starting_cash))
+        if self.store:
+            self.run_id = self.store.create_run(
+                mode=self.mode.value, broker=self.broker.name, data_provider=self.data.name if self.data else "-",
+                strategy=self.strategy.describe(), config=self.cfg.to_dict(), config_hash=self.cfg.config_hash(),
+                starting_cash=starting, currency=snap.currency, ts=ts, data_hash=data_hash)
+        else:
+            self.run_id = f"mem{int(time.time() * 1000) % 10**8}"
+        self._seen_pos = {s: p.qty for s, p in snap.positions.items()}
+        self.state = EngineState.RUNNING
+        self.emit("info", "system",
+                  f"Lauf {self.run_id} gestartet – Modus {self.mode.label}, Broker {self.broker.name}, "
+                  f"Strategie {self.strategy.describe()}, Startwert {fmt_money(starting, snap.currency)}", ts=ts)
+        if not self.is_sim and snap.positions:
+            pos_text = ", ".join(f"{s}: {fmt_qty(p.qty)}" for s, p in snap.positions.items())
+            self.emit("warn", "system", f"Bestehende Positionen beim Broker: {pos_text}. Positionen in den "
+                                        f"konfigurierten Symbolen werden von der Strategie verwaltet.", ts=ts)
+        return self.run_id
+
+    def finish_run(self, status: str = "finished", result: dict | None = None) -> None:
+        self._flush_equity()
+        if self.store and self.run_id:
+            self.store.finish_run(self.run_id, status, self._now(), result)
+
+    # ================================================================== Befehle (thread-sicher)
+    def _send(self, name: str, payload=None, wait: bool = False, timeout: float = 30.0):
+        reply: queue.Queue | None = queue.Queue() if wait else None
+        self._commands.put(_Command(name, payload, reply))
+        self._wake.set()
+        if reply is not None:
+            try:
+                return reply.get(timeout=timeout)
+            except queue.Empty:
+                return (False, "Zeitüberschreitung – Engine reagiert nicht")
+        return None
+
+    def pause(self):
+        return self._send("pause")
+
+    def resume(self):
+        return self._send("resume")
+
+    def stop(self, flatten: bool = False):
+        self._send("stop", flatten)
+
+    def kill(self):
+        """NOT-AUS: alle Aufträge stornieren, alle Positionen schließen, stoppen."""
+        self._send("kill")
+
+    def reset_risk_lock(self):
+        self._send("reset_risk")
+
+    def submit_manual(self, req: ManualOrderRequest, wait: bool = True):
+        return self._send("manual", req, wait=wait)
+
+    def _process_commands(self) -> None:
+        while True:
+            try:
+                cmd = self._commands.get_nowait()
+            except queue.Empty:
+                return
+            result = (True, "")
+            try:
+                if cmd.name == "pause":
+                    self._do_pause()
+                elif cmd.name == "resume":
+                    self._do_resume()
+                elif cmd.name == "stop":
+                    self._do_stop(bool(cmd.payload))
+                elif cmd.name == "kill":
+                    self._do_kill("Not-Aus ausgelöst")
+                elif cmd.name == "reset_risk":
+                    self.risk.reset_lock()
+                    self.emit("info", "risk", "Risikosperre manuell aufgehoben")
+                elif cmd.name == "manual":
+                    result = self._do_manual(cmd.payload)
+            except Exception as exc:  # pragma: no cover - defensive
+                log.exception("Befehl %s fehlgeschlagen", cmd.name)
+                result = (False, str(exc))
+                self.emit("error", "system", f"Befehl {cmd.name} fehlgeschlagen: {exc}")
+            if cmd.reply is not None:
+                cmd.reply.put(result)
+
+    def _do_pause(self) -> None:
+        if self.state is EngineState.RUNNING:
+            for order in self._open_orders():
+                self._cancel(order, "Pause")
+            self.state = EngineState.PAUSED
+            if self.store and self.run_id:
+                self.store.set_run_status(self.run_id, "paused")
+            self.emit("info", "system", "Pausiert – keine neuen Aufträge, offene Aufträge storniert")
+
+    def _do_resume(self) -> None:
+        if self.state is EngineState.PAUSED:
+            self.state = EngineState.RUNNING
+            if self.store and self.run_id:
+                self.store.set_run_status(self.run_id, "running")
+            self.emit("info", "system", "Fortgesetzt – nächste neue Gelegenheit wird abgewartet")
+
+    def _do_stop(self, flatten: bool) -> None:
+        for order in self._open_orders():
+            self._cancel(order, "Stopp")
+        if flatten:
+            self._flatten_all("Stopp mit Glattstellung")
+        self.state = EngineState.STOPPED
+        self._stop_event.set()
+        self.emit("info", "system", "Gestoppt" + (" – alle Positionen geschlossen" if flatten else
+                                                 " – Positionen bleiben bestehen"))
+        self.finish_run("stopped", self._result_summary())
+
+    def _do_kill(self, reason: str) -> None:
+        self.emit("error", "risk", f"NOT-AUS: {reason} – storniere alle Aufträge und schließe alle Positionen")
+        try:
+            self.broker.cancel_all()
+        except Exception as exc:
+            self.emit("error", "order", f"Stornieren fehlgeschlagen: {exc}")
+        for order in self._open_orders():
+            order.status = OrderStatus.CANCELED
+            order.reason = "Not-Aus"
+            self._store_order(order)
+        self._flatten_all(reason)
+        self.risk.lock("kill", reason)
+        self.state = EngineState.STOPPED
+        self._stop_event.set()
+        self.finish_run("killed", self._result_summary())
+
+    def _flatten_all(self, reason: str) -> None:
+        if self.is_sim:
+            self.broker.close_all_positions(self._now(), reason)  # type: ignore[call-arg]
+        else:
+            try:
+                self.broker.close_all_positions()
+            except Exception as exc:
+                self.emit("error", "order", f"Glattstellen beim Broker fehlgeschlagen: {exc} – BITTE MANUELL PRÜFEN")
+        self._collect_fills()
+
+    # ================================================================== Aufträge
+    def _store_order(self, order: Order) -> None:
+        self._orders[order.id] = order
+        if self.store and self.run_id:
+            self.store.upsert_order(self.run_id, order)
+
+    def _cancel(self, order: Order, reason: str) -> None:
+        try:
+            self.broker.cancel_order(order.id)
+        except Exception as exc:
+            self.emit("warn", "order", f"Stornierung {order.id} fehlgeschlagen: {exc}")
+            return
+        if not order.status.is_final:
+            order.status = OrderStatus.CANCELED
+            order.reason = reason
+        order.updated_at = self._now()
+        self._store_order(order)
+
+    def _submit(self, order: Order, ref_price: Decimal, price_ts: datetime | None, now: datetime) -> bool:
+        if self.state not in (EngineState.RUNNING,) and order.tag not in ("liquidation", "flatten", "stop_loss"):
+            order.status = OrderStatus.REJECTED
+            order.reason = f"Engine ist {self.state.label}"
+            self._store_order(order)
+            return False
+        if self.risk.locked and order.tag.startswith("strategie"):
+            pending = sum((o.signed_remaining for o in self._open_orders() if o.symbol == order.symbol), ZERO)
+            if not is_risk_reducing(self._pos(order.symbol) + pending, order.qty * order.side.sign):
+                # Sperre aktiv: Strategie-Signale, die Risiko erhöhen, gar nicht erst als Auftrag anlegen
+                if self._last_reject.get(order.symbol) != "lock":
+                    self._last_reject[order.symbol] = "lock"
+                    self.emit("warn", "risk", f"{order.symbol}: Signal nicht ausgeführt – {self.risk.lock_reason}",
+                              ts=now)
+                return False
+        prices = {s: p for s, (p, _) in self.last_prices.items()}
+        decision = self.risk.check(order, ref_price, self._account(), self._open_orders(), now, price_ts,
+                                   prices=prices)
+        if not decision:
+            order.status = OrderStatus.REJECTED
+            order.reason = decision.reason
+            order.updated_at = now
+            self._rejected += 1
+            self._store_order(order)
+            # gleiche Ablehnung nicht bei jedem Balken erneut melden
+            key = decision.reason.split(" – ")[0] if self.risk.locked else decision.reason[:40]
+            if self._last_reject.get(order.symbol) != key:
+                self._last_reject[order.symbol] = key
+                self.emit("warn", "risk", f"Abgelehnt: {order.describe()} – {decision.reason}",
+                          {"order_id": order.id})
+            return False
+        self._last_reject.pop(order.symbol, None)
+        try:
+            order = self.broker.submit_order(order)
+        except Exception as exc:
+            order.status = OrderStatus.REJECTED
+            order.reason = f"Broker: {exc}"
+            self._rejected += 1
+            self._store_order(order)
+            self.emit("error", "order", f"Broker lehnt ab: {order.describe()} – {exc}", {"order_id": order.id})
+            return False
+        self._store_order(order)
+        if order.status is OrderStatus.REJECTED:
+            self._rejected += 1
+            self.emit("warn", "order", f"Abgelehnt: {order.describe()} – {order.reason}", {"order_id": order.id})
+            return False
+        money = " (ECHTGELD)" if self.broker.is_live_money else ""
+        self.emit("trade", "order", f"Auftrag{money}: {order.describe()} [{order.tag or 'manuell'}]",
+                  {"order_id": order.id})
+        return True
+
+    def _new_order(self, symbol: str, delta: Decimal, tag: str, now: datetime,
+                   order_type: OrderType = OrderType.MARKET, limit_price=None, stop_price=None,
+                   tif: TimeInForce = TimeInForce.DAY) -> Order:
+        return Order(id=self._next_order_id(), symbol=symbol, side=Side.BUY if delta > 0 else Side.SELL,
+                     qty=abs(delta), type=order_type, limit_price=limit_price, stop_price=stop_price,
+                     tif=tif, created_at=now, tag=tag)
+
+    # ================================================================== Ausführungen
+    def _collect_fills(self) -> list[Fill]:
+        for order in self.broker.poll_order_updates():
+            known = self._orders.get(order.id)
+            if known is not None and known is not order:
+                known.status, known.filled_qty = order.status, order.filled_qty
+                known.avg_fill_price, known.reason = order.avg_fill_price, order.reason or known.reason
+                known.broker_order_id = order.broker_order_id or known.broker_order_id
+                order = known
+            self._store_order(order)
+            if order.status in (OrderStatus.REJECTED, OrderStatus.EXPIRED) and order.reason:
+                self.emit("warn", "order", f"{order.describe()}: {order.reason}", {"order_id": order.id})
+        fills = self.broker.poll_fills()
+        for fill in fills:
+            if self.store and self.run_id and self.store.has_fill(self.run_id, fill.fill_id):
+                continue  # schon gebucht (z. B. nach Neustart)
+            before = self._pos(fill.symbol)
+            after = before + fill.signed_qty
+            self._seen_pos[fill.symbol] = after
+            realized = None
+            if isinstance(self.broker, SimBroker):
+                realized = self.broker.realized_by_fill.get(fill.fill_id)
+            if self.store and self.run_id:
+                self.store.record_fill(self.run_id, fill, realized)
+            self.risk.on_fill(fill.symbol, before, after, fill.ts)
+            self._fills.append(fill)
+            side = "Kauf" if fill.side is Side.BUY else "Verkauf"
+            kind = ""
+            if before >= 0 > after or (before < 0 and after < before):
+                kind = " (Short)"
+            elif before < 0 <= after:
+                kind = " (Eindecken)"
+            ccy = self.cfg.currency
+            self.emit("trade", "fill",
+                      f"Ausgeführt: {side}{kind} {fmt_qty(fill.qty)} {fill.symbol} @ {fill.price} "
+                      f"– Gebühr {fmt_money(fill.fee, ccy)}" +
+                      (f", realisiert {fmt_money(realized, ccy, signed=True)}" if realized else ""),
+                      {"fill_id": fill.fill_id, "order_id": fill.order_id}, ts=fill.ts)
+        if isinstance(self.broker, SimBroker):
+            for ev in self.broker.pop_events():
+                self.emit(ev.level, ev.category, ev.message, ev.data, ts=ev.ts)
+        return fills
+
+    # ================================================================== Strategie -> Aufträge
+    def _target_qty(self, symbol: str, target: float, ref_price: Decimal, snap: AccountSnapshot) -> Decimal:
+        if target == 0:
+            return ZERO
+        weight = D(1) / D(len(self.symbols))
+        equity = snap.equity
+        if equity <= 0:
+            return ZERO
+        budget = equity * weight
+        value = budget * self.leverage * D(str(abs(target)))
+        if self.leverage > 1 or target < 0:
+            value *= D("0.98")  # Puffer für Kursbewegung, Spread und Gebühren bei Margin
+        if self.leverage <= 1 and target > 0:
+            # Cash-Konto: Kauf- und Verkaufsgebühr aus dem Budget einplanen (Fahrplan S. 9/10)
+            value = min(value, affordable_notional(budget, self.fee_profile, self.cfg.trading.sell_fee_reserve))
+            # Zukauf höchstens mit dem tatsächlich freien Cash (abzgl. offener Kaufaufträge)
+            current = self._pos(symbol)
+            current_value = current * ref_price if current > 0 else ZERO
+            add = value - current_value
+            if add > 0:
+                prices = {s: p for s, (p, _) in self.last_prices.items()}
+                reserved = self.risk.reserved_cash(self._open_orders(), prices, ref_price)
+                free = affordable_notional(snap.cash - reserved, self.fee_profile, self.cfg.trading.sell_fee_reserve)
+                value = current_value + min(add, free)
+        qty = value / ref_price
+        # Leerverkäufe bei Brokern meist nur in ganzen Stücken
+        fractional = self.allow_fractional and target > 0
+        return round_qty(qty, fractional) * (1 if target > 0 else -1)
+
+    def _apply_signal(self, symbol: str, signal: Signal, now: datetime, ref_price: Decimal,
+                      price_ts: datetime | None, live: bool) -> None:
+        target = signal.target
+        if target is None:
+            return
+        target = max(-1.0, min(1.0, float(target)))
+        if target < 0 and not self.allow_short:
+            target = 0.0
+        blocked = self._blocked.get(symbol)
+        if blocked:
+            if sign(D(str(target))) == blocked:
+                return  # nach Stop-Loss nicht sofort wieder einsteigen
+            del self._blocked[symbol]
+        if self.cfg.trading.style == "daytrade" and target != 0:
+            minutes = self._minutes_left(now, live)
+            if minutes is not None and minutes <= self.cfg.trading.no_new_entries_minutes:
+                if self._pos(symbol) == 0 or sign(D(str(target))) != sign(self._pos(symbol)):
+                    target = 0.0
+        self._rebalance(symbol, target, signal.reason, now, ref_price, price_ts, tag=f"strategie:{self.strategy.key}")
+
+    def _rebalance(self, symbol: str, target: float, reason: str, now: datetime, ref_price: Decimal,
+                   price_ts: datetime | None, tag: str) -> None:
+        if any(o.symbol == symbol for o in self._open_orders() if o.tag.startswith("strategie")):
+            for o in self._open_orders():
+                if o.symbol == symbol and o.tag.startswith("strategie"):
+                    self._cancel(o, "durch neues Signal ersetzt")
+        snap = self._account()
+        current = self._pos(symbol)
+        target_qty = self._target_qty(symbol, target, ref_price, snap)
+        diff = target_qty - current
+        if diff == 0:
+            return
+        if target_qty != 0 and current != 0 and sign(target_qty) == sign(current):
+            # nur umschichten, wenn die Abweichung groß genug ist (vermeidet Gebühren-Churn)
+            if abs(diff) < abs(target_qty) * D(str(self.cfg.trading.rebalance_threshold)):
+                return
+        if abs(diff) * ref_price < D(str(self.cfg.trading.min_order_value)) and target_qty != 0:
+            return
+        if current != 0 and target_qty != 0 and sign(current) != sign(target_qty):
+            # Drehung Long <-> Short in zwei Schritten: erst schließen, dann eröffnen
+            self._submit(self._new_order(symbol, -current, tag, now), ref_price, price_ts, now)
+            # neu bemessen: der Schließauftrag reserviert jetzt Cash
+            target_qty = self._target_qty(symbol, target, ref_price, self._account())
+            diff = target_qty
+            if diff == 0:
+                return
+        order = self._new_order(symbol, diff, tag, now)
+        self.emit("info", "strategy",
+                  f"Signal {symbol}: Ziel {target:+.2f} ({reason}) -> {order.describe()}", ts=now)
+        self._submit(order, ref_price, price_ts, now)
+
+    def _minutes_left(self, now: datetime, live: bool) -> float | None:
+        if self.calendar.always_open:
+            return None
+        left = self.calendar.minutes_to_close(now)
+        if left is None:
+            return 0.0 if self.calendar.is_trading_day(self.calendar.session_date(now)) else None
+        if not live:
+            left -= self.delta.total_seconds() / 60  # Ausführung erst zum nächsten Balken
+        return left
+
+    def _intraday_guard(self, now: datetime, live: bool) -> None:
+        """Daytrading: Positionen vor Handelsschluss schließen."""
+        if self.cfg.trading.style != "daytrade" or self.state is not EngineState.RUNNING:
+            return
+        minutes = self._minutes_left(now, live)
+        if minutes is None or minutes > self.cfg.trading.intraday_flatten_minutes:
+            return
+        for symbol in self.symbols:
+            qty = self._pos(symbol)
+            pending = sum((o.signed_remaining for o in self._open_orders() if o.symbol == symbol), ZERO)
+            if qty != 0 and qty + pending != 0:
+                price, pts = self.last_prices.get(symbol, (None, None))
+                if price is None:
+                    continue
+                for o in self._open_orders():
+                    if o.symbol == symbol:
+                        self._cancel(o, "Glattstellung vor Handelsschluss")
+                self.emit("info", "strategy", f"Daytrading: {symbol} wird vor Handelsschluss glattgestellt", ts=now)
+                self._submit(self._new_order(symbol, -qty, "flatten", now), price, pts, now)
+
+    def _check_stops(self, now: datetime) -> None:
+        tcfg = self.cfg.trading
+        if not (tcfg.use_stop_loss or tcfg.take_profit_pct > 0) or self.state is not EngineState.RUNNING:
+            return
+        snap = self._account()
+        for symbol, pos in snap.positions.items():
+            if pos.qty == 0 or not pos.last_price or not pos.avg_price:
+                continue
+            if any(o.symbol == symbol for o in self._open_orders()):
+                continue
+            pnl_pct = (pos.last_price - pos.avg_price) / pos.avg_price * sign(pos.qty)
+            why = None
+            if tcfg.use_stop_loss and pnl_pct <= -D(str(tcfg.stop_loss_pct)):
+                why = f"Stop-Loss {pnl_pct * 100:.2f} %"
+            elif tcfg.take_profit_pct > 0 and pnl_pct >= D(str(tcfg.take_profit_pct)):
+                why = f"Take-Profit {pnl_pct * 100:.2f} %"
+            if why:
+                self._blocked[symbol] = sign(pos.qty)
+                self.emit("warn", "risk", f"{symbol}: {why} – Position wird geschlossen", ts=now)
+                price, pts = self.last_prices.get(symbol, (pos.last_price, now))
+                self._submit(self._new_order(symbol, -pos.qty, "stop_loss", now), price, pts, now)
+
+    # ================================================================== Kernschritt
+    def _after_prices(self, now: datetime, live: bool) -> None:
+        """Gemeinsamer Teil nach jeder Kursaktualisierung."""
+        self._collect_fills()
+        if isinstance(self.broker, SimBroker):
+            day = self.calendar.session_date(now)
+            if day != self._last_day:
+                interest, borrow = self.broker.accrue_financing(day, now)
+                if self.store and self.run_id:
+                    if interest:
+                        self.store.add_ledger(self.run_id, now, "interest", -interest, day.isoformat(), "Sollzinsen (Hebel)")
+                    if borrow:
+                        self.store.add_ledger(self.run_id, now, "borrow", -borrow, day.isoformat(), "Leihgebühr (Short)")
+                self._last_day = day
+            if self.broker.check_margin(now):
+                self.risk.lock("margin", "Margin Call – Zwangsliquidation")
+                self._collect_fills()
+        snap = self._account()
+        for ev in self.risk.update(snap, now):
+            self.emit(ev.level, ev.category, ev.message, ts=ev.ts)
+        self._check_stops(now)
+
+    def _record_equity(self, now: datetime, force: bool = False) -> None:
+        snap = self._account()
+        self.equity_curve.append((now, snap.equity))
+        if len(self.equity_curve) > 20000:
+            self.equity_curve = self.equity_curve[::2]
+        self._equity_rows.append((now, snap.equity, snap.cash, snap.gross_exposure,
+                                  snap.realized_pnl, snap.unrealized_pnl))
+        if force or len(self._equity_rows) >= 500 or (self.mode is not Mode.BACKTEST and
+                                                       time.monotonic() - self._last_equity_write > 60):
+            self._flush_equity()
+
+    def _flush_equity(self) -> None:
+        if self.store and self.run_id and self._equity_rows:
+            self.store.add_equity_many(self.run_id, self._equity_rows)
+            self._last_equity_write = time.monotonic()
+        self._equity_rows = []
+
+    def _strategy_group(self, group: list[Bar], now: datetime) -> None:
+        """Backtest: alle Signale eines Zeitpunkts berechnen, risikoreduzierende zuerst ausführen."""
+        decided = []
+        for bar in group:
+            signal = self._strategy_step(bar, now, live=False, warmup=False, apply=False)
+            if signal is not None and signal.target is not None:
+                decided.append((bar, signal))
+
+        def reduces_first(item):
+            bar, signal = item
+            current = self._pos(bar.symbol)
+            target = signal.target or 0.0
+            closing = target == 0 or (current != 0 and sign(D(str(target))) != sign(current))
+            return 0 if closing else 1
+        for bar, signal in sorted(decided, key=reduces_first):
+            self._apply_signal(bar.symbol, signal, now, bar.close, now, live=False)
+
+    def _strategy_step(self, bar: Bar, now: datetime, live: bool, warmup: bool,
+                       ref_price: Decimal | None = None, price_ts: datetime | None = None,
+                       apply: bool = True) -> Signal | None:
+        hist = self.history[bar.symbol]
+        hist.append(bar)
+        self.last_bar_ts[bar.symbol] = bar.ts
+        ctx = StrategyContext(bar.symbol, now, self._pos(bar.symbol), self.allow_short, warmup,
+                              self.strategy.symbol_state(bar.symbol))
+        try:
+            signal = self.strategy.on_bar(ctx, list(hist))
+        except Exception as exc:
+            self.emit("error", "strategy", f"Strategiefehler {bar.symbol}: {exc}", ts=now)
+            return None
+        self.signals[bar.symbol] = (signal.target, signal.reason)
+        if warmup or self.state is not EngineState.RUNNING:
+            return None
+        if apply:
+            self._apply_signal(bar.symbol, signal, now, ref_price or bar.close, price_ts or now, live)
+        return signal
+
+    # ================================================================== Backtest
+    def run_backtest(self, bars_by_symbol: dict[str, list[Bar]], data_hash: str = "",
+                     progress: Callable[[float], None] | None = None,
+                     cancel: threading.Event | None = None) -> BacktestResult:
+        if not isinstance(self.broker, SimBroker):
+            raise ValueError("Backtest nur mit dem Simulator")
+        timeline: dict[datetime, list[Bar]] = defaultdict(list)
+        for symbol in self.symbols:
+            for bar in bars_by_symbol.get(symbol, []):
+                timeline[bar.ts].append(bar)
+        if not timeline:
+            raise DataError("Keine Kursdaten für den Backtest")
+        stamps = sorted(timeline)
+        self._sim_now = stamps[0]
+        self.start_run(data_hash, ts=stamps[0])
+        total = len(stamps)
+        step = max(1, total // 100)
+        for i, ts in enumerate(stamps):
+            if cancel is not None and cancel.is_set():
+                self.emit("warn", "system", "Backtest abgebrochen")
+                break
+            group = sorted(timeline[ts], key=lambda b: b.symbol)
+            decision_time = ts + self.delta
+            self._sim_now = ts
+            for bar in group:
+                self.broker.process_bar(bar)
+                self.last_prices[bar.symbol] = (bar.close, decision_time)
+            self._sim_now = decision_time
+            self._after_prices(decision_time, live=False)
+            self._strategy_group(group, decision_time)
+            self._intraday_guard(decision_time, live=False)
+            self._bar_counter += 1
+            if self._bar_counter % self._record_every == 0 or i == total - 1:
+                self._record_equity(decision_time)
+            if progress and i % step == 0:
+                progress(i / total)
+        end_ts = self._sim_now
+        if self.cfg.backtest.liquidate_at_end:
+            self.broker.close_all_positions(end_ts, "Studien-Endverkauf (Bewertung)")
+            self._collect_fills()
+            self._record_equity(end_ts, force=True)
+        snap = self._account()
+        result = self._result_summary()
+        self.finish_run("finished", result)
+        self.state = EngineState.STOPPED
+        if progress:
+            progress(1.0)
+        return BacktestResult(self.run_id, result, list(self.equity_curve), list(self._fills),
+                              list(self._orders.values()), list(self.events), self._rejected, data_hash,
+                              self.strategy.describe())
+
+    def _result_summary(self) -> dict:
+        snap = self._account()
+        start = snap.deposits if snap.deposits > 0 else D(str(self.cfg.starting_cash))
+        metrics = compute_metrics(self.equity_curve or [(self._now(), snap.equity)], self._fills, start,
+                                  snap.fees_paid, snap.financing_paid)
+        metrics["rejected"] = self._rejected
+        metrics["realized_pnl"] = float(snap.realized_pnl)
+        return metrics
+
+    # ================================================================== Live
+    def warmup(self) -> None:
+        if self.data is None:
+            return
+        now = self.clock()
+        count = self.strategy.warmup_bars + 5
+        for symbol in self.symbols:
+            try:
+                bars = self.data.recent(symbol, self.interval, count, now)
+            except DataError as exc:
+                self.emit("warn", "data", f"Aufwärmdaten {symbol} nicht verfügbar: {exc}")
+                continue
+            final = [b for b in bars if b.final]
+            for b in final:
+                self._strategy_step(b, b.ts + self.delta, live=True, warmup=True)
+            if bars:
+                last = bars[-1]
+                self.last_prices[symbol] = (last.close, min(now, last.ts + self.delta))
+            self.emit("info", "data", f"{symbol}: {len(final)} Balken ({self.interval}) für Aufwärmphase geladen"
+                      + (f", letzter Kurs {bars[-1].close}" if bars else ""))
+            if len(final) < self.strategy.warmup_bars:
+                self.emit("warn", "data", f"{symbol}: nur {len(final)} von {self.strategy.warmup_bars} benötigten "
+                                          "Balken – Strategie wartet auf weitere Daten")
+
+    def _market_status(self, now: datetime) -> bool:
+        broker_says = None
+        try:
+            broker_says = self.broker.market_is_open(now)
+        except Exception:
+            broker_says = None
+        is_open = broker_says if broker_says is not None else self.calendar.is_open(now)
+        if self._market_msg_shown is not is_open:
+            if is_open:
+                self.emit("info", "data", f"Markt {self.calendar.name} geöffnet")
+            else:
+                nxt = self.calendar.next_open(now)
+                self.emit("info", "data", f"Markt {self.calendar.name} geschlossen – nächste Sitzung "
+                                          f"{self.calendar.local(nxt):%d.%m.%Y %H:%M}")
+            self._market_msg_shown = is_open
+        return is_open
+
+    def live_tick(self) -> None:
+        """Ein Abfragezyklus im Live-/Paper-Betrieb."""
+        now = self.clock()
+        self._market_open = self._market_status(now)
+        new_by_symbol: dict[str, list[Bar]] = {}
+        for symbol in self.symbols:
+            bars = self.data.recent(symbol, self.interval, 5, now) if self.data else []
+            quote = self.data.latest_quote(symbol) if self.data else None
+            if quote is not None:
+                self.quotes[symbol] = quote
+            if bars:
+                last = bars[-1]
+                p, pts = last.close, min(now, last.ts + self.delta)
+                if quote is not None and quote.ts >= last.ts:
+                    p, pts = quote.last, quote.ts
+                self.last_prices[symbol] = (p, pts)
+            last_ts = self.last_bar_ts.get(symbol)
+            new_by_symbol[symbol] = [b for b in bars if b.final and (last_ts is None or b.ts > last_ts)]
+
+        # 1) offene Aufträge gegen aktuelle Kurse (Simulator)
+        if isinstance(self.broker, SimBroker) and self._market_open:
+            for symbol, (p, pts) in self.last_prices.items():
+                q = self.quotes.get(symbol)
+                self.broker.process_price(symbol, p, pts, q.bid if q else None, q.ask if q else None)
+        elif isinstance(self.broker, SimBroker):
+            for symbol, (p, pts) in self.last_prices.items():
+                self.broker.mark(symbol, p, pts)
+        self._after_prices(now, live=True)
+
+        # 2) neue abgeschlossene Balken -> Strategie (nur der jüngste darf handeln)
+        for symbol, new in new_by_symbol.items():
+            if not new:
+                continue
+            if len(new) > 1 and symbol in self.last_bar_ts:
+                self.emit("warn", "data", f"{symbol}: {len(new) - 1} Balken verpasst (Datenlücke/Schlafmodus) – "
+                                          "nur der jüngste Balken wird gehandelt", ts=now)
+            for bar in new[:-1]:
+                self._strategy_step(bar, now, live=True, warmup=True)
+            stale = (now - (new[-1].ts + self.delta)).total_seconds() > max(self.delta.total_seconds() * 2, 120)
+            p, pts = self.last_prices.get(symbol, (new[-1].close, now))
+            self._strategy_step(new[-1], now, live=True, warmup=stale or not self._market_open,
+                                ref_price=p, price_ts=pts)
+
+        # 3) neue Market-Aufträge sofort zum aktuellen Kurs ausführen (Simulator)
+        self._intraday_guard(now, live=True)
+        if isinstance(self.broker, SimBroker) and self._market_open and self.broker.open_orders():
+            for symbol, (p, pts) in self.last_prices.items():
+                q = self.quotes.get(symbol)
+                self.broker.process_price(symbol, p, pts, q.bid if q else None, q.ask if q else None)
+            self._collect_fills()
+        self._record_equity(now)
+
+        # Datenalter prüfen
+        for symbol, (_, pts) in self.last_prices.items():
+            age = (now - pts).total_seconds()
+            if self._market_open and age > self.cfg.risk.max_data_age_seconds:
+                self.emit("warn", "data", f"{symbol}: Kurs ist {int(age)} s alt – keine neuen Positionen", ts=now)
+
+    def run_live(self) -> None:
+        """Endlosschleife (im Worker-Thread). Beenden mit stop()/kill()."""
+        if self.run_id is None:
+            self.start_run()
+        try:
+            self.warmup()
+        except Exception as exc:
+            self.emit("error", "data", f"Aufwärmphase fehlgeschlagen: {exc}")
+        self._publish()
+        while not self._stop_event.is_set():
+            self._process_commands()
+            if self._stop_event.is_set():
+                break
+            if self.kill_file and self.kill_file.exists():
+                self._do_kill(f"Not-Aus-Datei gefunden: {self.kill_file}")
+                break
+            if self.state in (EngineState.RUNNING, EngineState.PAUSED):
+                try:
+                    with self._lock:
+                        self.live_tick()
+                    self._consecutive_errors = 0
+                except (DataError, BrokerError) as exc:
+                    self._consecutive_errors += 1
+                    self.emit("warn", "data" if isinstance(exc, DataError) else "order",
+                              f"Abruf fehlgeschlagen ({self._consecutive_errors}x): {exc}")
+                    if self._consecutive_errors >= 5 and self.state is EngineState.RUNNING:
+                        self.emit("error", "system", "5 Fehler in Folge – Lauf wird pausiert")
+                        self._do_pause()
+                except Exception as exc:
+                    log.exception("Unerwarteter Fehler im Live-Zyklus")
+                    self.emit("error", "system", f"Unerwarteter Fehler: {exc} – Lauf pausiert")
+                    if self.state is EngineState.RUNNING:
+                        self._do_pause()
+            self._publish()
+            wait = self.cfg.trading.poll_seconds
+            if self._consecutive_errors:
+                wait = min(wait * (2 ** min(self._consecutive_errors, 4)), 600)
+            self._wake.wait(timeout=wait)
+            self._wake.clear()
+        self._process_commands()
+        self._flush_equity()
+        self._publish()
+
+    # ================================================================== Manuelle Orders
+    def _do_manual(self, req: ManualOrderRequest) -> tuple[bool, str]:
+        now = self.clock()
+        if self.state is not EngineState.RUNNING:
+            return False, f"Engine ist {self.state.label} – bitte zuerst starten/fortsetzen"
+        symbol = req.symbol.strip()
+        if not symbol:
+            return False, "Symbol fehlt"
+        price, pts = self.last_prices.get(symbol, (None, None))
+        if price is None and self.data is not None:
+            try:
+                bars = self.data.recent(symbol, self.interval, 2, now)
+                if bars:
+                    price, pts = bars[-1].close, min(now, bars[-1].ts + self.delta)
+                    self.last_prices[symbol] = (price, pts)
+            except DataError as exc:
+                return False, f"Kein Kurs für {symbol}: {exc}"
+        if price is None:
+            return False, f"Kein aktueller Kurs für {symbol}"
+        ref = req.limit_price or req.stop_price or price
+        current = self._pos(symbol)
+        qty = req.qty
+        if qty is None and req.amount is not None:
+            qty = D(req.amount) / ref
+        if qty is None or qty <= 0:
+            return False, "Menge oder Betrag angeben"
+        action = req.action
+        fractional = self.allow_fractional and action in ("buy", "sell")
+        qty = round_qty(qty, fractional)
+        if action == "sell":
+            if current <= 0:
+                return False, "Keine Long-Position zum Verkaufen (für Leerverkauf 'Short' wählen)"
+            qty = min(qty, current)
+            delta = -qty
+        elif action == "cover":
+            if current >= 0:
+                return False, "Keine Short-Position zum Eindecken"
+            qty = min(qty, -current)
+            delta = qty
+        elif action == "short":
+            if not self.allow_short:
+                return False, "Leerverkäufe sind in den Einstellungen deaktiviert"
+            if current > 0:
+                return False, "Erst die Long-Position verkaufen, dann shorten"
+            delta = -qty
+        elif action == "buy":
+            if current < 0:
+                return False, "Erst die Short-Position eindecken ('Eindecken'), dann kaufen"
+            delta = qty
+        else:
+            return False, f"Unbekannte Aktion {action}"
+        if delta == 0:
+            return False, "Menge ist nach Rundung 0"
+        order = self._new_order(symbol, delta, "manuell", now, req.order_type, req.limit_price, req.stop_price,
+                                req.tif)
+        ok = self._submit(order, ref, pts, now)
+        if ok and isinstance(self.broker, SimBroker) and self._market_open_now(now):
+            q = self.quotes.get(symbol)
+            self.broker.process_price(symbol, price, max(now, pts) if pts else now, q.bid if q else None,
+                                      q.ask if q else None)
+            self._collect_fills()
+            self._publish()
+        return ok, order.reason or ("ausgeführt" if order.status is OrderStatus.FILLED else "übermittelt")
+
+    def _market_open_now(self, now: datetime) -> bool:
+        return self.calendar.is_open(now)
+
+    # ================================================================== Snapshot für die Oberfläche
+    def _publish(self) -> None:
+        try:
+            snap = self._account()
+        except Exception as exc:  # Broker nicht erreichbar
+            self.emit("warn", "order", f"Kontostand nicht abrufbar: {exc}")
+            return
+        self._snapshot = EngineSnapshot(
+            ts=self.clock(), state=self.state, mode=self.mode, run_id=self.run_id, account=snap,
+            open_orders=list(self._open_orders()), recent_fills=list(self._fills[-200:]),
+            equity_curve=list(self.equity_curve[-5000:]), last_prices=dict(self.last_prices),
+            signals=dict(self.signals), risk=self.risk.status(), market_open=self._market_open,
+            max_leverage=D(str(self.cfg.risk.max_leverage)))
+
+    def snapshot(self) -> EngineSnapshot | None:
+        return self._snapshot

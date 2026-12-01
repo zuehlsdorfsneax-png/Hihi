@@ -1,0 +1,62 @@
+"""Schnittstelle, die jeder Broker (Simulator, Alpaca, IBKR) erfüllt."""
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from datetime import datetime
+
+from ..models import AccountSnapshot, Fill, Order
+
+
+class BrokerError(RuntimeError):
+    """Fehler vom Broker (Verbindung, Ablehnung, Authentifizierung)."""
+
+
+class Broker(ABC):
+    name: str = "broker"
+    #: True, wenn Aufträge echtes Geld bewegen
+    is_live_money: bool = False
+    #: True, wenn der Broker eigene Ausführungen erzeugt (Simulator braucht Kurse)
+    needs_prices: bool = False
+
+    def connect(self) -> None:  # pragma: no cover - Standard: nichts zu tun
+        pass
+
+    def close(self) -> None:  # pragma: no cover
+        pass
+
+    @abstractmethod
+    def account(self) -> AccountSnapshot: ...
+
+    @abstractmethod
+    def submit_order(self, order: Order) -> Order:
+        """Übermittelt einen Auftrag. Gibt den aktualisierten Auftrag zurück (Status/Broker-ID)."""
+
+    @abstractmethod
+    def cancel_order(self, order_id: str) -> None: ...
+
+    @abstractmethod
+    def open_orders(self) -> list[Order]: ...
+
+    @abstractmethod
+    def poll_fills(self) -> list[Fill]:
+        """Neue Ausführungen seit dem letzten Aufruf."""
+
+    def poll_order_updates(self) -> list[Order]:
+        """Geänderte Aufträge (Status) seit dem letzten Aufruf."""
+        return []
+
+    def cancel_all(self) -> None:
+        for order in self.open_orders():
+            self.cancel_order(order.id)
+
+    @abstractmethod
+    def close_all_positions(self) -> None:
+        """Alle Positionen zum Marktpreis schließen (Not-Aus)."""
+
+    def market_is_open(self, now: datetime) -> bool | None:
+        """Vom Broker gemeldeter Marktstatus (None = unbekannt)."""
+        return None
+
+    def is_paper_account(self) -> bool | None:
+        """True/False wenn der Broker es weiß, sonst None."""
+        return None
