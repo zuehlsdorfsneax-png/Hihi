@@ -25,13 +25,23 @@ PALETTES = {
 }
 
 
+_FAMILY = "Segoe UI"
+
+
+def ui_font(size: int = 10, bold: bool = False) -> tuple:
+    """Schrift in der Systemfamilie (Segoe UI unter Windows)."""
+    return (_FAMILY, size, "bold") if bold else (_FAMILY, size)
+
+
 def apply_theme(root: tk.Misc, name: str) -> dict:
+    global _FAMILY
     pal = PALETTES.get(name, PALETTES["light"])
     style = ttk.Style(root)
     style.theme_use("clam")
     base = tkfont.nametofont("TkDefaultFont")
     base.configure(size=10)
     fam = base.actual("family")
+    _FAMILY = fam
     root.configure(bg=pal["bg"])
     style.configure(".", background=pal["bg"], foreground=pal["fg"], fieldbackground=pal["entry"],
                     bordercolor=pal["border"], lightcolor=pal["border"], darkcolor=pal["border"],

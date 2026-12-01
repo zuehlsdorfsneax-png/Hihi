@@ -70,7 +70,7 @@ class RiskConfig:
     max_daily_loss_pct: float = 0.05
     max_drawdown_pct: float = 0.25
     max_orders_per_day: int = 50
-    max_data_age_seconds: int = 900
+    max_data_age_seconds: int = 1800    # Yahoo liefert Xetra ~15 Min. verzögert
     trading_hours_only: bool = True
     pdt_protection: bool = False         # US Pattern-Day-Trader-Regel (< 25.000 USD)
 
@@ -102,6 +102,54 @@ class IBKRConfig:
 
 
 @dataclass
+class AutopilotConfig:
+    enabled: bool = True                 # reiner Auto-Modus: TRAID wählt Werte, Strategie und Größe selbst
+    profile: int = 1                     # 0 vorsichtig, 1 ausgewogen, 2 offensiv
+    preset: str = "welt"                 # Anlagekorb, siehe PRESETS
+    auto_start: bool = False             # beim Programmstart automatisch losgehen (inkl. Fortsetzen)
+    notify: bool = True                  # Hinweisfenster bei Käufen/Verkäufen und Warnungen
+
+
+#: Anlagekörbe für den Autopiloten (Yahoo-Symbole). Daten-Zeitraum der Forschung: siehe README.
+PRESETS: dict[str, dict] = {
+    "welt": {
+        "name": "Welt-Portfolio (empfohlen)",
+        "text": "Aktien weltweit + Schwellenländer + Euro-Staatsanleihen + Gold, alles als ETF auf Xetra.",
+        "symbols": ["EUNL.DE", "IS3N.DE", "EUNH.DE", "4GLD.DE"], "market": "XETRA", "currency": "EUR",
+    },
+    "klassisch": {
+        "name": "Klassisch: Aktien, Anleihen, Gold",
+        "text": "MSCI World + Euro-Staatsanleihen + Gold (Xetra).",
+        "symbols": ["EUNL.DE", "EUNH.DE", "4GLD.DE"], "market": "XETRA", "currency": "EUR",
+    },
+    "aktien": {
+        "name": "Nur Aktien-ETFs (mehr Schwankung)",
+        "text": "MSCI World + S&P 500 + DAX + Schwellenländer (Xetra).",
+        "symbols": ["EUNL.DE", "SXR8.DE", "EXS1.DE", "IS3N.DE"], "market": "XETRA", "currency": "EUR",
+    },
+    "usa": {
+        "name": "US-ETFs (für Alpaca/IBKR USA)",
+        "text": "S&P 500, Nasdaq-100, lange US-Anleihen, Gold (US-Börse, USD).",
+        "symbols": ["SPY", "QQQ", "TLT", "GLD"], "market": "NYSE", "currency": "USD",
+    },
+    "eigene": {
+        "name": "Eigene Auswahl",
+        "text": "Die Symbole aus den Einstellungen (mindestens 3 Werte für eine gute Streuung).",
+        "symbols": [], "market": None, "currency": None,
+    },
+}
+
+PROFILE_TEXT = {
+    0: ("Vorsichtig", "Schützt vor großen Einbrüchen, verzichtet dafür auf etwas Rendite. Wählt bei unruhigen "
+                      "Märkten eher kleinere Positionen."),
+    1: ("Ausgewogen", "Empfohlen. Wechselt zwischen Halten, Trendschutz und Rotation – nur wenn sich die "
+                      "Alternative über Jahre klar besser bewährt hat."),
+    2: ("Offensiv", "Mehr Strategien zur Auswahl (auch kurzfristigere). Kann mehr verdienen, aber auch mehr "
+                    "verlieren und öfter handeln."),
+}
+
+
+@dataclass
 class AppConfig:
     mode: str = Mode.PAPER.value
     broker: str = "simulator"            # simulator | alpaca | ibkr
@@ -122,6 +170,8 @@ class AppConfig:
     backtest: BacktestConfig = field(default_factory=BacktestConfig)
     alpaca: AlpacaConfig = field(default_factory=AlpacaConfig)
     ibkr: IBKRConfig = field(default_factory=IBKRConfig)
+    autopilot: AutopilotConfig = field(default_factory=AutopilotConfig)
+    ui_expert: bool = False              # Oberfläche: False = einfach, True = alle Expertenansichten
 
     # ----------------------------------------------------------- Hilfsfunktionen
     @property
@@ -182,6 +232,32 @@ class AppConfig:
         if self.broker == "alpaca" and self.market != "NYSE":
             errors.append("Alpaca handelt US-Aktien – Markt 'NYSE' wählen")
         return errors
+
+
+def effective_config(cfg: AppConfig) -> AppConfig:
+    """Konfiguration, mit der tatsächlich gehandelt wird (Autopilot setzt seine Vorgaben ein)."""
+    import copy
+    eff = copy.deepcopy(cfg)
+    ap = cfg.autopilot
+    if not ap.enabled:
+        return eff
+    preset = PRESETS.get(ap.preset, PRESETS["welt"])
+    if cfg.broker == "alpaca" and preset["market"] not in (None, "NYSE"):
+        preset = PRESETS["usa"]          # Alpaca handelt nur US-Werte
+    if preset["symbols"]:
+        eff.symbols = list(preset["symbols"])
+        eff.market = preset["market"]
+        eff.currency = preset["currency"]
+    eff.strategy = StrategyConfig("autopilot", {"profile": int(ap.profile)})
+    eff.interval = "1d"
+    eff.trading.style = "hold"
+    eff.trading.poll_seconds = max(eff.trading.poll_seconds, 120)
+    eff.trading.rebalance_threshold = max(eff.trading.rebalance_threshold, 0.10)
+    eff.trading.use_stop_loss = False       # Risiko steuert der Autopilot selbst (Trendschutz)
+    eff.backtest.days = max(eff.backtest.days, 365 * 8)
+    if eff.data_provider == "csv":
+        eff.data_provider = "yahoo"
+    return eff
 
 
 def _from_dict(cls, data: dict):

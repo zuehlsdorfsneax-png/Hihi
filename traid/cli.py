@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import __version__
-from .config import AppConfig, app_home, load_config, save_config
+from .config import PRESETS, AppConfig, app_home, effective_config, load_config, save_config
 from .engine import LIVE_CONFIRM_WORD, TradingEngine
 from .factory import load_backtest_bars, make_broker, make_calendar, make_data, make_sim_broker, open_store
 from .logsetup import setup_logging
@@ -165,6 +165,62 @@ def cmd_run(args) -> int:
     return 0
 
 
+def cmd_autopilot(args) -> int:
+    """Reiner Auto-Modus ohne Oberfläche (z. B. per Windows-Aufgabenplanung beim Anmelden)."""
+    cfg = load_config(args.config) if args.config else load_config()
+    cfg.autopilot.enabled = True
+    if args.profile is not None:
+        cfg.autopilot.profile = args.profile
+    if args.preset:
+        cfg.autopilot.preset = args.preset
+    if args.mode:
+        cfg.mode = args.mode
+    if args.cash:
+        cfg.starting_cash = args.cash
+    if cfg.mode_enum is Mode.PAPER:
+        cfg.broker = "simulator"
+    eff = effective_config(cfg)
+    errors = eff.validate()
+    if errors:
+        print("Konfigurationsfehler:\n  - " + "\n  - ".join(errors))
+        return 2
+    confirmed = False
+    if eff.mode_enum is Mode.LIVE:
+        if args.confirm_live != LIVE_CONFIRM_WORD:
+            print(f"ECHTGELD-Autopilot nur mit --confirm-live {LIVE_CONFIRM_WORD}.")
+            return 3
+        confirmed = True
+    cal = make_calendar(eff)
+    broker = make_broker(eff, cal)
+    broker.connect()
+    if eff.mode_enum is Mode.BROKER_PAPER and broker.is_paper_account() is False:
+        print("Broker meldet ein ECHTGELD-Konto, Modus ist Papier – Abbruch.")
+        return 3
+    store = open_store(args.db)
+    engine = TradingEngine(eff, broker, make_data(eff, cal), create_strategy(eff.strategy.name, eff.strategy.params),
+                           store=store, calendar=cal, live_confirmed=confirmed, kill_file=app_home() / "STOP")
+    engine.listener = lambda ev: print(f"{ev.ts.astimezone():%d.%m. %H:%M:%S} [{ev.level:5}] {ev.message}", flush=True)
+    if eff.mode_enum is Mode.PAPER:
+        for run in store.list_runs(10):
+            if run["mode"] == Mode.PAPER.value and run["status"] in ("running", "paused") \
+                    and run["config_hash"] == eff.config_hash():
+                engine.resume_run(run["id"])
+                engine.state = engine.state.RUNNING  # unbeaufsichtigt: nach geprüftem Kassenbuch weiter
+                store.set_run_status(run["id"], "running")
+                print(f"Simulationslauf {run['id']} wird fortgesetzt.")
+                break
+            break
+
+    def handle_sigint(*_):
+        engine.stop(flatten=False)
+    signal.signal(signal.SIGINT, handle_sigint)
+    preset = PRESETS.get(cfg.autopilot.preset, {}).get("name", cfg.autopilot.preset)
+    print(f"TRAID-Autopilot – {eff.mode_enum.label} – {preset} – Profil {cfg.autopilot.profile}. Beenden mit Strg+C.")
+    engine.run_live()
+    broker.close()
+    return 0
+
+
 def cmd_flatten(args) -> int:
     cfg = _apply_overrides(load_config(args.config) if args.config else load_config(), args)
     mode = cfg.mode_enum
@@ -266,6 +322,15 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--data", choices=["yahoo", "alpaca", "synthetic"])
     run.add_argument("--confirm-live", help=f"'{LIVE_CONFIRM_WORD}' zum Bestätigen von Echtgeld")
     run.set_defaults(func=cmd_run)
+
+    ap = sub.add_parser("autopilot", help="reiner Auto-Modus ohne Oberfläche")
+    ap.add_argument("--config")
+    ap.add_argument("--profile", type=int, choices=[0, 1, 2], help="0 vorsichtig, 1 ausgewogen, 2 offensiv")
+    ap.add_argument("--preset", choices=sorted(PRESETS))
+    ap.add_argument("--mode", choices=["paper", "broker_paper", "live"])
+    ap.add_argument("--cash", type=float)
+    ap.add_argument("--confirm-live")
+    ap.set_defaults(func=cmd_autopilot)
 
     fl = sub.add_parser("flatten", help="Not-Aus beim Broker: alles stornieren und schließen")
     fl.add_argument("--config")

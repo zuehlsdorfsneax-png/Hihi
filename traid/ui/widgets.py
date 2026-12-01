@@ -109,6 +109,7 @@ class EquityChart(ttk.Frame):
         self.canvas = FigureCanvasTkAgg(self.fig, master=self)
         self.canvas.get_tk_widget().pack(fill="both", expand=True)
         self._signature = None
+        self.empty_text = "Noch keine Daten – Lauf starten oder Backtest ausführen"
         self._style_axes()
 
     def _style_axes(self) -> None:
@@ -152,7 +153,7 @@ class EquityChart(ttk.Frame):
             for text in leg.get_texts():
                 text.set_color(self.pal["fg"])
         else:
-            self.ax.text(0.5, 0.5, "Noch keine Daten – Lauf starten oder Backtest ausführen",
+            self.ax.text(0.5, 0.5, self.empty_text,
                          ha="center", va="center", color=self.pal["muted"], transform=self.ax.transAxes, fontsize=9)
             self.ax.set_xticks([])
             self.ax.set_yticks([])
@@ -214,3 +215,130 @@ class ScrollFrame(ttk.Frame):
 
     def set_palette(self, pal: dict) -> None:
         self.canvas.configure(bg=pal["bg"])
+
+
+class ToolTip:
+    """Kurzer Erklärtext beim Überfahren mit der Maus."""
+
+    def __init__(self, widget: tk.Widget, text: str, pal_getter=None):
+        self.widget, self.text, self.pal_getter = widget, text, pal_getter
+        self.tip: tk.Toplevel | None = None
+        widget.bind("<Enter>", self._show, add="+")
+        widget.bind("<Leave>", self._hide, add="+")
+
+    def _show(self, _event=None):
+        if self.tip or not self.text:
+            return
+        pal = self.pal_getter() if self.pal_getter else {"panel": "#ffffff", "fg": "#14262c", "border": "#d2dcda"}
+        x = self.widget.winfo_rootx() + 12
+        y = self.widget.winfo_rooty() + self.widget.winfo_height() + 4
+        self.tip = tk.Toplevel(self.widget)
+        self.tip.wm_overrideredirect(True)
+        self.tip.wm_geometry(f"+{x}+{y}")
+        tk.Label(self.tip, text=self.text, justify="left", wraplength=340, bg=pal["panel"], fg=pal["fg"],
+                 relief="solid", borderwidth=1, padx=8, pady=6).pack()
+
+    def _hide(self, _event=None):
+        if self.tip:
+            self.tip.destroy()
+            self.tip = None
+
+
+class Toast:
+    """Kleines Hinweisfenster unten rechts, verschwindet nach einigen Sekunden."""
+    _open: list["Toast"] = []
+
+    def __init__(self, root: tk.Tk, title: str, text: str, pal: dict, tone: str = "sim", seconds: int = 7):
+        self.win = tk.Toplevel(root)
+        self.win.wm_overrideredirect(True)
+        try:
+            self.win.attributes("-topmost", True)
+        except tk.TclError:
+            pass
+        bar = pal.get(tone, pal["accent"])
+        frame = tk.Frame(self.win, bg=pal["panel"], highlightbackground=bar, highlightthickness=2)
+        frame.pack(fill="both", expand=True)
+        from .theme import ui_font
+        tk.Label(frame, text=title, bg=pal["panel"], fg=bar, font=ui_font(10, True),
+                 anchor="w").pack(fill="x", padx=12, pady=(8, 0))
+        tk.Label(frame, text=text, bg=pal["panel"], fg=pal["fg"], wraplength=320, justify="left",
+                 anchor="w").pack(fill="x", padx=12, pady=(2, 10))
+        self.win.update_idletasks()
+        Toast._open = [t for t in Toast._open if t.win.winfo_exists()]
+        offset = sum(t.win.winfo_height() + 8 for t in Toast._open)
+        w, h = 360, self.win.winfo_reqheight()
+        x = root.winfo_screenwidth() - w - 24
+        y = root.winfo_screenheight() - h - 60 - offset
+        self.win.wm_geometry(f"{w}x{h}+{x}+{y}")
+        Toast._open.append(self)
+        self.win.bind("<Button-1>", lambda e: self.close())
+        root.after(seconds * 1000, self.close)
+
+    def close(self):
+        if self.win.winfo_exists():
+            self.win.destroy()
+
+
+class PriceChart(ttk.Frame):
+    """Kursverlauf eines Wertes mit 200-Tage-Linie und Kauf-/Verkaufsmarkierungen."""
+
+    def __init__(self, parent, pal: dict, height: float = 3.6):
+        super().__init__(parent, style="Inner.TFrame")
+        self.pal = pal
+        self.fig = Figure(figsize=(7, height), dpi=100)
+        self.ax = self.fig.add_subplot(111)
+        self.canvas = FigureCanvasTkAgg(self.fig, master=self)
+        self.canvas.get_tk_widget().pack(fill="both", expand=True)
+        self._signature = None
+
+    def set_palette(self, pal: dict) -> None:
+        self.pal = pal
+        self._signature = None
+
+    def plot(self, title: str, points: list, buys: list, sells: list, sma: int = 200, currency: str = "EUR"):
+        sig = (title, len(points), points[-1] if points else None, len(buys), len(sells), id(self.pal))
+        if sig == self._signature:
+            return
+        self._signature = sig
+        pal = self.pal
+        ax = self.ax
+        ax.clear()
+        self.fig.patch.set_facecolor(pal["chart_bg"])
+        ax.set_facecolor(pal["chart_bg"])
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+        for side in ("left", "bottom"):
+            ax.spines[side].set_color(pal["border"])
+        ax.tick_params(colors=pal["muted"], labelsize=8)
+        ax.grid(True, color=pal["chart_grid"], linewidth=0.8)
+        if len(points) < 2:
+            ax.text(0.5, 0.5, "Noch keine Kursdaten", ha="center", va="center", color=pal["muted"],
+                    transform=ax.transAxes)
+            ax.set_xticks([])
+            ax.set_yticks([])
+            self.canvas.draw_idle()
+            return
+        xs = [p[0] for p in points]
+        ys = [float(p[1]) for p in points]
+        ax.plot(xs, ys, color=pal["line1"], linewidth=1.3, label="Kurs")
+        if len(ys) > sma:
+            import numpy as np
+            arr = np.array(ys)
+            avg = np.convolve(arr, np.ones(sma) / sma, mode="valid")
+            ax.plot(xs[sma - 1:], avg, color=pal["line2"], linewidth=1.1, linestyle="--",
+                    label=f"{sma}-Tage-Durchschnitt" if sma == 200 else f"Durchschnitt {sma}")
+        if buys:
+            ax.scatter([b[0] for b in buys], [float(b[1]) for b in buys], marker="^", s=70, color=pal["pos"],
+                       zorder=5, label="Kauf", edgecolors="white", linewidths=0.6)
+        if sells:
+            ax.scatter([s[0] for s in sells], [float(s[1]) for s in sells], marker="v", s=70, color=pal["neg"],
+                       zorder=5, label="Verkauf", edgecolors="white", linewidths=0.6)
+        locator = AutoDateLocator()
+        ax.xaxis.set_major_locator(locator)
+        ax.xaxis.set_major_formatter(ConciseDateFormatter(locator))
+        ax.set_title(title, loc="left", fontsize=10, color=pal["fg"], fontweight="bold")
+        leg = ax.legend(loc="upper left", fontsize=8, frameon=False)
+        for text in leg.get_texts():
+            text.set_color(pal["fg"])
+        self.fig.tight_layout()
+        self.canvas.draw_idle()

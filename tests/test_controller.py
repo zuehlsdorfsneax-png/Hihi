@@ -21,6 +21,7 @@ def test_controller_paper_run_with_synthetic_24_7(tmp_home):
     cfg = AppConfig(mode="paper", data_provider="synthetic", market="24/7", symbols=["DEMO"], interval="1m",
                     starting_cash=1000.0, fee_profile="zero")
     cfg.strategy.name = "manual"
+    cfg.autopilot.enabled = False
     cfg.trading.poll_seconds = 5
     save_config(cfg)
     ctl = Controller(store=Store())

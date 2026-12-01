@@ -30,12 +30,18 @@ class StrategyContext:
     allow_short: bool
     warmup: bool = False           # True = nur Zustand aufbauen, nicht handeln
     state: dict = field(default_factory=dict)
+    #: Kursverläufe ALLER Symbole bis jetzt (für Portfolio-Strategien wie Rotation)
+    universe: dict = field(default_factory=dict)
+    #: Balken pro Jahr (252 bei Tageskursen) – für Volatilität und Zeiträume
+    bars_per_year: float = 252.0
 
 
 @dataclass(frozen=True)
 class Signal:
     target: float | None
     reason: str = ""
+    #: optional: Portfolio-Gewicht (Anteil am Depotwert). None = gleiches Gewicht je Symbol.
+    weight: float | None = None
 
 
 @dataclass(frozen=True)
@@ -101,3 +107,25 @@ def lows(bars: list[Bar], n: int) -> np.ndarray:
 
 def clamp_short(target: float, allow_short: bool) -> float:
     return target if allow_short or target >= 0 else 0.0
+
+
+def realized_vol(bars: list[Bar], lookback: int, bars_per_year: float) -> float | None:
+    """Annualisierte Schwankung der letzten ``lookback`` Renditen."""
+    if len(bars) < lookback + 1:
+        return None
+    c = closes(bars, lookback + 1)
+    r = np.diff(np.log(c))
+    sd = float(r.std(ddof=1))
+    if not np.isfinite(sd) or sd <= 0:
+        return None
+    return sd * float(np.sqrt(bars_per_year))
+
+
+def period_key(ts, period: str) -> tuple:
+    """Schlüssel für Umschicht-Termine: 'month', 'week' oder 'day'."""
+    if period == "month":
+        return (ts.year, ts.month)
+    if period == "week":
+        iso = ts.isocalendar()
+        return (iso[0], iso[1])
+    return (ts.year, ts.month, ts.day)

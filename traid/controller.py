@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
-from .config import AppConfig, app_home, load_config, save_config
+from .config import AppConfig, app_home, effective_config, load_config, save_config
 from .engine import BacktestResult, EngineSnapshot, ManualOrderRequest, TradingEngine
 from .factory import load_backtest_bars, make_broker, make_calendar, make_data, make_sim_broker, open_store
 from .models import Event, Mode
@@ -61,7 +61,7 @@ class Controller:
         return self._bt_thread is not None and self._bt_thread.is_alive()
 
     def save(self, cfg: AppConfig) -> list[str]:
-        errors = cfg.validate()
+        errors = effective_config(cfg).validate()
         if errors:
             return errors
         save_config(cfg, self.config_path)
@@ -74,10 +74,11 @@ class Controller:
         """Letzter nicht beendeter Simulationslauf (z. B. nach Absturz), passend zur aktuellen Konfiguration."""
         if self.cfg.mode_enum is not Mode.PAPER:
             return None
+        wanted = effective_config(self.cfg).config_hash()
         for run in self.store.list_runs(10):
             if run["mode"] != Mode.PAPER.value:
                 continue
-            if run["status"] in ("running", "paused") and run["config_hash"] == self.cfg.config_hash():
+            if run["status"] in ("running", "paused") and run["config_hash"] == wanted:
                 return run
             return None
         return None
@@ -86,7 +87,7 @@ class Controller:
         """Startet einen Lauf im Hintergrund. Rückgabe: Fehlermeldung oder None."""
         if self.is_running:
             return "Es läuft bereits ein Lauf (ein zweiter Start ist gesperrt)."
-        cfg = self.cfg
+        cfg = effective_config(self.cfg)
         mode = cfg.mode_enum
         if mode is Mode.BACKTEST:
             return "Modus 'Backtest' bitte im Bereich Strategien starten."
@@ -155,6 +156,11 @@ class Controller:
         if not self.engine or not self.is_running:
             return False, "Kein laufender Lauf – zuerst im Dashboard starten."
         return self.engine.submit_manual(req, wait=True)
+
+    @property
+    def effective(self) -> AppConfig:
+        """Die Konfiguration, mit der gehandelt wird (inkl. Autopilot-Vorgaben)."""
+        return effective_config(self.cfg)
 
     def snapshot(self) -> EngineSnapshot | None:
         return self.engine.snapshot() if self.engine else None

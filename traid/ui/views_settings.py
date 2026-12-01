@@ -5,7 +5,7 @@ import copy
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from ..config import INTERVALS, STYLES, AppConfig
+from ..config import INTERVALS, PRESETS, PROFILE_TEXT, STYLES, AppConfig
 from ..credentials import HAVE_KEYRING, alpaca_keys, mask, set_secret
 from ..fees import FEE_PROFILES
 from ..models import Mode
@@ -277,9 +277,12 @@ class SettingsView(View):
         body = self.scroll.inner
         self.v: dict[str, tk.Variable] = {}
 
-        def section(title):
+        self.sections: list[tuple[ttk.LabelFrame, bool]] = []
+
+        def section(title, expert=True):
             frame = ttk.LabelFrame(body, text=title, padding=12)
             frame.pack(fill="x", pady=(0, 12), padx=(0, 8))
+            self.sections.append((frame, expert))
             return Form(frame), frame
 
         def entry(form, frame, key, label, hint="", width=14):
@@ -299,7 +302,21 @@ class SettingsView(View):
             self.v[key] = var
             form.add(label, ttk.Checkbutton(frame, text=text, variable=var), hint)
 
-        f, fr = section("Betriebsart")
+        f, fr = section("Autopilot (reiner Auto-Modus)", expert=False)
+        check(f, fr, "ap_enabled", "Autopilot", "TRAID wählt Werte, Strategie und Zeitpunkt selbst",
+              "Aus = Strategie und Symbole unten selbst festlegen (Expertenansicht)")
+        combo(f, fr, "ap_profile", "Risikoprofil", [PROFILE_TEXT[k][0] for k in PROFILE_TEXT], width=16)
+        combo(f, fr, "ap_preset", "Anlagekorb", [p["name"] for p in PRESETS.values()])
+        check(f, fr, "ap_auto", "Automatisch starten", "beim Öffnen von TRAID losgehen (nicht bei Echtgeld)")
+        check(f, fr, "ap_notify", "Hinweise", "Hinweisfenster bei Käufen, Verkäufen und Warnungen")
+        ttk.Button(fr, text="Einrichtungsassistent öffnen …", command=self.app.open_wizard).grid(
+            row=f.row, column=1, sticky="w", pady=(6, 0))
+        f.row += 1
+
+        f, fr = section("Betriebsart", expert=False)
+        f.full(ttk.Label(fr, style="Muted.TLabel", wraplength=760, justify="left", text=(
+            "Bei aktivem Autopilot legt TRAID Symbole, Markt, Intervall (Tageskurse) und Strategie selbst fest – "
+            "die Felder Symbole/Markt/Intervall gelten dann nur für den Experten-Betrieb ohne Autopilot.")), pady=(0, 6))
         combo(f, fr, "mode", "Modus", list(MODE_LABELS.values()),
               "Simulation handelt virtuell mit echten Kursen. Echtgeld nur nach Bestätigung beim Start.")
         combo(f, fr, "broker", "Broker", list(BROKER_LABELS.values()), "Simulation nutzt immer den lokalen Simulator")
@@ -356,7 +373,7 @@ class SettingsView(View):
         entry(f, fr, "ib_primary", "IBKR Börse", "IBIS = Xetra, NASDAQ, NYSE …")
         entry(f, fr, "ib_ccy", "IBKR Währung")
 
-        f, fr = section("API-Schlüssel (werden nicht in Dateien gespeichert)")
+        f, fr = section("API-Schlüssel (werden nicht in Dateien gespeichert)", expert=False)
         self.key_info = ttk.Label(fr, text="", style="Muted.TLabel", justify="left")
         f.full(self.key_info)
         for key, label in [("ALPACA_PAPER_KEY_ID", "Alpaca Paper Key-ID"), ("ALPACA_PAPER_SECRET", "Alpaca Paper Secret"),
@@ -369,6 +386,7 @@ class SettingsView(View):
 
         bar = ttk.Frame(body)
         bar.pack(fill="x", pady=(4, 20))
+        self._bar = bar
         ttk.Button(bar, text="Speichern", style="Accent.TButton", command=self._save).pack(side="left")
         ttk.Button(bar, text="Verwerfen", command=self.load_from_config).pack(side="left", padx=8)
         self.msg = ttk.Label(bar, text="", style="MutedBg.TLabel")
@@ -377,6 +395,20 @@ class SettingsView(View):
 
     def on_palette(self, pal):
         self.scroll.set_palette(pal)
+
+    def on_show(self):
+        self._apply_visibility()
+
+    def _apply_visibility(self):
+        expert = self.app.controller.cfg.ui_expert
+        bar = self._bar
+        bar.pack_forget()
+        for frame, is_expert in self.sections:
+            frame.pack_forget()
+        for frame, is_expert in self.sections:
+            if expert or not is_expert:
+                frame.pack(fill="x", pady=(0, 12), padx=(0, 8))
+        bar.pack(fill="x", pady=(4, 20))
 
     def _update_key_info(self):
         pk, ps = alpaca_keys(False)
@@ -389,6 +421,11 @@ class SettingsView(View):
     def load_from_config(self):
         c = self.app.controller.cfg
         v = self.v
+        v["ap_enabled"].set(c.autopilot.enabled)
+        v["ap_profile"].set(PROFILE_TEXT[c.autopilot.profile][0])
+        v["ap_preset"].set(PRESETS.get(c.autopilot.preset, PRESETS["welt"])["name"])
+        v["ap_auto"].set(c.autopilot.auto_start)
+        v["ap_notify"].set(c.autopilot.notify)
         v["mode"].set(MODE_LABELS.get(c.mode, MODE_LABELS["paper"]))
         v["broker"].set(BROKER_LABELS[c.broker])
         v["data"].set(DATA_LABELS.get(c.data_provider, DATA_LABELS["yahoo"]))
@@ -437,6 +474,8 @@ class SettingsView(View):
         v["ib_ccy"].set(c.ibkr.currency)
         self._update_key_info()
         self.msg.configure(text="")
+        if hasattr(self, "_bar"):
+            self._apply_visibility()
 
     def _collect(self) -> AppConfig:
         c = copy.deepcopy(self.app.controller.cfg)
@@ -445,6 +484,11 @@ class SettingsView(View):
         def num(key, cast=float):
             text = str(v[key].get()).strip().replace(",", ".")
             return cast(float(text)) if cast is int else cast(text)
+        c.autopilot.enabled = bool(v["ap_enabled"].get())
+        c.autopilot.profile = next(k for k, t in PROFILE_TEXT.items() if t[0] == v["ap_profile"].get())
+        c.autopilot.preset = next(k for k, p in PRESETS.items() if p["name"] == v["ap_preset"].get())
+        c.autopilot.auto_start = bool(v["ap_auto"].get())
+        c.autopilot.notify = bool(v["ap_notify"].get())
         c.mode = _inv(MODE_LABELS, v["mode"].get())
         c.broker = _inv(BROKER_LABELS, v["broker"].get())
         if c.mode == Mode.PAPER.value:

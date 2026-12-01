@@ -38,11 +38,20 @@ class DataProvider(ABC):
         if interval == "1d":
             span = timedelta(days=int(count * 1.6) + 7)
         else:
-            span = max(span * 3, timedelta(days=5))
+            # kurze Abfragen im Live-Betrieb, längere für die Aufwärmphase (Wochenende überbrücken)
+            span = max(span * 3, timedelta(days=4 if count <= 10 else 6))
         bars = self.history(symbol, interval, now - span, now)
         return bars[-count:]
 
     def latest_quote(self, symbol: str) -> Quote | None:
+        return None
+
+    def feed_time(self, symbol: str) -> datetime | None:
+        """Datenstand der Quelle (None = unbekannt, dann gilt die Uhr)."""
+        return None
+
+    def display_name(self, symbol: str) -> str | None:
+        """Klarname des Wertpapiers, falls die Quelle ihn kennt."""
         return None
 
 

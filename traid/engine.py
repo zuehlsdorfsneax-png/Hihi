@@ -71,6 +71,14 @@ class EngineSnapshot:
     market_open: bool
     message: str = ""
     max_leverage: Decimal = D("1")
+    strategy_info: str = ""
+    history: dict = field(default_factory=dict)        # Symbol -> [(Zeit, Schlusskurs)]
+    names: dict = field(default_factory=dict)          # Symbol -> Klarname
+    pending: dict = field(default_factory=dict)        # Symbol -> Ziel, das zur nächsten Eröffnung ausgeführt wird
+    interval: str = ""
+    strategy_key: str = ""
+    strategy_label: str = ""                           # Autopilot: aktuell gewählte Strategie
+    choices: list = field(default_factory=list)        # Autopilot: Wechsel (Zeit, von, nach)
 
 
 @dataclass
@@ -155,6 +163,10 @@ class TradingEngine:
         self._seen_pos: dict[str, Decimal] = {}
         self._blocked: dict[str, int] = {}        # nach Stop-Loss: Richtung gesperrt bis Signalwechsel
         self._last_reject: dict[str, str] = {}
+        self._pending_signals: dict[str, Signal] = {}
+        self._last_signal: dict[str, Signal] = {}
+        self._data_warned: set[str] = set()
+        self._stale_warned: set[str] = set()
         self._seq = 0
         self._last_day = None
         self._lock = threading.RLock()
@@ -510,10 +522,11 @@ class TradingEngine:
         return fills
 
     # ================================================================== Strategie -> Aufträge
-    def _target_qty(self, symbol: str, target: float, ref_price: Decimal, snap: AccountSnapshot) -> Decimal:
-        if target == 0:
+    def _target_qty(self, symbol: str, target: float, ref_price: Decimal, snap: AccountSnapshot,
+                    weight: float | None = None) -> Decimal:
+        if target == 0 or weight == 0:
             return ZERO
-        weight = D(1) / D(len(self.symbols))
+        weight = D(1) / D(len(self.symbols)) if weight is None else D(str(weight))
         equity = snap.equity
         if equity <= 0:
             return ZERO
@@ -570,17 +583,18 @@ class TradingEngine:
             if minutes is not None and minutes <= self.cfg.trading.no_new_entries_minutes:
                 if self._pos(symbol) == 0 or sign(D(str(target))) != sign(self._pos(symbol)):
                     target = 0.0
-        self._rebalance(symbol, target, signal.reason, now, ref_price, price_ts, tag=f"strategie:{self.strategy.key}")
+        self._rebalance(symbol, target, signal.reason, now, ref_price, price_ts, tag=f"strategie:{self.strategy.key}",
+                        weight=signal.weight)
 
     def _rebalance(self, symbol: str, target: float, reason: str, now: datetime, ref_price: Decimal,
-                   price_ts: datetime | None, tag: str) -> None:
+                   price_ts: datetime | None, tag: str, weight: float | None = None) -> None:
         if any(o.symbol == symbol for o in self._open_orders() if o.tag.startswith("strategie")):
             for o in self._open_orders():
                 if o.symbol == symbol and o.tag.startswith("strategie"):
                     self._cancel(o, "durch neues Signal ersetzt")
         snap = self._account()
         current = self._pos(symbol)
-        target_qty = self._target_qty(symbol, target, ref_price, snap)
+        target_qty = self._target_qty(symbol, target, ref_price, snap, weight)
         diff = target_qty - current
         if diff == 0:
             return
@@ -594,7 +608,7 @@ class TradingEngine:
             # Drehung Long <-> Short in zwei Schritten: erst schließen, dann eröffnen
             self._submit(self._new_order(symbol, -current, tag, now), ref_price, price_ts, now)
             # neu bemessen: der Schließauftrag reserviert jetzt Cash
-            target_qty = self._target_qty(symbol, target, ref_price, self._account())
+            target_qty = self._target_qty(symbol, target, ref_price, self._account(), weight)
             diff = target_qty
             if diff == 0:
                 return
@@ -695,36 +709,75 @@ class TradingEngine:
         self._equity_rows = []
 
     def _strategy_group(self, group: list[Bar], now: datetime) -> None:
-        """Backtest: alle Signale eines Zeitpunkts berechnen, risikoreduzierende zuerst ausführen."""
+        """Backtest: alle Balken eines Zeitpunkts anhängen, dann Signale berechnen (Portfolio-Strategien
+        sehen so alle Werte zum selben Stichtag) und risikoreduzierende Signale zuerst ausführen."""
+        for bar in group:
+            self._append_bar(bar)
+        universe = self._universe()
         decided = []
         for bar in group:
-            signal = self._strategy_step(bar, now, live=False, warmup=False, apply=False)
+            signal = self._strategy_step(bar, now, live=False, warmup=False, apply=False, append=False,
+                                         universe=universe)
             if signal is not None and signal.target is not None:
                 decided.append((bar, signal))
+        self._apply_decided(decided, now, live=False)
 
+    def _apply_decided(self, decided: list[tuple[Bar, Signal]], now: datetime, live: bool) -> None:
         def reduces_first(item):
             bar, signal = item
             current = self._pos(bar.symbol)
             target = signal.target or 0.0
             closing = target == 0 or (current != 0 and sign(D(str(target))) != sign(current))
+            if not closing and signal.weight is not None and current != 0:
+                price = self.last_prices.get(bar.symbol, (bar.close, None))[0]
+                snap = self._account()
+                closing = abs(current) * price > D(str(signal.weight)) * snap.equity
             return 0 if closing else 1
         for bar, signal in sorted(decided, key=reduces_first):
-            self._apply_signal(bar.symbol, signal, now, bar.close, now, live=False)
+            if live:
+                price, pts = self.last_prices.get(bar.symbol, (bar.close, now))
+            else:
+                price, pts = bar.close, now
+            self._apply_signal(bar.symbol, signal, now, price, pts, live=live)
+
+    def _universe(self) -> dict[str, list[Bar]]:
+        return {s: list(h) for s, h in self.history.items()}
+
+    def _append_bar(self, bar: Bar) -> None:
+        self.history[bar.symbol].append(bar)
+        self.last_bar_ts[bar.symbol] = bar.ts
+
+    @property
+    def bars_per_year(self) -> float:
+        if self.interval == "1d":
+            return 252.0
+        minutes = self.delta.total_seconds() / 60
+        if self.calendar.always_open:
+            return 365 * 1440 / minutes
+        start, end = self.calendar.open_time, self.calendar.close_time
+        session = (end.hour * 60 + end.minute) - (start.hour * 60 + start.minute)
+        return 252 * session / minutes
 
     def _strategy_step(self, bar: Bar, now: datetime, live: bool, warmup: bool,
                        ref_price: Decimal | None = None, price_ts: datetime | None = None,
-                       apply: bool = True) -> Signal | None:
-        hist = self.history[bar.symbol]
-        hist.append(bar)
-        self.last_bar_ts[bar.symbol] = bar.ts
+                       apply: bool = True, append: bool = True,
+                       universe: dict[str, list[Bar]] | None = None) -> Signal | None:
+        if append:
+            self._append_bar(bar)
+        if universe is None:
+            universe = self._universe()
+        hist = universe.get(bar.symbol) or list(self.history[bar.symbol])
         ctx = StrategyContext(bar.symbol, now, self._pos(bar.symbol), self.allow_short, warmup,
-                              self.strategy.symbol_state(bar.symbol))
+                              self.strategy.symbol_state(bar.symbol),
+                              universe=universe if len(self.symbols) > 1 else {},
+                              bars_per_year=self.bars_per_year)
         try:
-            signal = self.strategy.on_bar(ctx, list(hist))
+            signal = self.strategy.on_bar(ctx, hist)
         except Exception as exc:
             self.emit("error", "strategy", f"Strategiefehler {bar.symbol}: {exc}", ts=now)
             return None
         self.signals[bar.symbol] = (signal.target, signal.reason)
+        self._last_signal[bar.symbol] = signal
         if warmup or self.state is not EngineState.RUNNING:
             return None
         if apply:
@@ -793,10 +846,12 @@ class TradingEngine:
 
     # ================================================================== Live
     def warmup(self) -> None:
+        """Lädt Historie für alle Symbole und spielt sie chronologisch ab (ohne zu handeln)."""
         if self.data is None:
             return
         now = self.clock()
         count = self.strategy.warmup_bars + 5
+        timeline: dict[datetime, list[Bar]] = defaultdict(list)
         for symbol in self.symbols:
             try:
                 bars = self.data.recent(symbol, self.interval, count, now)
@@ -805,15 +860,35 @@ class TradingEngine:
                 continue
             final = [b for b in bars if b.final]
             for b in final:
-                self._strategy_step(b, b.ts + self.delta, live=True, warmup=True)
+                timeline[b.ts].append(b)
             if bars:
                 last = bars[-1]
-                self.last_prices[symbol] = (last.close, min(now, last.ts + self.delta))
+                quote = self.data.latest_quote(symbol)
+                if quote is not None and quote.ts >= last.ts:
+                    self.last_prices[symbol] = (quote.last, quote.ts)
+                else:
+                    self.last_prices[symbol] = (last.close, min(now, last.ts + self.delta))
             self.emit("info", "data", f"{symbol}: {len(final)} Balken ({self.interval}) für Aufwärmphase geladen"
                       + (f", letzter Kurs {bars[-1].close}" if bars else ""))
             if len(final) < self.strategy.warmup_bars:
                 self.emit("warn", "data", f"{symbol}: nur {len(final)} von {self.strategy.warmup_bars} benötigten "
                                           "Balken – Strategie wartet auf weitere Daten")
+        for ts in sorted(timeline):
+            group = timeline[ts]
+            for bar in group:
+                self._append_bar(bar)
+            universe = self._universe()
+            for bar in group:
+                self._strategy_step(bar, ts + self.delta, live=True, warmup=True, append=False, universe=universe)
+        # Startaufstellung: bei Halte-/Swing-Strategien sofort (bzw. zur nächsten Eröffnung) nach der
+        # aktuellen Einschätzung investieren, statt bis zum nächsten Tagesschluss zu warten.
+        if self.cfg.trading.style != "daytrade":
+            initial = {s: sig for s, sig in self._last_signal.items() if sig.target is not None}
+            if initial:
+                self._pending_signals.update(initial)
+                self.emit("info", "strategy", "Startaufstellung nach aktueller Einschätzung: " + ", ".join(
+                    f"{self.display_name(s)} {sig.target:+.2f}" for s, sig in initial.items())
+                    + " – wird zum nächsten handelbaren Kurs ausgeführt")
 
     def _market_status(self, now: datetime) -> bool:
         broker_says = None
@@ -837,9 +912,21 @@ class TradingEngine:
         now = self.clock()
         self._market_open = self._market_status(now)
         new_by_symbol: dict[str, list[Bar]] = {}
+        feed_times: dict[str, datetime] = {}
+        failures: list[str] = []
         for symbol in self.symbols:
-            bars = self.data.recent(symbol, self.interval, 5, now) if self.data else []
-            quote = self.data.latest_quote(symbol) if self.data else None
+            try:
+                bars = self.data.recent(symbol, self.interval, 5, now) if self.data else []
+                quote = self.data.latest_quote(symbol) if self.data else None
+            except DataError as exc:
+                failures.append(symbol)
+                if symbol not in self._data_warned:
+                    self._data_warned.add(symbol)
+                    self.emit("warn", "data", f"{symbol}: keine Kurse ({exc})", ts=now)
+                continue
+            if symbol in self._data_warned:
+                self._data_warned.discard(symbol)
+                self.emit("info", "data", f"{symbol}: Kurse wieder verfügbar", ts=now)
             if quote is not None:
                 self.quotes[symbol] = quote
             if bars:
@@ -848,20 +935,29 @@ class TradingEngine:
                 if quote is not None and quote.ts >= last.ts:
                     p, pts = quote.last, quote.ts
                 self.last_prices[symbol] = (p, pts)
+            feed = (self.data.feed_time(symbol) if self.data else None) or (quote.ts if quote else None) or now
+            feed_times[symbol] = feed
             last_ts = self.last_bar_ts.get(symbol)
             new_by_symbol[symbol] = [b for b in bars if b.final and (last_ts is None or b.ts > last_ts)]
+        if failures and len(failures) == len(self.symbols):
+            raise DataError(f"Keine Kurse für {', '.join(failures)}")
 
-        # 1) offene Aufträge gegen aktuelle Kurse (Simulator)
-        if isinstance(self.broker, SimBroker) and self._market_open:
-            for symbol, (p, pts) in self.last_prices.items():
-                q = self.quotes.get(symbol)
-                self.broker.process_price(symbol, p, pts, q.bid if q else None, q.ask if q else None)
-        elif isinstance(self.broker, SimBroker):
-            for symbol, (p, pts) in self.last_prices.items():
-                self.broker.mark(symbol, p, pts)
+        # 1) offene Aufträge gegen aktuelle Kurse (Simulator). Ausführungszeit = jetzt.
+        self._sim_fill_at_prices(now)
         self._after_prices(now, live=True)
 
-        # 2) neue abgeschlossene Balken -> Strategie (nur der jüngste darf handeln)
+        # 2) Signale aus der Zeit, als der Markt geschlossen war, jetzt zur Eröffnung ausführen
+        if self._market_open and self.state is EngineState.RUNNING:
+            for symbol in list(self._pending_signals):
+                if new_by_symbol.get(symbol):
+                    continue  # neuer Balken ersetzt das alte Signal
+                signal = self._pending_signals.pop(symbol)
+                price, pts = self.last_prices.get(symbol, (None, None))
+                if price is not None:
+                    self._apply_signal(symbol, signal, now, price, pts, live=True)
+
+        # 3) neue abgeschlossene Balken -> Strategie (nur der jüngste darf handeln)
+        latest: dict[str, Bar] = {}
         for symbol, new in new_by_symbol.items():
             if not new:
                 continue
@@ -870,25 +966,54 @@ class TradingEngine:
                                           "nur der jüngste Balken wird gehandelt", ts=now)
             for bar in new[:-1]:
                 self._strategy_step(bar, now, live=True, warmup=True)
-            stale = (now - (new[-1].ts + self.delta)).total_seconds() > max(self.delta.total_seconds() * 2, 120)
-            p, pts = self.last_prices.get(symbol, (new[-1].close, now))
-            self._strategy_step(new[-1], now, live=True, warmup=stale or not self._market_open,
-                                ref_price=p, price_ts=pts)
+            self._append_bar(new[-1])
+            latest[symbol] = new[-1]
+        decided = []
+        universe = self._universe() if latest else {}
+        for symbol, bar in latest.items():
+            # "veraltet" gemessen am Datenstand der Quelle (Xetra bei Yahoo ist ~15 Min. verzögert)
+            behind = (feed_times.get(symbol, now) - (bar.ts + self.delta)).total_seconds()
+            stale = behind > max(self.delta.total_seconds() * 2, 120)
+            if stale:
+                self._strategy_step(bar, now, live=True, warmup=True, append=False, universe=universe)
+                continue
+            signal = self._strategy_step(bar, now, live=True, warmup=False, apply=False, append=False,
+                                         universe=universe)
+            if signal is None or signal.target is None:
+                continue
+            if self._market_open:
+                self._pending_signals.pop(symbol, None)
+                decided.append((bar, signal))
+            else:
+                self._pending_signals[symbol] = signal
+        self._apply_decided(decided, now, live=True)
 
-        # 3) neue Market-Aufträge sofort zum aktuellen Kurs ausführen (Simulator)
+        # 4) neue Market-Aufträge sofort zum aktuellen Kurs ausführen (Simulator)
         self._intraday_guard(now, live=True)
-        if isinstance(self.broker, SimBroker) and self._market_open and self.broker.open_orders():
-            for symbol, (p, pts) in self.last_prices.items():
-                q = self.quotes.get(symbol)
-                self.broker.process_price(symbol, p, pts, q.bid if q else None, q.ask if q else None)
+        if isinstance(self.broker, SimBroker) and self.broker.open_orders():
+            self._sim_fill_at_prices(now)
             self._collect_fills()
         self._record_equity(now)
 
-        # Datenalter prüfen
+        # Datenalter prüfen (nur Zustandswechsel melden)
         for symbol, (_, pts) in self.last_prices.items():
             age = (now - pts).total_seconds()
-            if self._market_open and age > self.cfg.risk.max_data_age_seconds:
+            old = self._market_open and age > self.cfg.risk.max_data_age_seconds
+            if old and symbol not in self._stale_warned:
+                self._stale_warned.add(symbol)
                 self.emit("warn", "data", f"{symbol}: Kurs ist {int(age)} s alt – keine neuen Positionen", ts=now)
+            elif not old and symbol in self._stale_warned:
+                self._stale_warned.discard(symbol)
+
+    def _sim_fill_at_prices(self, now: datetime) -> None:
+        if not isinstance(self.broker, SimBroker):
+            return
+        for symbol, (p, pts) in self.last_prices.items():
+            if self._market_open:
+                q = self.quotes.get(symbol)
+                self.broker.process_price(symbol, p, max(now, pts), q.bid if q else None, q.ask if q else None)
+            else:
+                self.broker.mark(symbol, p, pts)
 
     def run_live(self) -> None:
         """Endlosschleife (im Worker-Thread). Beenden mit stop()/kill()."""
@@ -1012,7 +1137,28 @@ class TradingEngine:
             open_orders=list(self._open_orders()), recent_fills=list(self._fills[-200:]),
             equity_curve=list(self.equity_curve[-5000:]), last_prices=dict(self.last_prices),
             signals=dict(self.signals), risk=self.risk.status(), market_open=self._market_open,
-            max_leverage=D(str(self.cfg.risk.max_leverage)))
+            max_leverage=D(str(self.cfg.risk.max_leverage)), strategy_info=self.strategy_info(),
+            history={s: [(b.ts, b.close) for b in list(h)[-400:]] for s, h in self.history.items()},
+            names={s: self.display_name(s) for s in self.symbols},
+            pending={s: sig.target for s, sig in self._pending_signals.items()}, interval=self.interval,
+            strategy_key=self.strategy.key, strategy_label=getattr(self.strategy, "current_label", ""),
+            choices=list(getattr(self.strategy, "history_of_choices", []))[-20:])
+
+    def strategy_info(self) -> str:
+        explain = getattr(self.strategy, "explain", None)
+        try:
+            return explain() if callable(explain) else self.strategy.describe()
+        except Exception:
+            return self.strategy.describe()
+
+    def display_name(self, symbol: str) -> str:
+        name = None
+        if self.data is not None:
+            try:
+                name = self.data.display_name(symbol)
+            except Exception:
+                name = None
+        return name or symbol
 
     def snapshot(self) -> EngineSnapshot | None:
         return self._snapshot
