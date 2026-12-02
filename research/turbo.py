@@ -13,6 +13,9 @@ from traid.engine import TradingEngine
 from traid.strategies import create_strategy
 
 DATA = Path(sys.argv[1]); SPECS = sys.argv[2].split(";")
+import traid.data.sentiment as _sentiment  # noqa: E402
+_sentiment.load_folder(DATA)                     # Angst-und-Gier-Index, Wikipedia-Aufrufe (fetch_extra.py)
+_sentiment.OFFLINE = True                        # Messung nur mit den Dateien (reproduzierbar)
 ONLY = sys.argv[3].split(",") if len(sys.argv) > 3 else None
 UTC = timezone.utc
 SETS = [
@@ -35,11 +38,19 @@ SETS = [
     ("P:turbo 18-21", None, "XETRA", "2018-01-02|2021-12-31"), ("P:turbo 21-26", None, "XETRA", "2021-01-04|2026-12-01"),
     ("P:turbo ab 2022", None, "XETRA", "2022-01-03|2026-12-01"), ("P:ausgewogen ab 2022", None, "XETRA", "2022-01-03|2026-12-01"),
     ("P:riskant ab 2022", None, "XETRA", "2022-01-03|2026-12-01"),
+    ("P:maximal ab 2022", None, "XETRA", "2022-01-03|2026-12-01"), ("P:maximal 18-21", None, "XETRA", "2018-01-02|2021-12-31"),
     ("P:sicher ab 2022", None, "XETRA", "2022-01-03|2026-12-01"),
     ("P:wachstum ab 2022", None, "XETRA", "2022-01-03|2026-12-01"),
     ("Krypto BTC+ETH 2017", ["BTC-EUR", "ETH-EUR"], "24/7", None),
     ("Krypto BTC+ETH ab 2022", ["BTC-EUR", "ETH-EUR"], "24/7", "2022-01-03|2026-12-01"),
-    ("Krypto BTC+ETH+SOL 2020", ["BTC-EUR", "ETH-EUR", "SOL-EUR"], "24/7", None)]
+    ("Krypto BTC+ETH+SOL 2020", ["BTC-EUR", "ETH-EUR", "SOL-EUR"], "24/7", None),
+    ("Krypto3 ab 2022", ["BTC-EUR", "ETH-EUR", "SOL-EUR"], "24/7", "2022-01-03|2026-12-01"),
+    ("Max-Korb 2020", ["SXRV.DE", "BTC-EUR", "ETH-EUR", "SOL-EUR"], "24/7", "2020-05-01"),
+    ("Max-Korb ab 2022", ["SXRV.DE", "BTC-EUR", "ETH-EUR", "SOL-EUR"], "24/7", "2022-01-03|2026-12-01"),
+    ("BTC 2018", ["BTC-EUR"], "24/7", "2018-03-01"), ("BTC+ETH 2018", ["BTC-EUR", "ETH-EUR"], "24/7", "2018-03-01"),
+    ("Max2 2018", ["SXRV.DE", "BTC-EUR", "ETH-EUR"], "24/7", "2018-01-02"),
+    ("Max2 18-21", ["SXRV.DE", "BTC-EUR", "ETH-EUR"], "24/7", "2018-01-02|2021-12-31"),
+    ("Max2 ab 2022", ["SXRV.DE", "BTC-EUR", "ETH-EUR"], "24/7", "2022-01-03|2026-12-01")]
 
 
 def parse(spec):
@@ -83,6 +94,7 @@ def run(setname, symbols, market, start, spec):
         elif name == "autopilot":
             params = {**{k: v for k, v in eff.strategy.params.items() if eff.strategy.name == "autopilot"}, **params}
     cfg.risk.max_drawdown_pct = 1.0; cfg.risk.max_daily_loss_pct = 1.0; cfg.risk.max_orders_per_day = 1000
+    ov_keys = set(ov)
     if ov.pop("kraken", 0):
         cfg.fee_profile = "kraken"
     if ov.pop("maker", 0):
@@ -105,10 +117,16 @@ def run(setname, symbols, market, start, spec):
     if cfg.trading.protection > 0:
         cfg.trading.protection_multiplier = round((2 - cfg.trading.protection) / cfg.trading.protection, 2)
     if spec.split("|")[0].startswith("preset") and eff is not None:
-        cfg.trading.leverage, cfg.risk.max_leverage = eff.trading.leverage, eff.risk.max_leverage
-        cfg.risk.max_position_pct = eff.risk.max_position_pct
-        cfg.trading.protection = eff.trading.protection
-        cfg.trading.protection_multiplier = eff.trading.protection_multiplier
+        # Einstellungen der Risikostufe übernehmen – außer, das Overlay setzt sie ausdrücklich (z. B. lev=3)
+        if "lev" not in ov_keys:
+            cfg.trading.leverage, cfg.risk.max_leverage = eff.trading.leverage, eff.risk.max_leverage
+            cfg.risk.max_position_pct = eff.risk.max_position_pct
+        if "protection" not in ov_keys:
+            cfg.trading.protection = eff.trading.protection
+            cfg.trading.protection_multiplier = eff.trading.protection_multiplier
+        if eff.trading.allow_short and "borrow" not in ov_keys:
+            cfg.trading.allow_short = True
+            cfg.financing.borrow_rate_pa = eff.financing.borrow_rate_pa
     cfg.symbols = symbols
     cal = make_calendar(cfg)
     start, _, end = (start or "").partition("|")

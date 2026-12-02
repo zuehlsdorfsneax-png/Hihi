@@ -23,6 +23,7 @@ from .views_main import (ActivityView, DashboardView, PositionsView, RiskView, T
 from .views_settings import SettingsView, StrategyView
 from .views_reports import ReportsView
 from .views_compare import CompareView
+from .views_news import NewsView
 from .views_simple import ChartView, OverviewView
 from .pin_dialog import require_pin
 from .widgets import Toast
@@ -105,12 +106,12 @@ class LiveConfirmDialog(tk.Toplevel):
 
 
 class TraidApp(tk.Tk):
-    NAV_SIMPLE = [("overview", "Übersicht"), ("charts", "Charts"), ("compare", "Vergleich"), ("reports", "Berichte"),
-                  ("activity", "Verlauf"), ("settings", "Einstellungen")]
+    NAV_SIMPLE = [("overview", "Übersicht"), ("charts", "Charts"), ("compare", "Vergleich"), ("news", "Nachrichten"),
+                  ("reports", "Berichte"), ("activity", "Verlauf"), ("settings", "Einstellungen")]
     NAV_EXPERT = [("overview", "Übersicht"), ("dashboard", "Dashboard"), ("charts", "Charts"), ("trade", "Handel"),
                   ("positions", "Positionen"), ("transactions", "Transaktionen"),
                   ("strategies", "Strategien & Backtest"), ("risk", "Risiko"), ("compare", "Vergleich"),
-                  ("reports", "Berichte"),
+                  ("news", "Nachrichten"), ("reports", "Berichte"),
                   ("activity", "Aktivität"), ("settings", "Einstellungen")]
 
     def __init__(self, controller: Controller | None = None):
@@ -173,6 +174,7 @@ class TraidApp(tk.Tk):
             "charts": ChartView(self.content, self),
             "reports": ReportsView(self.content, self),
             "compare": CompareView(self.content, self),
+            "news": NewsView(self.content, self),
             "dashboard": DashboardView(self.content, self),
             "trade": TradeView(self.content, self),
             "positions": PositionsView(self.content, self),

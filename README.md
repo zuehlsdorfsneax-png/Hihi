@@ -97,6 +97,7 @@ Schnellwahl im Assistenten, gemessen mit echten Tageskursen vom 02.01.2018 bis 3
 | Mehr Wachstum (+ Einzelaktien) | 8,5 %, −28 % | 11,7 %, −35 % |
 | Auch mal Risiko (+ Krypto) – ab 1.6 mit Supertrend | Live-Simulation 2019–26: ×3,9 bei −16 % (Autopilot vorher: ×3,8 bei −39 %) | 16,1 % p. a., −38 % |
 | Turbo (max. Rendite, Hebel 2x) – Supertrend | 32,0 %, −28 % (ab 2022: 16,7 %, −23 %) | 16,7 %, −40 % (ab 2022: 8,1 %, −30 %) |
+| **Maximal** (Nasdaq + Krypto, Hebel 2x nur bei Gier, Short) – ab 1.9 | Live-Simulation 2018–26: ×286 bei −48 %; 2022–26: ×12 bei −37 % (Abschnitt „Neu in Version 1.9“) | – |
 
 Zusatz-Häkchen, gemessen auf dem riskanten Korb (Basis 12,5 % p. a., Einbruch −28 %):
 
@@ -152,6 +153,48 @@ Was geändert wurde:
 - **Aktiensplits:** Stückzahl × Verhältnis, Einstandskurs ÷ Verhältnis, der Wert bleibt gleich. Danach lädt TRAID die bereinigte Kurshistorie neu, damit ein Split nicht wie ein Kurssturz aussieht und keinen Panikverkauf auslöst.
 - Beides steht im Kassenbuch. Auch das Fortsetzen nach einem Absturz rechnet es korrekt nach.
 - **Budget-Deckel bei Broker-Konten:** Das bisherige Ergebnis von TRAID wird dauerhaft gespeichert (je Broker und Konto-Art). Ein Neustart „vergisst“ also keine Verluste. Anzeigen und zurücksetzen: *Einstellungen → Echtes Geld / Broker verbinden*.
+
+### Neu in Version 1.9: Stufe „Maximal“ – Hebel, Short und Internet-Stimmung
+
+**Was „Maximal“ macht:**
+- **Werte:** Nasdaq-100 (Technologie) sowie Bitcoin und Ether. Jeder Wert läuft mit der Supertrend-Regel: gehalten wird nur, solange sein Trend steigt.
+- **Hebel nach Internet-Stimmung:** normal 1x. **2x** gibt es nur, wenn der Krypto-Angst-und-Gier-Index **Gier** zeigt (≥ 60) und der Trend steigt. Der Index fasst Social Media, Google-Suchen, Schwankung und Momentum zusammen und wird täglich frei abgerufen.
+- **Short:** Bitcoin und Ether werden auch geshortet, aber nur in Abwärtsjahren (Kurs unter dem von vor 12 Monaten).
+- Keine Gewinnsicherung. Auswahl: Schnellwahl **„Maximal (Hebel nach Stimmung)“** im Assistenten bzw. in den Einstellungen.
+
+**Live-Simulation** (echter Programmablauf mit Vorgeschichte und Neustart; 10.000 € Start, 1 € je Auftrag, 7 % Kreditzins, 25 % Leihgebühr für Krypto-Shorts):
+
+| Zeitraum | Turbo | Maximal ohne Short | **Maximal** |
+|---|---|---|---|
+| 2018–2026 | 121.121 € (größter Rückgang −28 %) | 1.667.500 € (−39 %) | **2.861.732 €** (−48 %) |
+| 2019–2026 | 181.646 € (−25 %) | 2.057.940 € (−37 %) | **2.379.204 €** (−48 %) |
+| 2022–2026 | 20.756 € (−23 %) | 49.792 € (−37 %) | **119.946 €** (−37 %) |
+
+**Ehrlich dazu:**
+- **Rückschau:** Nasdaq-100, Bitcoin und Ether waren die Gewinner des Jahrzehnts. Diese Zahlen sind ein Rückblick mit genau diesen Werten, keine Vorhersage.
+- **Einbrüche:** Zwischendurch fiel das Depot um bis zu **48 %**.
+- **Verlustgrenze:** Im Testbetrieb hebt TRAID die Drawdown-Grenze für diese Stufe automatisch auf 60 % an. Mit echtem Geld gilt deine eigene Grenze; liegt sie unter 50 %, stoppt TRAID in einem solchen Einbruch.
+- **Hebel gibt es nur im Testbetrieb und bei IBKR.** Bei Kraken läuft „Maximal“ ohne Hebel (nur Krypto, Short über Margin), weil Krakens Margin-Zinsen (ca. 30 % p. a.) den Vorteil auffressen. Gemessen: Krypto 2022–26 mit 2x Hebel bei Kraken 11 % statt 20 % pro Jahr.
+- **Bei IBKR:** Krypto läuft dort über Xetra-ETNs. Die lassen sich nicht shorten und meist nicht beleihen; Hebel und Short wirken dort vor allem beim Nasdaq-Teil.
+
+**Gemessen und nicht eingebaut** (Werkzeuge: `research/turbo.py`, `research/daytrade.py`):
+
+| Idee | Ergebnis | Entscheidung |
+|---|---|---|
+| Daytrading (Stundenkurse, 02/2025–12/2026, Kraken-Gebühren) | jede Variante −15 % bis −95 %; echtes Daytrading ohne Nacht-Positionen −67 % bis −95 %. Zum Vergleich: Tages-Supertrend +19 %, Halten −43 % | **verworfen** – Gebühren und Kursrauschen fressen alles |
+| Dauerhaft 2x Hebel (Nasdaq + Krypto) | 91 % p. a., aber Rückgang −53 % (Maximal: 84 %, −38 %) | ersetzt durch Hebel nach Stimmung |
+| 3x Hebel | 127 % p. a., Rückgang −69 %; 3x nur Krypto bei Kraken: −1 % p. a. | verworfen (zu nah am Totalverlust) |
+| Bei extremer Gier verkaufen | 21–28 % statt 36 % p. a. | verworfen |
+| Bei extremer Angst kaufen | 33–34 % statt 36 % p. a., tiefere Einbrüche | verworfen |
+| Wikipedia-Aufmerksamkeit (Hype-Spitze verkaufen / Hype mit Hebel reiten) | kein Vorteil bzw. ab 2022 keiner | verworfen |
+| **Hebel nur bei Gier (Index ≥ 50/55/60/65)** | 82/81/82/80 % p. a. – stabil über alle Schwellen | **übernommen (60)** |
+
+**Nachrichten-Radar (Internet nach Schlagwörtern durchsuchen):** *Einstellungen → Nachrichten-Radar* einschalten. Neue Ansicht **Nachrichten**.
+- TRAID liest alle 15 Minuten öffentliche Feeds (Google News, Cointelegraph, CoinDesk) und ordnet Schlagzeilen Bitcoin, Ether, Solana und Nasdaq zu.
+- **Alarm-Wörter** (Hack, Klage, Verbot, Insolvenz, Betrug, Delisting …): Ab 2 Meldungen in 6 Stunden gibt es eine Warnung aufs Handy. Auf Wunsch kauft TRAID den Wert dann 24 Stunden **nicht nach**; Verkaufen bleibt immer erlaubt.
+- **Hype-Wörter** (ETF-Zulassung, Rekordhoch, Zuflüsse …) ergeben nur einen Hinweis. Gekauft wird nie wegen einer Schlagzeile: Für Schlagzeilen gibt es keine Vergangenheit zum Testen, und wenn sie im Feed steht, ist der Kurs meist schon gesprungen.
+- Messbar ist dagegen die Stimmung (Angst-und-Gier-Index), und genau die steuert den Hebel in „Maximal“.
+- Wortlisten sind in den Einstellungen änderbar. Es werden nur öffentliche Seiten abgerufen, keine persönlichen Daten gesendet.
 
 ### Neu in Version 1.8: günstiger handeln, Probehandel, Abgleich, Dauerbetrieb
 

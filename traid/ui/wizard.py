@@ -6,9 +6,12 @@ import re
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from ..config import (ASSET_CLASSES, FLAG_FACTS, PRESET_FACTS, PROTECTION_OPTIONS, RISK_FLAGS, RISK_PRESETS, TURBO_TEXT,
+from ..config import (ASSET_CLASSES, FLAG_FACTS, MAXIMAL_TEXT, PRESET_FACTS, PROTECTION_OPTIONS, RISK_FLAGS,
+                      RISK_PRESETS, TURBO_TEXT,
                       AutopilotConfig, risk_level)
 from ..fees import FEE_PROFILES
+
+STRATEGY_WORDS = {3: "Turbo (Supertrend je Wert)", 4: "Maximal (Supertrend, Hebel nach Stimmung)"}
 from ..money import D, fmt_money
 from .theme import ui_font
 from .widgets import ScrollFrame
@@ -64,6 +67,7 @@ class SetupWizard(tk.Toplevel):
         self.v_flags = {k: tk.BooleanVar(value=bool(getattr(ap, k))) for k in RISK_FLAGS}
         self.v_protect = tk.DoubleVar(value=float(ap.protection))
         self.v_turbo = tk.BooleanVar(value=int(ap.profile) == 3)
+        self.v_max = tk.BooleanVar(value=int(ap.profile) == 4)
         self.v_auto = tk.BooleanVar(value=ap.auto_start)
         self.v_notify = tk.BooleanVar(value=ap.notify)
 
@@ -93,9 +97,12 @@ class SetupWizard(tk.Toplevel):
         for k, v in self.v_flags.items():
             setattr(ap, k, bool(v.get()))
         ap.protection = float(self.v_protect.get())
-        if self.v_turbo.get():
+        if self.v_max.get():
+            ap.profile = 4
+            ap.allow_leverage = True                   # Maximal braucht Hebel
+        elif self.v_turbo.get():
             ap.profile = 3
-        elif int(ap.profile) == 3:
+        elif int(ap.profile) in (3, 4):
             ap.profile = 1
         return ap
 
@@ -233,8 +240,12 @@ class SetupWizard(tk.Toplevel):
             ttk.Label(self.body, text=f"{text} {FLAG_FACTS[key]}", style="Muted.TLabel", wraplength=700,
                       justify="left").pack(anchor="w", padx=(24, 0))
         ttk.Checkbutton(self.body, text="Turbo-Strategie (Supertrend, für maximale Rendite)", variable=self.v_turbo,
-                        command=self._update_meter).pack(anchor="w")
+                        command=lambda: self._choice(self.v_turbo, self.v_max)).pack(anchor="w")
         ttk.Label(self.body, text=f"{TURBO_TEXT} {PRESET_FACTS['turbo']}", style="Muted.TLabel", wraplength=700,
+                  justify="left").pack(anchor="w", padx=(24, 0))
+        ttk.Checkbutton(self.body, text="Maximal: Hebel 2x nur in Gier-Phasen (Internet-Stimmung)", variable=self.v_max,
+                        command=lambda: self._choice(self.v_max, self.v_turbo)).pack(anchor="w")
+        ttk.Label(self.body, text=f"{MAXIMAL_TEXT} {PRESET_FACTS['maximal']}", style="Muted.TLabel", wraplength=700,
                   justify="left").pack(anchor="w", padx=(24, 0))
         ttk.Separator(self.body).pack(fill="x", pady=8)
         prow = ttk.Frame(self.body, style="Inner.TFrame")
@@ -266,6 +277,7 @@ class SetupWizard(tk.Toplevel):
         for k, v in self.v_flags.items():
             v.set(bool(preset[k]))
         self.v_turbo.set(preset.get("profile") == 3)
+        self.v_max.set(preset.get("profile") == 4)
         if "protection" in preset:
             self.v_protect.set(preset["protection"])
         self._update_meter()
@@ -277,6 +289,12 @@ class SetupWizard(tk.Toplevel):
                     and (p.get("profile") == 3) == (int(ap.profile) == 3):
                 return key
         return None
+
+    def _choice(self, var, other):
+        """Turbo und Maximal schließen sich aus."""
+        if var.get():
+            other.set(False)
+        self._update_meter()
 
     def _update_meter(self):
         ap = self._ap()
@@ -302,7 +320,7 @@ class SetupWizard(tk.Toplevel):
             f"Erlaubt:       {', '.join(ASSET_CLASSES[a]['name'] for a in ap.assets)}",
             f"Zusätzlich:    {', '.join(RISK_FLAGS[k][0] for k in RISK_FLAGS if getattr(ap, k)) or '–'}",
             f"Gewinnsicherung: {PROTECTION_OPTIONS.get(round(ap.protection, 2), ('Aus', ''))[0]}",
-            f"Strategie:     {'Turbo (Supertrend je Wert)' if int(ap.profile) == 3 else 'Autopilot wählt selbst'}",
+            f"Strategie:     {STRATEGY_WORDS.get(int(ap.profile), 'Autopilot wählt selbst')}",
             f"Gesamtrisiko:  {stars_text(level, word)}",
         ]
         ttk.Label(self.body, text="\n".join(lines), style="Panel.TLabel", justify="left", font=ui_font(11),

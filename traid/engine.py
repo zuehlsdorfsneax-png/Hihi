@@ -919,6 +919,11 @@ class TradingEngine:
         diff = target_qty - current
         if diff == 0:
             return
+        blocked = self._news_blocked(symbol, now)
+        if blocked is not None and target_qty > 0 and target_qty > current:
+            self._note_once(symbol, now, f"{symbol}: Nachrichten-Alarm – bis {blocked.astimezone():%d.%m. %H:%M} "
+                                         "keine Neukäufe")
+            return
         if target_qty < 0 and current < 0 and target_qty < current:
             # Short nie aufstocken: nach einem Kursrutsch nachzuverkaufen hieß „tief verkaufen“
             # (gemessen: BTC 2018–2026 deutlich schlechter); verkleinert wird weiter, wenn er zu groß wird
@@ -1254,6 +1259,7 @@ class TradingEngine:
                      cancel: threading.Event | None = None) -> BacktestResult:
         if not isinstance(self.broker, SimBroker):
             raise ValueError("Backtest nur mit dem Simulator")
+        self._refresh_sentiment(force=True, background=False)
         timeline: dict[datetime, list[Bar]] = defaultdict(list)
         for symbol in self.symbols:
             for bar in bars_by_symbol.get(symbol, []):
@@ -1309,8 +1315,107 @@ class TradingEngine:
         return metrics
 
     # ================================================================== Live
+    # ================================================================== Nachrichten-Radar
+    def _news_tick(self, now: datetime) -> None:
+        """Schlagzeilen im Hintergrund abrufen (alle paar Minuten) und neue Treffer hier im Handels-Thread
+        auswerten: Alarm -> Warnung (Handy) und auf Wunsch Kaufsperre, Hype -> Hinweis."""
+        ncfg = getattr(self.cfg, "news", None)
+        if ncfg is None or not ncfg.enabled or self.mode is Mode.BACKTEST or not self.reports_enabled:
+            return                                   # Vergleichsdepots lesen keine eigenen Nachrichten (keine Doppel-Alarme)
+        if getattr(self, "news", None) is None:
+            from .news import NewsRadar, news_asset
+            assets = {a for a in (news_asset(s) for s in self.symbols) if a}
+            self.news = NewsRadar(ncfg.feeds, ncfg.alarm_words, ncfg.hype_words, clock=self.clock)
+            self._news_assets = assets
+            self._news_queue: "queue.Queue[list]" = queue.Queue()
+            self._news_next = now
+            self._news_block: dict[str, datetime] = {}
+            self._news_said: dict[tuple[str, str], datetime] = {}
+        if now >= self._news_next:
+            self._news_next = now + timedelta(minutes=max(int(ncfg.poll_minutes), 5))
+            self.news.poll_async(self._news_queue.put)
+        while True:
+            try:
+                found = self._news_queue.get_nowait()
+            except queue.Empty:
+                break
+            self._news_evaluate(now, found)
+
+    def _news_evaluate(self, now: datetime, found: list) -> None:
+        ncfg = self.cfg.news
+        touched = {a for h in found for a in h.assets if (h.alarm or h.hype)} & self._news_assets
+        for asset in sorted(touched):
+            s = self.news.summary(asset, hours=6)
+            if s["alarm"] >= max(int(ncfg.alarm_threshold), 1):
+                words = ", ".join(s["alarm_words"][:4])
+                titles = [h.title for h in self.news.recent(6, asset) if h.alarm][:3]
+                if ncfg.block_buys:
+                    until = now + timedelta(hours=max(int(ncfg.block_hours), 1))
+                    fresh = self._news_block.get(asset) is None or self._news_block[asset] < now
+                    self._news_block[asset] = until
+                    if fresh:
+                        self.emit("warn", "risk", f"Nachrichten-Alarm {asset}: {s['alarm']} Meldungen mit „{words}“ in "
+                                                  f"6 Std. – bis {until.astimezone():%d.%m. %H:%M} keine Neukäufe "
+                                                  f"(Verkaufen bleibt erlaubt). Z. B.: {titles[0][:120] if titles else ''}",
+                                  {"kind": "news_alarm", "asset": asset, "titles": titles}, ts=now)
+                elif self._news_once(asset, "alarm", now):
+                    self.emit("warn", "risk", f"Nachrichten-Alarm {asset}: {s['alarm']} Meldungen mit „{words}“ in 6 Std.",
+                              {"kind": "news_alarm", "asset": asset, "titles": titles}, ts=now)
+            elif s["hype"] >= 2 and self._news_once(asset, "hype", now):
+                titles = [h.title for h in self.news.recent(6, asset) if h.hype][:3]
+                self.emit("info", "news", f"Nachrichten-Hype {asset}: {s['hype']} Meldungen mit „"
+                                          f"{', '.join(s['hype_words'][:4])}“ in 6 Std. – nur Hinweis, gekauft wird nach "
+                                          f"der Trendregel. Z. B.: {titles[0][:120] if titles else ''}",
+                          {"kind": "news_hype", "asset": asset, "titles": titles}, ts=now)
+
+    def _news_once(self, asset: str, kind: str, now: datetime, hours: int = 12) -> bool:
+        last = self._news_said.get((asset, kind))
+        if last is not None and now - last < timedelta(hours=hours):
+            return False
+        self._news_said[(asset, kind)] = now
+        return True
+
+    def _news_blocked(self, symbol: str, now: datetime) -> datetime | None:
+        block = getattr(self, "_news_block", None)
+        if not block:
+            return None
+        from .news import news_asset
+        until = block.get(news_asset(symbol) or "")
+        return until if until is not None and until > now else None
+
+    def _refresh_sentiment(self, now: datetime | None = None, force: bool = False, background: bool = True) -> None:
+        """Internet-Stimmung (Angst-und-Gier-Index, ggf. Wikipedia-Aufrufe) laden, wenn die Strategie sie nutzt –
+        höchstens alle 6 Stunden, im Hintergrund (blockiert den Handel nie). Ohne Netz bleibt das Trend-Signal."""
+        if not getattr(self.strategy, "needs_sentiment", False):
+            return
+        now = now or self._now()
+        last = getattr(self, "_sentiment_at", None)
+        if not force and last is not None and now - last < timedelta(hours=6):
+            return
+        self._sentiment_at = now
+        from .config import app_home
+        from .data.sentiment import refresh
+
+        def work():
+            try:
+                _, errors = refresh(app_home() / "cache" / "sentiment", self.symbols,
+                                    wiki=bool(getattr(self.strategy, "needs_wiki", False)))
+            except Exception as exc:              # nie den Handel stören
+                errors = [str(exc)]
+            if errors and not getattr(self, "_sentiment_warned", False):
+                self._sentiment_warned = True
+                self.emit("warn", "data", "Stimmungsdaten aus dem Internet nicht abrufbar (" + "; ".join(errors)[:200]
+                          + ") – TRAID handelt bis dahin ohne Hebel-Verstärkung nach Stimmung")
+            elif not errors:
+                self._sentiment_warned = False
+        if background:
+            threading.Thread(target=work, name="sentiment", daemon=True).start()
+        else:
+            work()
+
     def warmup(self) -> None:
         """Lädt Historie für alle Symbole und spielt sie chronologisch ab (ohne zu handeln)."""
+        self._refresh_sentiment(force=True, background=False)
         if self.data is None:
             return
         now = self.clock()
@@ -1425,6 +1530,8 @@ class TradingEngine:
         now = self.clock()
         self._maybe_daily_report(now)
         self._maybe_savings(now)
+        self._refresh_sentiment(now)
+        self._news_tick(now)
         self._market_open = self._market_status(now)
         new_by_symbol: dict[str, list[Bar]] = {}
         feed_times: dict[str, datetime] = {}

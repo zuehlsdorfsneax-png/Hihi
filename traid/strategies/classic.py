@@ -298,7 +298,25 @@ class Supertrend(Strategy):
         Param("ens", 0, "Mehrere Linien kombinieren (0 = aus, 1 = ATR×2/3/4, 2 = Länge 5/10/20, 3 = Länge 10/20/40)",
               0, 3),
         Param("vol_target", 0.0, "Ziel-Schwankung p. a. (0 = aus; z. B. 0,6 = Position kleiner, wenn wilder)", 0.0, 3.0),
+        # Stimmung/Aufmerksamkeit im Internet (nur Krypto; traid/data/sentiment.py) – 0 = aus
+        Param("base_size", 1.0, "Normale Long-Größe (mit Hebel 2: 0,5 = 1x, 1,0 = 2x)", 0.1, 1.0),
+        Param("fng_exit", 0, "Verkaufen bei Angst-und-Gier-Index ≥ (extreme Gier)", 0, 100),
+        Param("fng_entry", 0, "Kein Neukauf bei Angst-und-Gier-Index ≥", 0, 100),
+        Param("fng_fear", 0, "Kaufen bei extremer Angst (Index ≤), auch im Abwärtstrend", 0, 100),
+        Param("fng_boost", 0, "Volle Größe (Hebel) bei Index ≥ und Aufwärtstrend", 0, 100),
+        Param("buzz_exit", 0.0, "Verkaufen, wenn Wikipedia-Aufrufe ≥ x-fach normal (Hype-Spitze)", 0.0, 50.0),
+        Param("buzz_boost", 0.0, "Volle Größe (Hebel), wenn Aufrufe ≥ x-fach normal und Aufwärtstrend", 0.0, 50.0),
+        Param("sent_all", 0, "Stimmungs-Regeln auch für Aktien/ETFs (1) statt nur Krypto (0)", 0, 1),
     )
+
+    @property
+    def needs_sentiment(self) -> bool:
+        return any(float(self.params[k]) > 0 for k in ("fng_exit", "fng_entry", "fng_fear", "fng_boost",
+                                                       "buzz_exit", "buzz_boost"))
+
+    @property
+    def needs_wiki(self) -> bool:
+        return float(self.params["buzz_exit"]) > 0 or float(self.params["buzz_boost"]) > 0
 
     def _two_lines(self) -> bool:
         return int(self.params["short_atr"]) > 0 or float(self.params["short_mult"]) > 0
@@ -348,7 +366,7 @@ class Supertrend(Strategy):
                 return self._scaled(ctx, bars, target, why)
             trend = -1                                   # alle Linien abwärts
         if trend > 0:
-            target, why = 1.0, f"Supertrend aufwärts, Stopp {fl:.2f}"
+            target, why = float(self.params["base_size"]), f"Supertrend aufwärts, Stopp {fl:.2f}"
         else:
             target, why = 0.0, f"Supertrend abwärts, Stopp {fu:.2f}"
             crypto_only = int(self.params["short_crypto"]) and not trades_around_the_clock(ctx.symbol)
@@ -363,7 +381,51 @@ class Supertrend(Strategy):
                     why += f", kein Short: Kurs nicht unter dem von vor {mom} Tagen"
                 else:
                     target = -float(self.params["short_size"])
+        if self.needs_sentiment:
+            target, why = self._sentiment(ctx, bars, trend, target, why)
         return self._scaled(ctx, bars, target, why)
+
+    def _sentiment(self, ctx: StrategyContext, bars, trend: int, target: float, why: str) -> tuple[float, str]:
+        """Internet-Stimmung (Angst-und-Gier-Index) und Aufmerksamkeit (Wikipedia-Aufrufe) – nur für Krypto.
+        Fehlen Werte (kein Netz), bleibt das Trend-Signal unverändert."""
+        from ..data.sentiment import FNG, SENTIMENT, base_asset, wiki_series
+        if base_asset(ctx.symbol) is None and not int(self.params["sent_all"]):
+            return target, why
+        st = ctx.state
+        day = bars[-1].ts.date()
+        p = self.params
+        fng = SENTIMENT.value(FNG, day)
+        ratio = None
+        series = wiki_series(ctx.symbol)
+        if series and (float(p["buzz_exit"]) > 0 or float(p["buzz_boost"]) > 0):
+            from datetime import timedelta as _td
+            short_avg = SENTIMENT.mean(series, day - _td(days=1), 7)        # Aufrufe erst am Folgetag bekannt
+            long_avg = SENTIMENT.mean(series, day - _td(days=1), 90)
+            if short_avg and long_avg:
+                ratio = short_avg / long_avg
+        if fng is not None and int(p["fng_fear"]) and trend < 0:
+            if fng <= int(p["fng_fear"]):
+                st["fear_buy"] = True
+            elif fng >= 50:
+                st["fear_buy"] = False
+            if st.get("fear_buy"):
+                return float(p["base_size"]), f"{why} · Angst-und-Gier {fng:.0f}: Kauf bei extremer Angst"
+        elif trend > 0:
+            st["fear_buy"] = False
+        if target > 0:
+            if fng is not None and int(p["fng_exit"]) and fng >= int(p["fng_exit"]):
+                return 0.0, f"{why} · Angst-und-Gier {fng:.0f}: extreme Gier – Gewinne mitnehmen"
+            if ratio is not None and float(p["buzz_exit"]) and ratio >= float(p["buzz_exit"]):
+                return 0.0, f"{why} · Wikipedia-Aufrufe {ratio:.1f}-fach normal: Hype-Spitze – raus"
+            if fng is not None and int(p["fng_entry"]) and fng >= int(p["fng_entry"]) and ctx.position_qty <= 0:
+                return 0.0, f"{why} · Angst-und-Gier {fng:.0f}: kein Neukauf in der Euphorie"
+            boost = (fng is not None and int(p["fng_boost"]) and fng >= int(p["fng_boost"])) or \
+                (ratio is not None and float(p["buzz_boost"]) and ratio >= float(p["buzz_boost"]))
+            if boost:
+                what = f"Angst-und-Gier {fng:.0f}" if fng is not None and int(p["fng_boost"]) else \
+                    f"Wikipedia-Aufrufe {ratio:.1f}-fach"
+                return 1.0, f"{why} · {what}: Hype-Welle – volle Größe"
+        return target, why
 
     def _scaled(self, ctx: StrategyContext, bars, target: float, why: str) -> Signal:
         vt = float(self.params["vol_target"])

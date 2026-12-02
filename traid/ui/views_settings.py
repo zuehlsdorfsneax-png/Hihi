@@ -5,7 +5,8 @@ import copy
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from ..config import (ASSET_CLASSES, FLAG_FACTS, INTERVALS, PRESET_FACTS, PRESETS, PROFILE_TEXT, PROTECTION_OPTIONS,
+from ..config import (ASSET_CLASSES, FLAG_FACTS, INTERVALS, MAXIMAL_TEXT, PRESET_FACTS, PRESETS, PROFILE_TEXT,
+                      PROTECTION_OPTIONS,
                       RISK_FLAGS, RISK_PRESETS, STYLES, TURBO_TEXT, AppConfig, AutopilotConfig, risk_level)
 from ..credentials import HAVE_KEYRING, alpaca_keys, mask, set_secret
 from ..fees import FEE_PROFILES
@@ -333,10 +334,15 @@ class SettingsView(View):
             cb.pack(anchor="w")
             ToolTip(cb, f"{text}\n{FLAG_FACTS[key]}", lambda: self.app.pal)
         self.v["ap_turbo"] = tk.BooleanVar()
+        self.v["ap_max"] = tk.BooleanVar()
         cb = ttk.Checkbutton(flags, text="Turbo-Strategie (Supertrend, für maximale Rendite)", variable=self.v["ap_turbo"],
-                             command=self._update_risk)
+                             command=lambda: self._strategy_choice("ap_turbo"))
         cb.pack(anchor="w")
         ToolTip(cb, TURBO_TEXT + "\n" + PRESET_FACTS["turbo"], lambda: self.app.pal)
+        cb = ttk.Checkbutton(flags, text="Maximal: Hebel 2x nur in Gier-Phasen (Internet-Stimmung)",
+                             variable=self.v["ap_max"], command=lambda: self._strategy_choice("ap_max"))
+        cb.pack(anchor="w")
+        ToolTip(cb, MAXIMAL_TEXT + "\n" + PRESET_FACTS["maximal"], lambda: self.app.pal)
         f.add("Zusätzlich erlauben", flags)
         self.risk_label = ttk.Label(fr, text="", style="H2.TLabel")
         f.add("Gesamtrisiko", self.risk_label)
@@ -449,6 +455,16 @@ class SettingsView(View):
         check(f, fr, "tax_hold", "Haltefrist abwarten", "Krypto/Gold mit Gewinn erst nach 1 Jahr verkaufen (dann "
                                                         "steuerfrei), außer der Kurs fällt unter den Einstand")
 
+        f, fr = section("Nachrichten-Radar (Internet)", expert=False)
+        check(f, fr, "nw_on", "Radar", "Schlagzeilen alle 15 Minuten nach Schlagwörtern durchsuchen (Google News, "
+                                       "Cointelegraph, CoinDesk) – Warnung und Hinweise im Verlauf und aufs Handy")
+        check(f, fr, "nw_block", "Kaufsperre bei Alarm", "Bei Alarm-Häufung zu einem Wert diesen nicht nachkaufen "
+                                                         "(Verkaufen bleibt erlaubt)")
+        entry(f, fr, "nw_threshold", "Alarm ab Meldungen", "so viele Alarm-Meldungen in 6 Stunden", width=6)
+        entry(f, fr, "nw_hours", "Sperre (Stunden)", "", width=6)
+        entry(f, fr, "nw_alarm", "Alarm-Wörter", "durch Komma getrennt", width=60)
+        entry(f, fr, "nw_hype", "Hype-Wörter", "durch Komma getrennt – nur Hinweis, kein Kauf", width=60)
+
         f, fr = section("Benachrichtigungen aufs Handy", expert=False)
         f.full(ttk.Label(fr, style="Muted.TLabel", wraplength=760, justify="left", text=(
             "ntfy: kostenlose App „ntfy“ installieren, das unten stehende Thema abonnieren – fertig, ohne Konto. Das "
@@ -519,6 +535,13 @@ class SettingsView(View):
     def on_palette(self, pal):
         self.scroll.set_palette(pal)
 
+    def _strategy_choice(self, key: str):
+        """Turbo und Maximal schließen sich aus."""
+        other = "ap_max" if key == "ap_turbo" else "ap_turbo"
+        if self.v[key].get():
+            self.v[other].set(False)
+        self._update_risk()
+
     def _risk_preset(self, key: str):
         preset = RISK_PRESETS[key]
         for k in ASSET_CLASSES:
@@ -526,6 +549,7 @@ class SettingsView(View):
         for k in RISK_FLAGS:
             self.v[f"flag_{k}"].set(bool(preset[k]))
         self.v["ap_turbo"].set(preset.get("profile") == 3)
+        self.v["ap_max"].set(preset.get("profile") == 4)
         if "protection" in preset:
             self.v["ap_protect"].set(PROTECTION_OPTIONS[preset["protection"]][0])
         self._update_risk()
@@ -537,6 +561,8 @@ class SettingsView(View):
         level, word = risk_level(ap)
         if self.v["ap_turbo"].get():
             word += " · Turbo"
+        if self.v["ap_max"].get():
+            word += " · Maximal"
         self.risk_label.configure(text="★" * level + "☆" * (5 - level) + f"  {word}")
 
     def on_show(self):
@@ -577,6 +603,7 @@ class SettingsView(View):
             v[f"flag_{key}"].set(bool(getattr(c.autopilot, key)))
         v["ap_protect"].set(PROTECTION_OPTIONS.get(round(c.autopilot.protection, 2), PROTECTION_OPTIONS[0.0])[0])
         v["ap_turbo"].set(int(c.autopilot.profile) == 3)
+        v["ap_max"].set(int(c.autopilot.profile) == 4)
         self._update_risk()
         v["ap_auto"].set(c.autopilot.auto_start)
         v["ap_notify"].set(c.autopilot.notify)
@@ -642,6 +669,12 @@ class SettingsView(View):
         v["nt_trades"].set(c.notify.trades)
         v["nt_problems"].set(c.notify.problems)
         v["nt_daily"].set(c.notify.daily_report)
+        v["nw_on"].set(c.news.enabled)
+        v["nw_block"].set(c.news.block_buys)
+        v["nw_threshold"].set(str(c.news.alarm_threshold))
+        v["nw_hours"].set(str(c.news.block_hours))
+        v["nw_alarm"].set(", ".join(c.news.alarm_words))
+        v["nw_hype"].set(", ".join(c.news.hype_words))
         v["ex_update"].set(c.extras.update_check)
         v["ex_tray"].set(c.extras.tray)
         v["ex_awake"].set(c.extras.keep_awake)
@@ -666,9 +699,12 @@ class SettingsView(View):
                                       if label == v["ap_protect"].get())
         for key in RISK_FLAGS:
             setattr(c.autopilot, key, bool(v[f"flag_{key}"].get()))
-        if v["ap_turbo"].get():
+        if v["ap_max"].get():
+            c.autopilot.profile = 4
+            c.autopilot.allow_leverage = True          # Maximal braucht Hebel (sonst nur halbe Größe)
+        elif v["ap_turbo"].get():
             c.autopilot.profile = 3
-        elif int(c.autopilot.profile) == 3:
+        elif int(c.autopilot.profile) in (3, 4):
             c.autopilot.profile = 1
         c.autopilot.auto_start = bool(v["ap_auto"].get())
         c.autopilot.notify = bool(v["ap_notify"].get())
@@ -687,6 +723,12 @@ class SettingsView(View):
         c.notify.trades = bool(v["nt_trades"].get())
         c.notify.problems = bool(v["nt_problems"].get())
         c.notify.daily_report = bool(v["nt_daily"].get())
+        c.news.enabled = bool(v["nw_on"].get())
+        c.news.block_buys = bool(v["nw_block"].get())
+        c.news.alarm_threshold = max(1, num("nw_threshold", int))
+        c.news.block_hours = max(1, num("nw_hours", int))
+        c.news.alarm_words = [w.strip() for w in str(v["nw_alarm"].get()).split(",") if w.strip()]
+        c.news.hype_words = [w.strip() for w in str(v["nw_hype"].get()).split(",") if w.strip()]
         c.extras.update_check = bool(v["ex_update"].get())
         c.extras.tray = bool(v["ex_tray"].get())
         c.extras.keep_awake = bool(v["ex_awake"].get())

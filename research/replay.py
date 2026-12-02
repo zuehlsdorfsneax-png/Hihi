@@ -71,6 +71,13 @@ class ReplayProvider(DataProvider):
         return out
 
 
+def _offline_sentiment(data_dir: Path) -> None:
+    """Stimmungsdaten aus dem Datenordner (research/fetch_extra.py) statt aus dem Netz – reproduzierbar."""
+    import traid.data.sentiment as sentiment
+    sentiment.load_folder(data_dir)
+    sentiment.OFFLINE = True
+
+
 def build(preset: str, savings: float, short: bool = False):
     if preset == "krypto":                     # Krypto pur (wie Kraken): BTC + ETH, Kraken-Gebühren
         cfg = AppConfig(starting_cash=10000.0, fee_profile="kraken")
@@ -129,6 +136,7 @@ def main():
         params = {k: (float(v) if "." in v else int(v)) for k, v in (kv.split("=") for kv in ps.split(",") if kv)}
         eff.strategy = StrategyConfig(name, params)
     bars = load(eff, Path(a.data), start, end)
+    _offline_sentiment(Path(a.data))
     clock = {"now": start + timedelta(hours=7)}
     cals = {"de": make_calendar(AppConfig(market="XETRA")), "us": make_calendar(AppConfig(market="NYSE"))}
     data = ReplayProvider(bars, cals, lambda: clock["now"])

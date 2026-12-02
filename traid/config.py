@@ -112,7 +112,7 @@ class IBKRConfig:
 @dataclass
 class AutopilotConfig:
     enabled: bool = True                 # reiner Auto-Modus: TRAID wählt Werte, Strategie und Größe selbst
-    profile: int = 1                     # 0 vorsichtig, 1 ausgewogen, 2 offensiv, 3 Turbo (feste Supertrend-Regel)
+    profile: int = 1                     # 0 vorsichtig, 1 ausgewogen, 2 offensiv, 3 Turbo, 4 Maximal (Supertrend)
     preset: str = "welt"                 # Anlagekorb, siehe PRESETS
     auto_start: bool = False             # beim Programmstart automatisch losgehen (inkl. Fortsetzen)
     notify: bool = True                  # Hinweisfenster bei Käufen/Verkäufen und Warnungen
@@ -154,6 +154,24 @@ class NotifyConfig:
     trades: bool = True
     problems: bool = True
     daily_report: bool = True
+
+
+@dataclass
+class NewsConfig:
+    """Nachrichten-Radar: Schlagzeilen aus dem Internet nach Schlagwörtern durchsuchen (traid/news.py)."""
+    enabled: bool = False                # ruft öffentliche RSS-Feeds ab – deshalb erst nach Einschalten
+    block_buys: bool = True              # bei Alarm-Häufung keine Neukäufe des Werts (Verkaufen bleibt erlaubt)
+    alarm_threshold: int = 2             # so viele Alarm-Meldungen zum Wert in 6 Stunden
+    block_hours: int = 24
+    poll_minutes: int = 15
+    feeds: list = field(default_factory=lambda: list(_news_defaults("feeds")))
+    alarm_words: list = field(default_factory=lambda: list(_news_defaults("alarm")))
+    hype_words: list = field(default_factory=lambda: list(_news_defaults("hype")))
+
+
+def _news_defaults(kind: str):
+    from .news import DEFAULT_ALARM, DEFAULT_FEEDS, DEFAULT_HYPE
+    return {"feeds": DEFAULT_FEEDS, "alarm": DEFAULT_ALARM, "hype": DEFAULT_HYPE}[kind]
 
 
 @dataclass
@@ -202,6 +220,11 @@ ASSET_CLASSES: dict[str, dict] = {
                "text": "Selbst gesuchte Aktien/ETFs – Einstellungen → „Wert suchen …“.", "symbols": []},
 }
 
+#: Maximal: Hebel nach Internet-Stimmung. Normal 1x (halbe Größe bei Hebel 2), volle 2x nur, wenn der Krypto-
+#: Angst-und-Gier-Index ≥ 60 zeigt (Gier-Phase) und der Trend nach oben zeigt – gilt für Krypto und Nasdaq.
+#: Gemessen 2018–2026 (research/turbo.py): wie 2x dauerhaft fast ganz die Rendite, aber deutlich kleinere Einbrüche.
+MAXIMAL_PARAMS = {"base_size": 0.5, "fng_boost": 60, "sent_all": 1}
+
 #: Short bei Krypto (research/turbo.py, README „Neu in Version 1.7“): nur im Abwärtsjahr (Kurs unter dem von vor
 #: 12 Monaten), eigene engere Short-Linie (ATR × 2), Aktien/ETFs nie short. Gemessen mit Kraken-Leihkosten 25 % p. a.
 SHORT_PARAMS = {"short_mom": 365, "short_mult": 2.0, "short_crypto": 1}
@@ -232,6 +255,10 @@ RISK_PRESETS: dict[str, dict] = {
     # Gewinnsicherung 30 % (README Abschnitt 2d). Höchste gemessene Rendite – und deutliche Einbrüche.
     "turbo": {"name": "Turbo (max. Rendite)", "assets": ["anleihen", "gold", "aktien_etf", "tech", "krypto"],
               "allow_short": False, "allow_leverage": True, "short_term": False, "profile": 3, "protection": 0.3},
+    # Maximal: Nasdaq-100 + Bitcoin/Ether, Supertrend je Wert, Hebel 2x NUR in Gier-Phasen (Angst-und-Gier-Index ≥ 60),
+    # sonst 1x, ohne Gewinnsicherung (README „Neu in Version 1.9“). Höchste gemessene Rendite – und tiefe Einbrüche.
+    "maximal": {"name": "Maximal (Hebel nach Stimmung)", "assets": ["tech", "krypto"], "allow_short": True,
+                "allow_leverage": True, "short_term": False, "profile": 4, "protection": 0.0},
 }
 
 #: Gemessen mit echten Tageskursen 02.01.2018–30.11.2026, 10.000 € Start, 1 € je Auftrag, vor Steuern
@@ -243,6 +270,9 @@ PRESET_FACTS = {
     "riskant": ("Live-Simulation 2019–2026: 10.000 € → 38.660 € bei −16 % größtem Rückgang (vorheriger Autopilot: "
                 "38.404 €, −39 %); 2022–2026: 15.101 €, −14 % (Autopilot 15.551 €, −26 %). Gleiche Rendite, "
                 "halb so tiefe Einbrüche – Supertrend-Regel, weil Krypto dabei ist."),
+    "maximal": ("Live-Simulation, 10.000 € Start: 2018–2026 → 2,86 Mio. € (größter Rückgang −48 %), 2022–2026 → "
+                "119.946 € (−37 %); Turbo zum Vergleich 121.121 € bzw. 20.756 €. Vergangenheit mit Krypto-Boom und den "
+                "stärksten Indizes des Jahrzehnts – keine Vorhersage."),
     "turbo": ("Test 2018–2026: 32,0 % pro Jahr, größter Einbruch −28 % (Halten: 16,7 %, −40 %); in 20 % aller "
               "3-Monats-Zeiträume ≥ +20 %. Nur 2022–2026 (mit Krypto-Crash): 16,7 % pro Jahr, −23 % (Halten: "
               "8,1 %, −30 %), ≥ +20 % in 13 % der 3-Monats-Zeiträume. Keine Vorhersage."),
@@ -294,6 +324,10 @@ def drawdown_limit(cfg: "AppConfig") -> float:
 
 def is_turbo(ap: "AutopilotConfig") -> bool:
     return int(ap.profile) == 3
+
+
+def is_maximal(ap: "AutopilotConfig") -> bool:
+    return int(ap.profile) == 4
 
 
 def autopilot_profile(ap: "AutopilotConfig") -> int:
@@ -349,6 +383,12 @@ TURBO_TEXT = ("Turbo: Supertrend je Wert (Nachlaufstopp nach Schwankung) über e
               "Nasdaq-100, mit Hebel nur im Aufwärtstrend und Gewinnsicherung. Ziel: möglichst hohe Rendite – "
               "Einbrüche von 30 % und mehr sind möglich, kein Ergebnis ist garantiert.")
 
+MAXIMAL_TEXT = ("Maximal: Nasdaq-100 und Krypto mit Supertrend je Wert. Hebel 2x nur, wenn das Internet in Gier-"
+                "Stimmung ist (Krypto-Angst-und-Gier-Index ≥ 60) und der Trend steigt – sonst 1x. Krypto auch short, "
+                "wenn der Kurs unter dem von vor 12 Monaten liegt. Ohne Gewinnsicherung. Höchste gemessene Rendite, "
+                "aber Einbrüche um 50 % sind möglich. Kein Ergebnis ist garantiert. Hebel nur im Testbetrieb oder bei "
+                "IBKR (bei Kraken ohne Hebel – Margin-Zinsen dort zu teuer).")
+
 PROFILE_TEXT = {
     0: ("Vorsichtig", "Schützt vor großen Einbrüchen, verzichtet dafür auf etwas Rendite. Wählt bei unruhigen "
                       "Märkten eher kleinere Positionen."),
@@ -360,8 +400,8 @@ PROFILE_TEXT = {
 }
 
 
-NEW_IN_14 = ("tax", "savings", "notify", "extras", "custom_assets")
-NON_TRADING_KEYS = ("theme", "ui_expert", "tax", "notify", "extras", "savings", "custom_assets")
+NEW_IN_14 = ("tax", "savings", "notify", "extras", "custom_assets", "news")
+NON_TRADING_KEYS = ("theme", "ui_expert", "tax", "notify", "extras", "savings", "custom_assets", "news")
 
 
 def _hash_dict(data: dict) -> str:
@@ -397,6 +437,7 @@ class AppConfig:
     savings: SavingsConfig = field(default_factory=SavingsConfig)
     notify: NotifyConfig = field(default_factory=NotifyConfig)
     extras: ExtrasConfig = field(default_factory=ExtrasConfig)
+    news: NewsConfig = field(default_factory=NewsConfig)
     #: eigene Werte aus der Suche: [{"symbol": "AAPL", "name": "Apple", "exchange": "NMS"}]
     custom_assets: list = field(default_factory=list)
 
@@ -514,13 +555,16 @@ def effective_config(cfg: AppConfig) -> AppConfig:
         params["aggressive"] = 1              # wer Risiko ankreuzt, will Rendite – Schwankung bewusst in Kauf
     eff.strategy = StrategyConfig("autopilot", params)
     with_crypto = cfg.broker == "kraken" or "krypto" in ap.assets
-    if is_turbo(ap) or with_crypto:
+    if is_turbo(ap) or is_maximal(ap) or with_crypto:
         # Turbo und jeder Korb mit Krypto (auch Kraken): feste Supertrend-Regel statt Strategiewechsel. Gemessen:
         # BTC+ETH mit Kraken-Gebühren 2017–2026 60 % statt 30 % (Halten) bzw. 29 % (Autopilot) pro Jahr, ab 2022
         # 14,6 % statt −3,6 % bzw. −8,1 %. Faire Live-Simulation mit Vorgeschichte (research/replay.py): Turbo-Korb
         # 2022–26 20.756 € statt 7.667 € (Autopilot), Krypto pur 24.097 € statt 5.192 €; „Auch mal Risiko“ gleiche
         # Rendite bei halb so tiefem Einbruch.
         eff.strategy = StrategyConfig("supertrend", dict(SHORT_PARAMS) if ap.allow_short else {})
+    if is_maximal(ap) and ap.allow_leverage and cfg.broker != "kraken":
+        # Hebel nach Stimmung – ohne Hebel (Kraken: Margin-Zinsen zu teuer, gemessen) bliebe nur halbe Größe übrig
+        eff.strategy = StrategyConfig("supertrend", {**eff.strategy.params, **MAXIMAL_PARAMS})
     if cfg.broker == "ibkr":
         # IBKR handelt keine Krypto-Direktanlagen: stattdessen Xetra-ETNs in Euro (gleicher Kursverlauf, Börsenzeiten)
         eff.symbols = list(dict.fromkeys(CRYPTO_ETN.get(s, s) for s in eff.symbols))

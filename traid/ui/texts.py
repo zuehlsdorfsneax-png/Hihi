@@ -4,7 +4,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from ..config import ASSET_CLASSES, PRESETS, PROFILE_TEXT, RISK_FLAGS, TURBO_TEXT, AppConfig, is_turbo, risk_level
+from ..config import (ASSET_CLASSES, MAXIMAL_TEXT, PRESETS, PROFILE_TEXT, RISK_FLAGS, TURBO_TEXT, AppConfig, is_maximal,
+                      is_turbo, risk_level)
 from ..engine import EngineSnapshot, EngineState
 from ..market_calendar import get_calendar
 from ..models import Mode, Side
@@ -90,8 +91,8 @@ def explain(snap: EngineSnapshot | None, cfg: AppConfig) -> list[str]:
             extra = [RISK_FLAGS[k][0] for k in RISK_FLAGS if getattr(ap, k)]
             lines.append(f"Autopilot mit Risiko „{word}“ ({'★' * level}): darf {names} kaufen"
                          + (f"; zusätzlich: {', '.join(extra)}" if extra else "")
-                         + (". " + TURBO_TEXT if is_turbo(ap) else ". Er wählt Strategie, Aufteilung und Zeitpunkt "
-                                                                    "selbst."))
+                         + (". " + TURBO_TEXT if is_turbo(ap) else ". " + MAXIMAL_TEXT if is_maximal(ap) else
+                            ". Er wählt Strategie, Aufteilung und Zeitpunkt selbst."))
         else:
             profile = PROFILE_TEXT.get(ap.profile, ("", ""))[0]
             preset = PRESETS.get(ap.preset, PRESETS["welt"])["name"]

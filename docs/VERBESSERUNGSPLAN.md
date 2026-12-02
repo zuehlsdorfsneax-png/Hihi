@@ -57,6 +57,15 @@ Sortiert nach erwartetem Nutzen. Jede Idee wird gemessen und nur übernommen, we
 | 8 | ✅ IBKR: Krypto über Xetra-ETNs (VBTC.DE, ZETH.DE) |
 | + | ✅ Echtgeld ab 10 € über Kraken, nur eigene Bestände, Testauftrag ohne Ausführung |
 
+**Stand Version 1.9.0 (03.12.2026)** – „mehr Rendite, riskant, Hebel, Short, Daytrading, Internet-Buzz“:
+
+| Punkt | Ergebnis |
+|---|---|
+| Hebel | ✅ 2x nur in Gier-Phasen (Stufe „Maximal“); 3x und Kraken-Hebel verworfen |
+| Short | ✅ in „Maximal“ enthalten (Krypto im Abwärtsjahr) – Live-Simulation in allen Zeiträumen besser, Rückgang bis −48 % |
+| Daytrading | ❌ gemessen: −15 % bis −95 % nach Kosten |
+| Internet-Buzz | ✅ Angst-und-Gier-Index steuert den Hebel; ✅ Nachrichten-Radar mit Alarm/Kaufsperre; ❌ Kaufen auf Schlagzeilen (nicht testbar) |
+
 **Stand Version 1.8.0 (03.12.2026)** – Liste „Was kann man noch verbessern“ abgearbeitet:
 
 | Punkt | Ergebnis |

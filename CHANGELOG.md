@@ -1,5 +1,27 @@
 # Änderungen
 
+## 1.9.0 – 03.12.2026 – Stufe „Maximal“: Hebel nach Internet-Stimmung, Short, Nachrichten-Radar
+- **Neue Risikostufe „Maximal“:**
+  - Nasdaq-100 + Bitcoin/Ether, Supertrend je Wert
+  - Hebel 2x nur bei Gier (Krypto-Angst-und-Gier-Index ≥ 60), sonst 1x
+  - Krypto-Short in Abwärtsjahren, ohne Gewinnsicherung
+  - Live-Simulation 2018–2026: 10.000 € → 2,86 Mio. € (−48 %); 2022–2026: 119.946 € (−37 %)
+  - Bei Kraken ohne Hebel (Margin zu teuer).
+- **Internet-Stimmung als Daten:**
+  - Angst-und-Gier-Index (seit 2018) und Wikipedia-Aufrufe (seit 2015), täglich, mit Cache
+  - Strategie-Regeln messbar im Backtest (`traid/data/sentiment.py`)
+- **Nachrichten-Radar:**
+  - RSS-Schlagzeilen (Google News, Cointelegraph, CoinDesk) nach Alarm- und Hype-Wörtern
+  - Warnung aufs Handy, optionale 24-Stunden-Kaufsperre bei Alarm-Häufung
+  - neue Ansicht „Nachrichten“ mit aktueller Stimmung
+- **Gemessen und verworfen:**
+  - Daytrading auf Stundenkursen (−15 % bis −95 %)
+  - 3x Hebel, Kraken-Hebel
+  - Verkaufen bei Gier, Kaufen bei Angst
+  - Wikipedia-Hype-Regeln
+- **Forschung:** `research/fetch_extra.py` (Stundenkurse, Stimmung), `research/daytrade.py`, neue Körbe und
+  Overlays in `research/turbo.py`.
+
 ## 1.8.0 – 03.12.2026 – Günstiger handeln, Probehandel, Abgleich, Dauerbetrieb
 - **Kraken „Limit zuerst“:** Strategie-Aufträge als post-only Limit zum besten Kurs (Maker 0,25 % statt 0,40 %),
   Rest nach 5 Minuten als Market; Not-Aus/Glattstellen/Stop sofort Market. Messung: bis 59,3 % statt 57,0 % p. a.
