@@ -45,7 +45,7 @@ class CompareView(View):
         ctl = self.app.controller
         rows = []
         if snap is not None:
-            rows.append(("main", "Dein Depot (" + snap.mode.label + ")", snap))
+            rows.append(("main", "Dein Depot · " + snap.mode.label, snap))
         for key, csnap in ctl.compare_snapshots():
             rows.append((key, "Vergleich: " + RISK_PRESETS[key]["name"], csnap))
         if not ctl.cfg.extras.compare:
