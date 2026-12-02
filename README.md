@@ -149,7 +149,7 @@ Was geändert wurde:
 | **Sparplan** | Einstellungen → Sparplan und Steuern | Jeden Monat ab dem gewählten Tag einen Betrag nachlegen. Testbetrieb: virtuelle Einzahlung (zählt nie als Gewinn, kein Doppelbuchen nach Neustart). Broker: TRAID darf um die Rate mehr einsetzen und erinnert dich, das Geld selbst zu überweisen. Der Autopilot kauft gezielt nach – aber nur, wenn die Gebühr höchstens 1 % des Auftrags ausmacht (bei 1 € Gebühr also ab 100 €). |
 | **Mehr Anlageklassen** | Assistent und Einstellungen | Neu ankreuzbar: Dividenden-ETF (VGWD), Nachhaltig/ESG (XZW0), Immobilien/REITs (IQQ6), Rohstoffe breit (EXXY), Nasdaq-100 (SXRV) – alle auf Xetra in Euro, Kurse bei Yahoo geprüft. |
 | **Eigene Aktien per Suche** | Einstellungen → „Wert suchen …“ | Namen eintippen (z. B. „Apple“), TRAID zeigt Treffer mit Börse und bevorzugt Euro-Handelsplätze (Xetra `APC.DE`). Übernommen werden nur Werte mit Euro-Kursen und mindestens 60 Handelstagen Historie; Haken „Eigene Werte“ setzt der Dialog selbst. |
-| **KI-Kandidat (Gradient Boosting)** | Strategie `gbm_trend`, Autopilot-Parameter `ml` | Lernendes Modell schätzt, ob der Kurs in einem Monat höher steht (monatlich neu trainiert, nur Vergangenheitsdaten). **Gemessen schwächer als Halten** – deshalb nicht im Autopiloten voreingestellt (Zahlen in Abschnitt 2b). |
+| **KI-Kandidat (Gradient Boosting)** | Strategie `gbm_trend`, Autopilot-Parameter `ml` | Lernendes Modell schätzt, ob der Kurs in einem Monat höher steht (monatlich neu trainiert, nur Vergangenheitsdaten). **Gemessen: Ø 4,2 % pro Jahr gegenüber 8,5 % beim Halten**; der Autopilot wählt es als Kandidat praktisch nie – deshalb nicht voreingestellt (Zahlen in Abschnitt 2b). |
 | **Handy-Benachrichtigung** | Einstellungen → Benachrichtigungen | **ntfy** (App, ohne Konto; zufälliger Themenname wie ein Passwort) oder **Telegram-Bot** (Token in der Windows-Anmeldeinformationsverwaltung, „Chat suchen“ findet die Chat-ID). Wählbar: Käufe/Verkäufe, Probleme, Tages-/Wochen-/Monatsbericht. Höchstens 30 Nachrichten pro Stunde, Doppeltes wird unterdrückt; Netzprobleme stören den Handel nie. |
 | **Wochen-/Monatsbericht** | Berichte → 📊 | HTML mit Depotwert-Kurve (Maus zeigt Werte), Monatsrenditen-Tabelle (bereinigt um Ein-/Auszahlungen), Käufen/Verkäufen, Auffälligkeiten und Steuern. Entsteht automatisch zum Wochen-/Monatswechsel; im Browser per Strg+P als PDF speicherbar. |
 | **Symbol neben der Uhr** | Einstellungen → Extras | Schließen des Fensters lässt den Autopiloten im Infobereich weiterlaufen. Menü: Öffnen, Pause/Fortsetzen, NOT-AUS, Beenden. Hinweise erscheinen dann als Windows-Benachrichtigung. |
@@ -269,6 +269,23 @@ Was daraus folgt:
 - **Der Autopilot schlägt einfaches Halten nicht immer.** Seine Stärke ist der Schutz vor großen Einbrüchen bei einzelnen Aktienindizes. Bei gestreuten Portfolios lag er mal vorn, mal hinten.
 - **Kurzfristige Regeln** (RSI, Ausbruch, 10/30-Durchschnitte, Rückkehr zum Mittel) lagen mit Tageskursen nach Kosten fast überall deutlich hinter Halten. Für Daytrading gilt das erst recht.
 - **Keine Einstellung garantiert Gewinn.** Vergangene Ergebnisse sind keine Vorhersage.
+
+**KI-Kandidat Gradient Boosting (Version 1.4, ausgewählte Zusatzfunktion A6)** – gleiche Messmethode (echte Tageskurse, 10.000 € Start, 1 € je Auftrag, vor Steuern):
+
+| Markt | Halten | KI allein (`gbm_trend`) | Autopilot | Autopilot + KI-Kandidat |
+|---|---|---|---|---|
+| S&P 500 seit 2000 | 6,2 % / −56 % | 2,2 % / −46 % | 7,8 % / −34 % | 7,8 % / −34 % |
+| Nasdaq-100 seit 2000 | 7,9 % / −81 % | 6,0 % / −48 % | 7,5 % / −64 % | – |
+| DAX seit 2000 | 5,0 % / −73 % | −0,5 % / −65 % | 7,4 % / −33 % | 7,4 % / −33 % |
+| MSCI World seit 2009 | 12,4 % / −34 % | 7,3 % / −31 % | 12,2 % / −34 % | 12,2 % / −34 % |
+| S&P 500 in € seit 2010 | 13,3 % / −34 % | 10,3 % / −31 % | 10,9 % / −34 % | – |
+| US-Mix seit 2004 | 6,7 % / −24 % | 2,2 % / −20 % | 5,5 % / −23 % | – |
+| Klassik seit 2009 | 7,7 % / −15 % | 2,0 % / −16 % | 6,8 % / −16 % | 6,8 % / −16 % |
+| **Ø dieser 7 Märkte** | **8,5 % / −45 %** | **4,2 % / −37 %** | **8,3 % / −34 %** | |
+
+(Rendite pro Jahr / größter Einbruch. „Autopilot + KI“ wurde aus Zeitgründen auf 5 Märkten gemessen, Stufe „Ausgewogen“ 2018–2026: 9,4 % / −14 %.)
+
+Ergebnis: Das lernende Modell allein verdient auf allen 7 Märkten **deutlich weniger als einfaches Halten** und hat größere Einbrüche als der Autopilot. Als zusätzlicher Kandidat wählt der Autopilot es praktisch nie (keine Verbesserung, nur mehr Rechenzeit). Deshalb ist es **nicht voreingestellt**. Zum Ausprobieren: Strategie „KI – Gradient Boosting“ im Backtest bzw. Autopilot-Parameter `ml = 1` (Expertenansicht).
 
 Selbst nachrechnen geht unter *Strategien & Backtest* (Kursquelle Yahoo, Intervall 1d, Zeitraum z. B. 9000 Tage) oder per Kommandozeile:
 
