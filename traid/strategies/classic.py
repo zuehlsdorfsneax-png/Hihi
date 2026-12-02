@@ -17,8 +17,11 @@ Alle Strategien sehen nur abgeschlossene Balken (keine Zukunftsdaten).
 """
 from __future__ import annotations
 
+from datetime import timedelta
+
 import numpy as np
 
+from ..market_calendar import trades_around_the_clock
 from .base import (Param, Signal, Strategy, StrategyContext, clamp_short, closes, highs, lows, period_key,
                    realized_vol)
 
@@ -240,6 +243,39 @@ class ConnorsRSI2(Strategy):
         return Signal(float(pos), f"RSI(2) {rsi:.0f}, {'über' if up else 'unter'} 200-Tage-Linie")
 
 
+def _st_step(st: dict, prefix: str, b, atr: float, mult: float) -> tuple[int, float, float]:
+    """Ein Schritt der Supertrend-Linie; Zustand unter ``prefix`` in ``st``. Liefert (Trend, oben, unten)."""
+    mid = (float(b.high) + float(b.low)) / 2
+    upper, lower = mid + mult * atr, mid - mult * atr
+    c = float(b.close)
+    fu, fl = st.get(prefix + "upper", upper), st.get(prefix + "lower", lower)
+    prev_c = st.get(prefix + "close", c)
+    fu = upper if (upper < fu or prev_c > fu) else fu
+    fl = lower if (lower > fl or prev_c < fl) else fl
+    trend = st.get(prefix + "trend", 1)
+    if trend > 0 and c < fl:
+        trend = -1
+    elif trend < 0 and c > fu:
+        trend = 1
+    st.update({prefix + "upper": fu, prefix + "lower": fl, prefix + "close": c, prefix + "trend": trend})
+    return trend, fu, fl
+
+
+def _close_days_ago(bars, days: int) -> float | None:
+    """Schlusskurs des letzten Balkens, der mindestens ``days`` Kalendertage zurückliegt (None = zu wenig Verlauf)."""
+    cutoff = bars[-1].ts - timedelta(days=days)
+    if bars[0].ts > cutoff:
+        return None
+    lo, hi = 0, len(bars) - 1
+    while lo < hi:                      # letzter Index mit ts <= cutoff
+        mid = (lo + hi + 1) // 2
+        if bars[mid].ts <= cutoff:
+            lo = mid
+        else:
+            hi = mid - 1
+    return float(bars[lo].close)
+
+
 class Supertrend(Strategy):
     key = "supertrend"
     title = "Supertrend (ATR-Nachlaufstopp)"
@@ -248,12 +284,23 @@ class Supertrend(Strategy):
         Param("atr", 10, "ATR-Länge", 2, 100),
         Param("mult", 3.0, "ATR-Vielfaches", 0.5, 10.0),
         Param("inverse_vol", 0, "Gewichtung nach Schwankung (1 = ruhige Werte größer)", 0, 1),
+        Param("short_atr", 0, "Short: eigene ATR-Länge (0 = wie Long)", 0, 200),
+        Param("short_mult", 0.0, "Short: eigenes ATR-Vielfaches (0 = wie Long)", 0.0, 20.0),
+        Param("short_regime", 0, "Short nur unter der N-Tage-Linie (0 = immer)", 0, 400),
+        Param("short_size", 1.0, "Short: Anteil der vollen Position", 0.1, 1.0),
+        Param("short_mom", 0, "Short nur, wenn der Kurs unter dem von vor N Tagen liegt (0 = immer)", 0, 730),
+        Param("short_crypto", 0, "Short nur bei Krypto (1 = Aktien/ETFs nie short)", 0, 1),
     )
+
+    def _two_lines(self) -> bool:
+        return int(self.params["short_atr"]) > 0 or float(self.params["short_mult"]) > 0
 
     @property
     def warmup_bars(self) -> int:
         # Die Nachlauf-Linie hängt vom Verlauf ab: genug Vorlauf, damit sie nach einem Neustart gleich aussieht
-        return max(int(self.params["atr"]) * 12, 120)
+        n = max(int(self.params["atr"]), int(self.params["short_atr"]))
+        mom_bars = int(int(self.params["short_mom"]) * 1.0) + 10 if int(self.params["short_mom"]) else 0
+        return max(n * 12, 120, int(self.params["short_regime"]) + 10, mom_bars)
 
     def on_bar(self, ctx: StrategyContext, bars) -> Signal:
         n = int(self.params["atr"])
@@ -262,25 +309,37 @@ class Supertrend(Strategy):
         st = ctx.state
         b = bars[-1]
         atr = _atr(bars, n)
-        mid = (float(b.high) + float(b.low)) / 2
-        upper, lower = mid + float(self.params["mult"]) * atr, mid - float(self.params["mult"]) * atr
-        c = float(b.close)
-        fu, fl = st.get("upper", upper), st.get("lower", lower)
-        prev_c = st.get("close", c)
-        fu = upper if (upper < fu or prev_c > fu) else fu
-        fl = lower if (lower > fl or prev_c < fl) else fl
-        trend = st.get("trend", 1)
-        if trend > 0 and c < fl:
-            trend = -1
-        elif trend < 0 and c > fu:
-            trend = 1
-        st.update(upper=fu, lower=fl, close=c, trend=trend, count=st.get("count", 0) + 1)
+        trend, fu, fl = _st_step(st, "", b, atr, float(self.params["mult"]))
+        short_trend = trend
+        if self._two_lines():
+            sn = int(self.params["short_atr"]) or n
+            sm = float(self.params["short_mult"]) or float(self.params["mult"])
+            s_atr = _atr(bars, sn) if len(bars) >= sn + 2 else None
+            if s_atr is not None:
+                short_trend, _, _ = _st_step(st, "s_", b, s_atr, sm)
+            else:
+                short_trend = 1
+        st["count"] = st.get("count", 0) + 1
         if st["count"] < max(3 * n, 30):
             # Startwert „aufwärts“ ist willkürlich: erst nach genug Verlauf ist die Linie eindeutig
             # (gefunden: mit nur 15 Tagen Vorgeschichte meldete Bitcoin am 02.12.2026 „aufwärts“, mit 40+ „abwärts“)
             return Signal(None, "Aufwärmphase (Supertrend-Linie bildet sich)")
-        target = 1.0 if trend > 0 else clamp_short(-1.0, ctx.allow_short)
-        why = f"Supertrend {'aufwärts' if trend > 0 else 'abwärts'}, Stopp {fl if trend > 0 else fu:.2f}"
+        if trend > 0:
+            target, why = 1.0, f"Supertrend aufwärts, Stopp {fl:.2f}"
+        else:
+            target, why = 0.0, f"Supertrend abwärts, Stopp {fu:.2f}"
+            crypto_only = int(self.params["short_crypto"]) and not trades_around_the_clock(ctx.symbol)
+            if ctx.allow_short and short_trend < 0 and not crypto_only:
+                regime = int(self.params["short_regime"])
+                c = float(b.close)
+                mom = int(self.params["short_mom"])
+                past = _close_days_ago(bars, mom) if mom else None
+                if regime and (len(bars) < regime or c >= float(closes(bars, regime).mean())):
+                    why += f", kein Short über der {regime}-Tage-Linie"
+                elif mom and (past is None or c >= past):
+                    why += f", kein Short: Kurs nicht unter dem von vor {mom} Tagen"
+                else:
+                    target = -float(self.params["short_size"])
         weight = None
         if int(self.params["inverse_vol"]) and ctx.universe and len(ctx.universe) > 1:
             inv = {}

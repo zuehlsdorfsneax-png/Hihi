@@ -282,14 +282,16 @@ class TradingEngine:
         if self._own_only:
             # Mit Budget-Deckel verwaltet TRAID nur, was es selbst gekauft hat – eigene Bestände bleiben unberührt
             own = self._own_positions()
+            shorts = self.broker.short_positions()     # Margin-Shorts getrennt von Spot-Beständen (Kraken)
             self._seen_pos = {}
             for symbol in set(own) | {s for s in snap.positions if s in self.symbols}:
                 at_broker = snap.positions[symbol].qty if symbol in snap.positions else ZERO
                 mine = own[symbol].qty if symbol in own else ZERO
+                short_at_broker = (shorts or {}).get(symbol, ZERO)
                 if mine > 0:
-                    mine = min(mine, max(at_broker, ZERO))
+                    mine = min(mine, max(at_broker + short_at_broker, ZERO))
                 elif mine < 0:
-                    mine = max(mine, min(at_broker, ZERO))
+                    mine = max(mine, -short_at_broker if shorts is not None else min(at_broker, ZERO))
                 if mine != 0:
                     self._seen_pos[symbol] = mine
                 if at_broker - mine != 0:
@@ -642,9 +644,12 @@ class TradingEngine:
     def _new_order(self, symbol: str, delta: Decimal, tag: str, now: datetime,
                    order_type: OrderType = OrderType.MARKET, limit_price=None, stop_price=None,
                    tif: TimeInForce = TimeInForce.DAY) -> Order:
+        # Short-Seite kennzeichnen: Broker wie Kraken brauchen dafür einen Margin-Auftrag (nie Spot-Bestände verkaufen)
+        held = self._pos(symbol) + sum((o.signed_remaining for o in self._open_orders() if o.symbol == symbol), ZERO)
+        margin = held < 0 or (held <= 0 and delta < 0)
         return Order(id=self._next_order_id(), symbol=symbol, side=Side.BUY if delta > 0 else Side.SELL,
                      qty=abs(delta), type=order_type, limit_price=limit_price, stop_price=stop_price,
-                     tif=tif, created_at=now, tag=tag)
+                     tif=tif, created_at=now, tag=tag, margin=margin)
 
     # ================================================================== Ausführungen
     def _collect_fills(self) -> list[Fill]:
@@ -780,7 +785,9 @@ class TradingEngine:
             return ZERO
         budget = equity * weight
         value = budget * self.leverage * D(str(abs(target)))
-        if self.leverage > 1 or target < 0:
+        shorts_open = any(p.qty < 0 for s, p in snap.positions.items() if s != symbol)
+        if self.leverage > 1 or target < 0 or shorts_open:
+            # Hebel, Short oder Kauf neben offenen Shorts: Gesamtrisiko (brutto) darf den erlaubten Hebel nicht übersteigen
             value *= D("0.98")  # Puffer für Kursbewegung, Spread und Gebühren bei Margin
             # nur so viel, wie neben den anderen Positionen (inkl. offener Aufträge) noch in den Hebel passt
             others = ZERO
@@ -809,8 +816,9 @@ class TradingEngine:
                 free = affordable_notional(snap.cash - reserved, self.fee_profile, self.cfg.trading.sell_fee_reserve)
                 value = current_value + min(add, free)
         qty = value / ref_price
-        # Leerverkäufe bei Brokern meist nur in ganzen Stücken
-        fractional = self.allow_fractional and target > 0
+        # Leerverkäufe von Aktien/ETFs bei Brokern meist nur in ganzen Stücken; Krypto (Margin) auch in Bruchteilen
+        from .market_calendar import trades_around_the_clock
+        fractional = self.allow_fractional and (target > 0 or trades_around_the_clock(symbol))
         return round_qty(qty, fractional, self.broker.qty_step) * (1 if target > 0 else -1)
 
     def _apply_signal(self, symbol: str, signal: Signal, now: datetime, ref_price: Decimal,
@@ -891,11 +899,15 @@ class TradingEngine:
             for o in self._open_orders():
                 if o.symbol == symbol and o.tag.startswith("strategie"):
                     self._cancel(o, "durch neues Signal ersetzt")
-        snap = self._account()
+        snap = self._risk_view()             # mit Budget-Deckel: nur TRAIDs Positionen zählen für das Gesamtrisiko
         current = self._pos(symbol)
         target_qty = self._target_qty(symbol, target, ref_price, snap, weight)
         diff = target_qty - current
         if diff == 0:
+            return
+        if target_qty < 0 and current < 0 and target_qty < current:
+            # Short nie aufstocken: nach einem Kursrutsch nachzuverkaufen hieß „tief verkaufen“
+            # (gemessen: BTC 2018–2026 deutlich schlechter); verkleinert wird weiter, wenn er zu groß wird
             return
         if target_qty != 0 and current != 0 and sign(target_qty) == sign(current):
             # nur umschichten, wenn die Abweichung groß genug ist (vermeidet Gebühren-Churn)
@@ -924,7 +936,7 @@ class TradingEngine:
             # Drehung Long <-> Short in zwei Schritten: erst schließen, dann eröffnen
             self._submit(self._new_order(symbol, -current, tag, now), ref_price, price_ts, now)
             # neu bemessen: der Schließauftrag reserviert jetzt Cash
-            target_qty = self._target_qty(symbol, target, ref_price, self._account(), weight)
+            target_qty = self._target_qty(symbol, target, ref_price, self._risk_view(), weight)
             diff = target_qty
             if diff == 0:
                 return
@@ -1023,10 +1035,27 @@ class TradingEngine:
             if self.broker.check_margin(now):
                 self.risk.lock("margin", "Margin Call – Zwangsliquidation")
                 self._collect_fills()
+        elif self._budget_persistent and self.allow_short:
+            day = now.date()
+            if day != self._last_day:
+                if self._last_day is not None:
+                    self._charge_own_borrow((day - self._last_day).days)
+                self._last_day = day
         snap = self._own_view(self._account())
         for ev in self.risk.update(snap, now):
             self.emit(ev.level, ev.category, ev.message, ts=ev.ts)
         self._check_stops(now)
+
+    def _charge_own_borrow(self, days: int) -> None:
+        """Echtes Konto mit Budget-Deckel: Leihgebühr für TRAIDs Shorts im eigenen Unterkonto schätzen (der Broker
+        bucht sie direkt vom Konto ab, z. B. Kraken alle 4 Stunden) – damit Budget und Ergebnis ehrlich bleiben."""
+        sub = self._budget_account()
+        for symbol, (price, _) in self.last_prices.items():
+            sub.mark(symbol, price)
+        cost = cents(sub.short_value * D(str(self.cfg.financing.borrow_rate_pa)) * days / D(360))
+        if cost > 0:
+            sub.charge(cost, "borrow")
+            self._persist_budget()
 
     def _record_equity(self, now: datetime, force: bool = False) -> None:
         full = self._account()
@@ -1285,7 +1314,7 @@ class TradingEngine:
         if target == 0 or sign(D(str(target))) != sign(current):
             return True
         try:
-            wanted = self._target_qty(symbol, float(target), price, self._account(), signal.weight)
+            wanted = self._target_qty(symbol, float(target), price, self._risk_view(), signal.weight)
         except Exception:
             return False
         return abs(wanted) < abs(current)

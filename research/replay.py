@@ -71,10 +71,11 @@ class ReplayProvider(DataProvider):
         return out
 
 
-def build(preset: str, savings: float):
+def build(preset: str, savings: float, short: bool = False):
     if preset == "krypto":                     # Krypto pur (wie Kraken): BTC + ETH, Kraken-Gebühren
         cfg = AppConfig(starting_cash=10000.0, fee_profile="kraken")
         cfg.autopilot.assets = ["krypto"]
+        cfg.autopilot.allow_short = short
         cfg.savings.amount = savings
         eff = effective_config(cfg)
         eff.fee_profile = "kraken"
@@ -84,6 +85,7 @@ def build(preset: str, savings: float):
     cfg.autopilot.assets = list(p["assets"])
     for f in ("allow_short", "allow_leverage", "short_term"):
         setattr(cfg.autopilot, f, p[f])
+    cfg.autopilot.allow_short = cfg.autopilot.allow_short or short
     cfg.autopilot.profile = p.get("profile", 1)
     cfg.autopilot.protection = p.get("protection", 0.0)
     cfg.savings.amount = savings
@@ -116,10 +118,11 @@ def main():
     ap.add_argument("--backtest", action="store_true", help="zusätzlich Backtest über denselben Zeitraum")
     ap.add_argument("--verlauf", action="store_true", help="monatlich Depotwert/Cash-Anteil live vs. Backtest")
     ap.add_argument("--strategie", default="", help="Strategie erzwingen, z. B. autopilot:aggressive=1 oder supertrend")
+    ap.add_argument("--short", action="store_true", help="„Auf fallende Kurse setzen“ ankreuzen")
     a = ap.parse_args()
     start = datetime.fromisoformat(a.start).replace(tzinfo=UTC)
     end = datetime.fromisoformat(a.end).replace(hour=23, tzinfo=UTC)
-    eff = build(a.preset, a.sparplan)
+    eff = build(a.preset, a.sparplan, a.short)
     if a.strategie:
         from traid.config import StrategyConfig
         name, _, ps = a.strategie.partition(":")
@@ -205,7 +208,7 @@ def main():
           f"{sum(1 for r in reports if r.name.startswith('woche'))} Wochen-, "
           f"{sum(1 for r in reports if r.name.startswith('monat'))} Monatsberichte")
     if a.backtest:
-        bt_cfg = build(a.preset, 0.0)
+        bt_cfg = build(a.preset, 0.0, a.short)
         bt_cfg.mode = "backtest"
         bt_cfg.risk.max_drawdown_pct = eff.risk.max_drawdown_pct
         cal = make_calendar(bt_cfg)

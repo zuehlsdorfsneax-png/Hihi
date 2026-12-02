@@ -9,7 +9,12 @@ Wichtig
 -------
 * Kraken hat **kein Demokonto** für Spot-Handel – üben bitte im Testbetrieb (virtuelles Geld) mit
   Kraken- oder Yahoo-Kursen. Kraken nur im Modus „Echtes Geld“ mit Budget-Deckel.
-* Nur Long (kaufen/verkaufen), kein Hebel. Market- und Limit-Aufträge.
+* Long über Spot (kaufen/verkaufen), kein Hebel. Market- und Limit-Aufträge.
+* Short (nur wenn „Auf fallende Kurse setzen“ angekreuzt ist) über **Kraken-Margin**: Verkauf mit
+  ``leverage=2`` eröffnet eine Short-Position, Eindecken mit ``reduce_only``. TRAID shortet höchstens so viel wie
+  sein Budget (effektiv 1x) – der Parameter 2 ist nur Krakens kleinste Margin-Stufe. Die Short-Position liegt
+  getrennt von Spot-Beständen: eigene Bitcoin im Konto werden dafür nie verkauft. Voraussetzung: Konto für
+  Margin freigeschaltet (Kraken prüft Wohnsitz und Verifizierung). Leihgebühr laut Kraken 0,01–0,02 % je 4 Stunden.
 * Aufträge werden nie automatisch wiederholt. Jeder trägt eine Kennung (``userref``); nach einem
   Netzfehler prüft TRAID, ob der Auftrag trotzdem angekommen ist, statt ihn doppelt zu senden.
 * Not-Aus verkauft nur die Werte, die TRAID verwaltet (Symbole aus den Einstellungen) – andere
@@ -39,6 +44,8 @@ STATUS_MAP = {"pending": OrderStatus.OPEN, "open": OrderStatus.OPEN, "closed": O
 #: Kraken-Kontowährungen -> ISO
 FIAT = {"ZEUR": "EUR", "EUR": "EUR", "ZUSD": "USD", "USD": "USD", "ZGBP": "GBP", "GBP": "GBP", "CHF": "CHF",
         "ZCAD": "CAD", "CAD": "CAD", "ZJPY": "JPY", "JPY": "JPY", "ZAUD": "AUD", "AUD": "AUD"}
+#: Kleinste Kraken-Margin-Stufe – TRAID begrenzt die Short-Größe selbst auf das Budget (effektiv 1x)
+MARGIN_LEVERAGE = "2"
 #: Guthaben, die keine handelbaren Werte sind (Gebühren-Gutschriften, Stablecoins zählen nicht als Euro-Cash)
 NOT_TRADABLE = {"KFEE", "USDT", "USDC", "DAI", "EURT", "PYUSD"}
 
@@ -74,12 +81,14 @@ class KrakenBroker(Broker):
     min_notional = D("1")
 
     def __init__(self, key: str | None, secret: str | None, quote: str = "EUR", managed: list[str] | None = None,
-                 http: HttpClient | None = None, clock=None):
+                 http: HttpClient | None = None, clock=None, allow_short: bool = False):
         if not key or not secret:
             raise BrokerError("Kraken: API-Schlüssel fehlen (Einstellungen → API-Schlüssel → Kraken)")
         self.key, self.secret = key, secret
         self.quote = quote.upper()
         self.managed = [s for s in (managed or []) if "-" in s]
+        self.allow_short = allow_short
+        self._shorts: dict[str, Decimal] = {}
         self.http = http or HttpClient(timeout=20, retries=2)
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self._nonce = 0
@@ -189,6 +198,31 @@ class KrakenBroker(Broker):
                 out[symbol] = D(t["c"][0])
         return out
 
+    def _margin_positions(self) -> dict[str, tuple[Decimal, Decimal]]:
+        """Offene Margin-Positionen je Symbol: (Menge mit Vorzeichen, Einstandswert mit Vorzeichen) in der Kontowährung."""
+        if not self.allow_short:
+            return {}
+        out: dict[str, tuple[Decimal, Decimal]] = {}
+        for pos in (self._private("OpenPositions") or {}).values():
+            if pos.get("posstatus", "open") != "open":
+                continue
+            vol, closed = D(pos.get("vol", "0")), D(pos.get("vol_closed", "0"))
+            remaining = vol - closed
+            if vol <= 0 or remaining <= 0:
+                continue
+            symbol = from_kraken(pos.get("pair", ""), self.quote)
+            sgn = -1 if pos.get("type") == "sell" else 1
+            cost = D(pos.get("cost", "0")) * remaining / vol
+            qty, basis = out.get(symbol, (ZERO, ZERO))
+            out[symbol] = (qty + sgn * remaining, basis + sgn * cost)
+        return out
+
+    def short_positions(self) -> dict[str, Decimal] | None:
+        """Margin-Shorts getrennt von Spot-Beständen – TRAID zählt sie nicht gegen eigene Bitcoin im Konto auf."""
+        if not self.allow_short:
+            return None
+        return {s: -q for s, (q, _) in self._margin_positions().items() if q < 0}
+
     def account(self) -> AccountSnapshot:
         balances = self._balances()
         cash = sum((v for k, v in balances.items() if FIAT.get(k.upper()) == self.quote), ZERO)
@@ -197,24 +231,35 @@ class KrakenBroker(Broker):
             symbol = asset_to_symbol(asset, self.quote)
             if symbol and qty > 0:
                 holdings[symbol] = holdings.get(symbol, ZERO) + qty
+        margin = self._margin_positions()
         prices = {}
         try:
-            prices = self._prices(list(holdings))
+            prices = self._prices(list(dict.fromkeys([*holdings, *margin])))
         except BrokerError:
             pass                               # unbekanntes Paar: ohne Bewertung weiter
-        positions, long_value = {}, ZERO
-        for symbol, qty in holdings.items():
+        positions, long_value, short_value = {}, ZERO, ZERO
+        for symbol in dict.fromkeys([*holdings, *margin]):
             last = prices.get(symbol)
             if last is None:
                 continue
-            positions[symbol] = Position(symbol, qty, last, last)
-            long_value += qty * last
-        equity = cash + long_value
+            spot = holdings.get(symbol, ZERO)
+            mqty, basis = margin.get(symbol, (ZERO, ZERO))
+            # Margin-Short: Erlös zählt wie beim Leerverkauf zum Cash, die offene Menge ist eine Verbindlichkeit
+            cash -= basis
+            long_value += spot * last + max(mqty, ZERO) * last
+            short_value += max(-mqty, ZERO) * last
+            net = spot + mqty
+            if net != 0:
+                avg = abs(basis / mqty) if mqty and not spot else last
+                positions[symbol] = Position(symbol, net, avg, last)
+        self._shorts = {s: -q for s, (q, _) in margin.items() if q < 0}
+        equity = cash + long_value - short_value
         start = self._start_equity if self._start_equity is not None else equity
+        free = sum((v for k, v in balances.items() if FIAT.get(k.upper()) == self.quote), ZERO)
         return AccountSnapshot(ts=self.clock(), currency=self.quote, cash=cents(cash), equity=cents(equity),
-                               long_value=cents(long_value), short_value=ZERO, realized_pnl=ZERO,
+                               long_value=cents(long_value), short_value=cents(short_value), realized_pnl=ZERO,
                                unrealized_pnl=ZERO, fees_paid=ZERO, financing_paid=ZERO, deposits=cents(start),
-                               buying_power=cents(cash), positions=positions, source="kraken-live")
+                               buying_power=cents(free), positions=positions, source="kraken-live")
 
     def min_qty(self, symbol: str) -> Decimal | None:
         """Kraken-Mindestmenge (ordermin) – kleinere Aufträge lehnt Kraken ab."""
@@ -228,9 +273,9 @@ class KrakenBroker(Broker):
             return None
         return max(D(info.get("ordermin", "0")) * price, D(info.get("costmin", "0")))
 
-    def test_order(self, symbol: str, side: str, qty: Decimal) -> tuple[bool, str]:
+    def test_order(self, symbol: str, side: str, qty: Decimal, margin: bool = False) -> tuple[bool, str]:
         """Auftrag von Kraken nur PRÜFEN lassen (validate=true): Schlüssel, Handelsrecht, Mindestmenge, Genauigkeit.
-        Es wird nichts gekauft oder verkauft."""
+        Mit ``margin`` als Short über Kraken-Margin. Es wird nichts gekauft oder verkauft."""
         try:
             info = self._pair_info(symbol)
         except (BrokerError, ValueError) as exc:
@@ -240,15 +285,24 @@ class KrakenBroker(Broker):
         ordermin = D(info.get("ordermin", "0"))
         if volume < ordermin:
             return False, f"Menge {volume} unter Kraken-Mindestmenge {ordermin} {symbol.split('-')[0]}"
+        data = {"pair": to_kraken(symbol), "type": side, "ordertype": "market", "volume": str(volume),
+                "validate": "true"}
+        if margin:
+            if not info.get("leverage_sell"):
+                return False, f"Kraken: {symbol} lässt sich nicht über Margin shorten"
+            data["leverage"] = MARGIN_LEVERAGE
         try:
-            result = self._private_raw("AddOrder", {"pair": to_kraken(symbol), "type": side, "ordertype": "market",
-                                                    "volume": str(volume), "validate": "true"})
+            result = self._private_raw("AddOrder", data)
         except (BrokerError, HttpError) as exc:
-            return False, str(exc)
+            hint = " – ist das Konto für Margin-Handel freigeschaltet?" if margin else ""
+            return False, f"{exc}{hint}"
         descr = (result.get("descr") or {}).get("order", "")
         if result.get("txid"):
             return False, "ACHTUNG: Kraken meldet eine Auftragsnummer – bitte Konto prüfen"
-        return True, f"Kraken hat den Testauftrag akzeptiert (nicht ausgeführt): {descr or f'{side} {volume} {symbol}'}"
+        kind = "Short-Testauftrag (Margin)" if margin else "Testauftrag"
+        return True, (f"Kraken hat den {kind} akzeptiert (nicht ausgeführt): {descr or f'{side} {volume} {symbol}'}"
+                      + (". Hinweis: Ob dein Konto Margin nutzen darf, prüft Kraken erst beim echten Auftrag."
+                         if margin else ""))
 
     # ------------------------------------------------------------------ Aufträge
     def submit_order(self, order: Order) -> Order:
@@ -270,6 +324,14 @@ class KrakenBroker(Broker):
             return order
         data = {"pair": to_kraken(order.symbol), "type": order.side.value, "ordertype": order.type.value,
                 "volume": str(volume), "userref": userref_for(order.id)}
+        if order.margin:
+            if not self.allow_short:
+                order.status = OrderStatus.REJECTED
+                order.reason = "Kraken: Short ist ausgeschaltet („Auf fallende Kurse setzen“ ankreuzen)"
+                return order
+            data["leverage"] = MARGIN_LEVERAGE
+            if order.side is Side.BUY:
+                data["reduce_only"] = "true"         # Eindecken: schließt nur den Short, eröffnet nie einen Hebel-Kauf
         if order.type is OrderType.LIMIT:
             dec = int(info.get("pair_decimals", 2))
             data["price"] = str(D(order.limit_price).quantize(Decimal(1).scaleb(-dec)))
@@ -381,12 +443,19 @@ class KrakenBroker(Broker):
         return out
 
     def close_all_positions(self) -> None:
-        """Not-Aus: alle offenen Aufträge stornieren und die von TRAID verwalteten Werte verkaufen."""
+        """Not-Aus: alle offenen Aufträge stornieren, die von TRAID verwalteten Werte verkaufen und Shorts eindecken."""
         self.cancel_all()
         snap = self.account()
+        shorts = dict(self._shorts)
         for symbol, pos in snap.positions.items():
             if self.managed and symbol not in self.managed:
                 continue                       # fremde Bestände im Konto nicht anfassen
-            order = Order(id=f"traid-flatten-{symbol}-{int(time.time())}", symbol=symbol, side=Side.SELL,
-                          qty=pos.qty, tag="notaus")
-            self.submit_order(order)
+            spot = pos.qty + shorts.get(symbol, ZERO)
+            if spot > 0:
+                self.submit_order(Order(id=f"traid-flatten-{symbol}-{int(time.time())}", symbol=symbol,
+                                        side=Side.SELL, qty=spot, tag="notaus"))
+        for symbol, qty in shorts.items():
+            if self.managed and symbol not in self.managed:
+                continue
+            self.submit_order(Order(id=f"traid-cover-{symbol}-{int(time.time())}", symbol=symbol, side=Side.BUY,
+                                    qty=qty, tag="notaus", margin=True))

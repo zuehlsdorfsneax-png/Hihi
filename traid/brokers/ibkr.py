@@ -194,7 +194,7 @@ class IBKRBroker(Broker):
                 return candidate
         return mapped
 
-    def test_order(self, symbol: str, side: str, qty: Decimal) -> tuple[bool, str]:
+    def test_order(self, symbol: str, side: str, qty: Decimal, margin: bool = False) -> tuple[bool, str]:
         """IBKR „What-If“: berechnet Gebühr und Margin-Wirkung, ohne den Auftrag zu senden."""
         mod = self._load()
         try:

@@ -139,9 +139,13 @@ class ConnectDialog(tk.Toplevel):
                 "Kraken hat KEIN Demokonto – zum Üben den Testbetrieb mit virtuellem Geld nutzen. Schlüssel unter "
                 "Kraken → Einstellungen → API erzeugen mit: Guthaben abfragen, Aufträge/Trades abfragen, Aufträge "
                 "erstellen und stornieren. NIEMALS „Auszahlen“ erlauben. TRAID handelt dort nur Krypto (BTC-EUR, "
-                "ETH-EUR …), ohne Hebel und Short, rund um die Uhr, mit der Supertrend-Regel (gemessen deutlich "
-                "besser als Halten). Start mit 10 €: Kraken verlangt je Auftrag ca. 3–4 € Mindestmenge – 10 € "
-                "reichen für Bitcoin und Ether. Gebühr 0,40 % je Auftrag.")).pack(anchor="w", pady=(6, 0))
+                "ETH-EUR …), ohne Hebel, rund um die Uhr, mit der Supertrend-Regel (gemessen deutlich besser als "
+                "Halten). Start mit 10 €: Kraken verlangt je Auftrag ca. 3–4 € Mindestmenge – 10 € reichen für "
+                "Bitcoin und Ether. Gebühr 0,40 % je Auftrag.\n"
+                "Short (auf fallende Kurse): unter Einstellungen „Auf fallende Kurse setzen“ ankreuzen. TRAID nutzt "
+                "dann Kraken-Margin – das Konto muss dafür freigeschaltet sein (Kraken → Konto → Margin). Leihgebühr "
+                "ca. 0,01–0,02 % alle 4 Stunden. Deine eigenen Coins werden dafür nie verkauft.")).pack(anchor="w",
+                                                                                                    pady=(6, 0))
         else:
             live = self.v_kind.get() == "live"
             key, secret = alpaca_keys(live)

@@ -141,6 +141,49 @@ Was geändert wurde:
 - Beides steht im Kassenbuch. Auch das Fortsetzen nach einem Absturz rechnet es korrekt nach.
 - **Budget-Deckel bei Broker-Konten:** Das bisherige Ergebnis von TRAID wird dauerhaft gespeichert (je Broker und Konto-Art). Ein Neustart „vergisst“ also keine Verluste. Anzeigen und zurücksetzen: *Einstellungen → Echtes Geld / Broker verbinden*.
 
+### Neu in Version 1.7: Short (auf fallende Kurse) – auch mit echtem Geld über Kraken
+
+**Einschalten:** *Einstellungen → Risiko* bzw. im Assistenten „Auf fallende Kurse setzen (Short)“ ankreuzen.
+
+**Was TRAID dann tut (gemessen die beste von über 20 getesteten Varianten):**
+- Short nur bei **Krypto**. Aktien und ETFs werden nie geshortet: Das war in jedem Test schlechter, z. B. Turbo 25 % statt 31 % pro Jahr.
+- Short nur, wenn der Kurs **unter dem von vor 12 Monaten** liegt, also in einem echten Abwärtsjahr wie 2018 oder 2022. Ohne diesen Filter shortete TRAID auch Rücksetzer mitten im Aufwärtstrend und verlor dabei, z. B. 2021 −42 % mit Bitcoin-Shorts.
+- Für Shorts eine **engere Stopp-Linie** (ATR × 2 statt × 3): Bei einer Gegenbewegung deckt TRAID schneller ein.
+- Ein laufender Short wird **nie aufgestockt**, nur verkleinert, wenn er durch steigende Kurse zu groß wird.
+- Die Leihgebühr von Kraken (ca. 0,01–0,02 % alle 4 Stunden) rechnet TRAID mit **25 % pro Jahr** ein: im Testbetrieb als Kosten, bei echtem Geld als Schätzung im TRAID-Budget.
+
+**Echtes Geld über Kraken-Margin:**
+1. Dein Kraken-Konto muss für Margin-Handel freigeschaltet sein. Kraken prüft dafür Wohnsitz und Verifizierungsstufe; in der EU gelten eigene Bedingungen. Der API-Schlüssel braucht keine zusätzlichen Rechte.
+2. **„Testauftrag prüfen“** lässt mit angekreuztem Short zusätzlich einen Short-Testauftrag prüfen (Kraken „validate“, nichts wird ausgeführt). Ob dein Konto Margin wirklich nutzen darf, meldet Kraken erst beim echten Auftrag. Lehnt Kraken ab, steht der Grund im Protokoll.
+3. TRAID eröffnet den Short als Margin-Verkauf mit Krakens kleinster Stufe (Parameter 2). Die Größe begrenzt TRAID selbst auf das Budget, also effektiv **ohne Hebel**. Eingedeckt wird mit einem Auftrag, der nur reduziert (`reduce_only`).
+4. **Deine eigenen Coins bleiben unberührt:** Die Short-Position liegt bei Kraken getrennt von deinem Bestand. TRAID verkauft dafür nie deine Bitcoin. Auch nach einem Neustart erkennt es seinen Short richtig, und der Not-Aus deckt nur TRAIDs Short ein.
+5. Mit 10 € geht es auch: Kraken verlangt für Margin dieselbe Mindestmenge (Bitcoin ≈ 0,00006 BTC).
+
+**Ehrliches Ergebnis** (Krypto pur BTC+ETH, Kraken-Gebühren und -Leihkosten, 10.000 € Start):
+
+| | ohne Short | mit Short |
+|---|---|---|
+| Live-Simulation 2018–2026 | 379.113 €, größter Rückgang −48 % | **477.093 €**, −48 % |
+| Live-Simulation 2019–2026 | **438.636 €**, −41 % | 409.168 €, −46 % |
+| Live-Simulation 2022–2026 | 24.097 €, −37 % | **42.193 €**, −42 % |
+| Backtest, Ø über 4 Krypto-Märkte | 57,0 % pro Jahr, Ø −46 % | 64,6 % pro Jahr, Ø −46 % |
+
+Short hilft in langen Abwärtsphasen (2018, 2022) und kostet in Boomjahren. Die größten Rückgänge werden eher etwas tiefer. Mit 9, 10, 11, 13 oder 15 statt 12 Monaten lag das Ergebnis zwischen 54 % und 64 % pro Jahr; der Vorteil hängt also stark vom Zeitfenster ab. **Kein sicherer Vorteil, daher Standard aus.**
+
+**Zwei Fehler gefunden und behoben**, beide hatten Short früher schlechter aussehen lassen:
+- Shorts wurden nur in ganzen Stücken eröffnet. Bei Bitcoin für 40.000 € kam mit 10.000 € also nie ein Short zustande. Krypto-Shorts gehen jetzt auch in Bruchteilen.
+- Ein laufender Short wurde nach jedem Kursrutsch aufgestockt, also tief nachverkauft. Im Corona-Crash im März 2020 kostete das viel.
+
+Außerdem behoben: Weitere eigene Coins im Konto hätten TRAIDs Positionsgröße bei Short oder Kauf blockiert, weil sie ins Gesamtrisiko eingerechnet wurden. Jetzt zählen nur TRAIDs eigene Positionen.
+
+**Hebel 100x für eine Woche?** Gemessen in `research/hebel_woche.py` an allen Wochen 2018–2026:
+- Bitcoin mit 100x: in **9 von 10 Wochen Totalverlust**, weil eine Gegenbewegung von 0,5 % reicht.
+- Beste Woche: aus 10 € wurden ca. 290 €.
+- Selbst wer die Richtung jeder Woche vorher kennt, verliert mit 100x in 78 % der Wochen alles.
+- Gewinne immer wieder voll eingesetzt: Ab 3x war das Geld irgendwann komplett weg.
+
+TRAID nutzt deshalb höchstens 2x (Turbo, mit Trendausstieg) und bei Kraken gar keinen Hebel.
+
 ### Neu in Version 1.6: echtes Geld ab 10 € (Kraken) und der Verbesserungsplan umgesetzt
 
 **Echtes Geld mit 10 € – so geht es:**
@@ -172,7 +215,7 @@ Warum Kraken und nicht IBKR für 10 €: Bei IBKR kostet ein Xetra-Auftrag minde
 | Krypto-ETNs für IBKR (VBTC.DE, ZETH.DE) | Turbo auch mit IBKR möglich | **übernommen** |
 | Steuer-Haltefrist für Krypto/Gold abwarten | wirkt praktisch nie (Supertrend hält selten 300+ Tage) | als Option, Standard aus |
 | Gewichtung nach Schwankung | Turbo 10,3 % statt 32,0 % p. a. | verworfen |
-| Short im Abwärtstrend | Turbo 15,5 % statt 32,0 % p. a. | verworfen |
+| Short im Abwärtstrend | Turbo 15,5 % statt 32,0 % p. a. | verworfen (ab 1.7 als Option nur für Krypto, s. oben) |
 | Kreditzins 4 % statt 7 % | Turbo 33,3 % statt 32,0 % p. a. | nur Info (Simulation rechnet vorsichtig) |
 | Supertrend auch für „Ausgewogen“/„Mehr Wachstum“ | deutlich schlechter als der Autopilot | verworfen |
 
@@ -444,7 +487,7 @@ Alles unter **Einstellungen → Handel** und **Risiko**:
 | Wunsch | Einstellung |
 |---|---|
 | Nur kaufen und verkaufen (normal) | Hebel `1`, Leerverkauf aus |
-| Short / Leerverkauf | „Short-Positionen erlauben“; Strategien gehen dann bei Verkaufssignal Short statt in Cash |
+| Short / Leerverkauf | „Short-Positionen erlauben“; Strategien gehen dann bei Verkaufssignal Short statt in Cash. Im Autopilot: „Auf fallende Kurse setzen“ – dort nur Krypto im Abwärtsjahr (Abschnitt „Neu in Version 1.7“) |
 | Hebel | „Hebel (gewünscht)“ z. B. `2` **und** Risiko → „Max. Hebel“ ≥ 2, „Max. Position“ ≥ 2 |
 | Daytrading | Handelsstil *Daytrading*, Intervall 1m–15m: keine neuen Positionen X min vor Schluss, Glattstellen Y min vor Schluss |
 | Swing | Handelsstil *Swing*: Positionen über Nacht halten |
@@ -452,7 +495,7 @@ Alles unter **Einstellungen → Handel** und **Risiko**:
 | Nur manuell | Strategie *Nur manuell (keine Automatik)* |
 
 So rechnet der Simulator:
-- **Short:** Der Verkaufserlös wird gutgeschrieben, die Position ist eine Verbindlichkeit. Es fällt täglich eine Leihgebühr an (Standard 3 % p. a.).
+- **Short:** Der Verkaufserlös wird gutgeschrieben, die Position ist eine Verbindlichkeit. Es fällt täglich eine Leihgebühr an (Standard 3 % p. a., bei Krypto-Shorts im Autopilot 25 % p. a. wie Kraken-Margin). Ein laufender Short wird nie aufgestockt, nur verkleinert.
 - **Hebel:** Das Cash wird negativ (Kredit), dafür fallen Sollzinsen an (Standard 7 % p. a.). Fällt das Eigenkapital unter die Mindestmarge (Standard 25 % des Brutto-Exposures), schließt ein **Margin Call** alle Positionen.
 - Jede Ausführung zahlt Gebühr (Profile: Trade Republic, Scalable, comdirect, IBKR, Alpaca), halben Spread und Slippage.
 - **Cash-Konto (Hebel 1):** Kaufgebühr und Verkaufsreserve werden vorher eingeplant. Beispiel aus dem Fahrplan: 10 € Start, 1 € Gebühr → Kauf für 8 €.
@@ -515,7 +558,7 @@ Hinweis: Der IBKR-Adapter folgt der dokumentierten `ib_async`-API. Er konnte ohn
 ### Kraken (Krypto, echtes Geld)
 1. Kraken-Konto mit verifizierter Identität. Unter *Einstellungen → API* einen Schlüssel erzeugen: Guthaben abfragen, Aufträge und Trades abfragen, Aufträge erstellen/ändern, Aufträge stornieren. **Kein** Auszahlungsrecht.
 2. In TRAID *Echtes Geld / Broker verbinden → Kraken*, Schlüssel eintragen, Budget-Deckel und max. Orderwert setzen, „Verbindung testen“ (liest nur Guthaben).
-3. Kraken hat kein Demokonto: vorher im Testbetrieb mit Krypto-Häkchen üben. TRAID handelt dort nur Krypto in Euro (BTC-EUR, ETH-EUR …), long, ohne Hebel, rund um die Uhr. Mindestmengen von Kraken (z. B. 0,00005 BTC) werden vor dem Senden geprüft.
+3. Kraken hat kein Demokonto: vorher im Testbetrieb mit Krypto-Häkchen üben. TRAID handelt dort nur Krypto in Euro (BTC-EUR, ETH-EUR …), ohne Hebel, rund um die Uhr; mit „Auf fallende Kurse setzen“ auch Short über Kraken-Margin (Konto muss dafür freigeschaltet sein, s. „Neu in Version 1.7“). Mindestmengen von Kraken (z. B. 0,00005 BTC) werden vor dem Senden geprüft.
 4. Hinweis: Die Kraken-Anbindung folgt der offiziellen REST-Dokumentation (Signatur gegen das Beispiel der Doku geprüft). Ohne Kraken-Konto konnte sie nur mit nachgebildeten Antworten getestet werden – **erst mit einem kleinen Budget-Deckel beginnen.**
 
 ### Alpaca (US-Aktien)

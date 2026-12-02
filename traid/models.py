@@ -121,6 +121,7 @@ class Order:
     stop_triggered: bool = False
     updated_at: datetime | None = None
     ref_price: Decimal | None = None      # Kurs zum Entscheidungszeitpunkt (für Slippage-Auswertung)
+    margin: bool = False                  # Short-Seite (eröffnen/aufstocken/eindecken) – Kraken: über Margin
 
     @property
     def remaining(self) -> Decimal:

@@ -368,7 +368,12 @@ class Controller:
             if minq and qty < minq:
                 qty = minq
             ok, msg = broker.test_order(symbol, "buy", qty)
-            return ok, msg + f"  (≈ {budget:.2f} € zu {price})"
+            msg += f"  (≈ {budget:.2f} € zu {price})"
+            if ok and eff.trading.allow_short and eff.broker == "kraken":
+                # Short über Kraken-Margin zusätzlich prüfen lassen
+                ok, short_msg = broker.test_order(symbol, "sell", qty, margin=True)
+                msg += f"\n{short_msg}"
+            return ok, msg
         except Exception as exc:
             return False, f"Testauftrag fehlgeschlagen: {exc}"
         finally:

@@ -87,6 +87,8 @@ def run(setname, symbols, market, start, spec):
         cfg.fee_profile = "kraken"
     if "margin" in ov:
         cfg.financing.margin_rate_pa = ov.pop("margin")
+    if "borrow" in ov:
+        cfg.financing.borrow_rate_pa = ov.pop("borrow")
     if ov.pop("taxhold", 0):
         cfg.tax.hold_for_tax_free = True
     lev = ov.pop("lev", 1.0)

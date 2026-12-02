@@ -70,6 +70,11 @@ class Broker(ABC):
         """Kleinste handelbare Stückzahl für ``symbol`` (None = keine bekannte Grenze)."""
         return None
 
-    def test_order(self, symbol: str, side: str, qty: Decimal) -> tuple[bool, str]:
+    def short_positions(self) -> dict[str, Decimal] | None:
+        """Short-Positionen getrennt von Spot-Beständen (Symbol -> Menge, positiv). None = der Broker meldet nur
+        Netto-Positionen (Short = negative Menge), z. B. IBKR, Alpaca, Simulator."""
+        return None
+
+    def test_order(self, symbol: str, side: str, qty: Decimal, margin: bool = False) -> tuple[bool, str]:
         """Auftrag nur PRÜFEN lassen, nicht ausführen (Schlüssel, Rechte, Mindestmenge)."""
         return False, f"{self.name}: Testauftrag ohne Ausführung wird von diesem Broker nicht unterstützt"

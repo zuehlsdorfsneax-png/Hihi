@@ -379,7 +379,7 @@ class SettingsView(View):
         f, fr = section("Handel")
         combo(f, fr, "style", "Handelsstil", list(STYLES.values()))
         entry(f, fr, "leverage", "Hebel (gewünscht)", "1 = ohne Kredit; max. siehe Risiko")
-        check(f, fr, "short", "Leerverkauf", "Short-Positionen erlauben", "Broker muss Short freigeben")
+        check(f, fr, "short", "Leerverkauf", "Short-Positionen erlauben", "Broker muss Short freigeben (Kraken: Margin)")
         check(f, fr, "fractional", "Bruchstücke", "Bruchteile von Aktien erlauben")
         entry(f, fr, "poll", "Abfrageintervall (s)", "Wie oft neue Kurse geholt werden")
         entry(f, fr, "flatten", "Glattstellen vor Schluss (min)", "nur Daytrading")

@@ -1,5 +1,28 @@
 # Änderungen
 
+## 1.7.0 – 02.12.2026 – Short (auf fallende Kurse), auch über Kraken-Margin
+- **Short für Krypto verbessert und gemessen:**
+  - nur im Abwärtsjahr (Kurs unter dem von vor 12 Monaten)
+  - eigene engere Short-Linie (ATR × 2)
+  - Aktien/ETFs nie short
+  - Leihgebühr 25 % p. a. eingerechnet
+  - Live-Simulation Krypto 2022–2026: 42.193 € statt 24.097 €; 2018–2026: 477.093 € statt 379.113 €; 2019–2026: 409.168 € statt 438.636 €
+  - Kein sicherer Vorteil, Standard aus.
+- **Kraken-Margin:**
+  - Short-Aufträge mit `leverage=2` (effektiv 1x, TRAID begrenzt die Größe), Eindecken mit `reduce_only`
+  - Margin-Positionen getrennt vom Spot-Bestand (eigene Coins werden nie verkauft)
+  - Not-Aus deckt nur TRAIDs Shorts ein; Short-Testauftrag im Verbindungsdialog
+  - Leihgebühr wird im TRAID-Budget geschätzt
+- **Fehler behoben:**
+  - Krypto-Shorts nur in ganzen Stücken (Bitcoin-Short mit kleinem Konto unmöglich)
+  - laufender Short wurde nach Kursrutschen aufgestockt
+  - eigene Coins im Konto blockierten die Positionsgröße von TRAID
+  - Kauf neben offenem Short konnte das erlaubte Gesamtrisiko überschreiten
+- Forschung:
+  - `research/hebel_woche.py` (Hebel bis 100x für eine Woche)
+  - `turbo.py` mit Overlay `borrow=`
+  - `replay.py --short`
+
 ## 1.6.0 – 02.12.2026 – Echtes Geld ab 10 € und Verbesserungsplan
 - **Kraken mit 10 €:**
   - echte Kraken-Schnittstelle geprüft (Kurse, Mindestmengen, Fehlerformate)

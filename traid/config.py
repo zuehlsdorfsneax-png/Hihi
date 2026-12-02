@@ -195,11 +195,18 @@ ASSET_CLASSES: dict[str, dict] = {
                "text": "Selbst gesuchte Aktien/ETFs – Einstellungen → „Wert suchen …“.", "symbols": []},
 }
 
+#: Short bei Krypto (research/turbo.py, README „Neu in Version 1.7“): nur im Abwärtsjahr (Kurs unter dem von vor
+#: 12 Monaten), eigene engere Short-Linie (ATR × 2), Aktien/ETFs nie short. Gemessen mit Kraken-Leihkosten 25 % p. a.
+SHORT_PARAMS = {"short_mom": 365, "short_mult": 2.0, "short_crypto": 1}
+#: Geschätzte Leihgebühr für Krypto-Shorts (Kraken-Margin: 0,01–0,02 % je 4 Stunden ≈ 22–44 % pro Jahr)
+CRYPTO_BORROW_PA = 0.25
+
 #: Krypto über Xetra-ETNs für Broker ohne Krypto-Direkthandel (IBKR)
 CRYPTO_ETN = {"BTC-EUR": "VBTC.DE", "ETH-EUR": "ZETH.DE"}
 
 RISK_FLAGS = {
-    "allow_short": ("Auf fallende Kurse setzen (Short)", "Gewinn bei fallenden Kursen, Verlust theoretisch unbegrenzt."),
+    "allow_short": ("Auf fallende Kurse setzen (Short)",
+                    "Krypto: Gewinn auch im Abwärtsmarkt; Leihgebühren, Verlust theoretisch unbegrenzt."),
     "allow_leverage": ("Hebel bis 2x", "Doppelte Gewinne und Verluste, Kreditzinsen; Zwangsverkauf möglich."),
     "short_term": ("Auch kurzfristige Strategien", "Mehr Käufe/Verkäufe; in Tests meist schlechter nach Kosten."),
 }
@@ -243,7 +250,10 @@ PROTECTION_OPTIONS = {
 }
 
 FLAG_FACTS = {
-    "allow_short": "Test mit riskanten Werten: kein Vorteil (12,4 % statt 12,5 % pro Jahr), nur mehr Handel.",
+    "allow_short": ("Nur Krypto und nur im Abwärtsjahr (Kurs unter dem von vor 12 Monaten), bei Kraken über "
+                    "Margin; Leihgebühr ca. 25 % pro Jahr eingerechnet. Live-Simulation Krypto 2022–2026: 42.193 € "
+                    "statt 24.097 €, aber 2019–2026: 409.168 € statt 438.636 € – kein sicherer Vorteil. "
+                    "Aktien/ETFs werden nie geshortet (gemessen schlechter)."),
     "allow_leverage": "Test: 16,3 % statt 12,5 % pro Jahr – aber Einbruch −51 % statt −28 % und 13.125 € Kreditzinsen.",
     "short_term": "Test: nur 6,1 % statt 12,5 % pro Jahr, Einbruch −43 % statt −28 %. Nicht empfohlen.",
 }
@@ -462,8 +472,8 @@ class AppConfig:
                 errors.append("Kraken handelt rund um die Uhr – Markt '24/7' wählen")
             if any("-" not in s for s in self.symbols):
                 errors.append("Kraken handelt nur Krypto (z. B. BTC-EUR, ETH-EUR)")
-            if self.trading.allow_short or self.trading.leverage > 1:
-                errors.append("Kraken: TRAID handelt dort nur ohne Short und ohne Hebel")
+            if self.trading.leverage > 1:
+                errors.append("Kraken: TRAID handelt dort ohne Hebel (Short über Kraken-Margin ist möglich)")
         return errors
 
 
@@ -479,7 +489,7 @@ def effective_config(cfg: AppConfig) -> AppConfig:
         preset = PRESETS["usa"]          # Alpaca handelt nur US-Werte
         eff.symbols, eff.market, eff.currency = list(preset["symbols"]), "NYSE", "USD"
     elif cfg.broker == "kraken":
-        # Kraken: nur Krypto, rund um die Uhr, ohne Short/Hebel, Kraken-Gebühren
+        # Kraken: nur Krypto, rund um die Uhr, ohne Hebel (Short über Margin), Kraken-Gebühren
         crypto = [s for s in autopilot_symbols(ap, cfg.custom_assets) if "-" in s] or \
             list(ASSET_CLASSES["krypto"]["symbols"])
         eff.symbols, eff.market, eff.currency = crypto, "24/7", "EUR"
@@ -503,7 +513,7 @@ def effective_config(cfg: AppConfig) -> AppConfig:
         # 14,6 % statt −3,6 % bzw. −8,1 %. Faire Live-Simulation mit Vorgeschichte (research/replay.py): Turbo-Korb
         # 2022–26 20.756 € statt 7.667 € (Autopilot), Krypto pur 24.097 € statt 5.192 €; „Auch mal Risiko“ gleiche
         # Rendite bei halb so tiefem Einbruch.
-        eff.strategy = StrategyConfig("supertrend", {})
+        eff.strategy = StrategyConfig("supertrend", dict(SHORT_PARAMS) if ap.allow_short else {})
     if cfg.broker == "ibkr":
         # IBKR handelt keine Krypto-Direktanlagen: stattdessen Xetra-ETNs in Euro (gleicher Kursverlauf, Börsenzeiten)
         eff.symbols = list(dict.fromkeys(CRYPTO_ETN.get(s, s) for s in eff.symbols))
@@ -513,7 +523,11 @@ def effective_config(cfg: AppConfig) -> AppConfig:
         eff.trading.protection_multiplier = round((2 - p) / p, 2)   # erst ab halbem Weg zur Grenze umschichten
         eff.trading.protection_window_days = 365
         eff.trading.safe_symbol = ""                               # geschützter Teil bleibt Cash (s. README)
-    eff.trading.allow_short = bool(ap.allow_short) and cfg.broker != "kraken"
+    eff.trading.allow_short = bool(ap.allow_short)
+    from .market_calendar import trades_around_the_clock
+    if eff.trading.allow_short and any(trades_around_the_clock(s) for s in eff.symbols):
+        # Krypto-Short über Margin: realistische Leihgebühr statt der Aktien-Leihgebühr (3 %)
+        eff.financing.borrow_rate_pa = max(eff.financing.borrow_rate_pa, CRYPTO_BORROW_PA)
     if ap.allow_leverage and cfg.broker != "kraken":
         eff.trading.leverage = 2.0
         eff.risk.max_leverage = max(eff.risk.max_leverage, 2.0)

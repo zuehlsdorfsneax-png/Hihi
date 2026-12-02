@@ -51,11 +51,13 @@ Sortiert nach erwartetem Nutzen. Jede Idee wird gemessen und nur übernommen, we
 | 2 | ✅ als Option (Einstellungen → Steuern „Haltefrist abwarten“), Standard aus – wirkt bei Supertrend praktisch nie |
 | 3 | ❌ verworfen – Turbo 10,3 % statt 32,0 % pro Jahr |
 | 4 | ✅ umgesetzt – „Auch mal Risiko“ mit Supertrend: in der fairen Live-Simulation gleiche Rendite wie der Autopilot (2019–26: 38.660 € statt 38.404 €), aber nur −16 % statt −39 % größter Rückgang |
-| 5 | ❌ verworfen – Turbo 15,5 % statt 32,0 % pro Jahr |
+| 5 | ❌ für Turbo verworfen (15,5 % statt 32,0 % pro Jahr). ✅ Ab 1.7 als Option nur für Krypto im Abwärtsjahr, auch mit Kraken-Margin: Live-Simulation 2022–26 42.193 € statt 24.097 €, 2019–26 aber 409.168 € statt 438.636 € – kein sicherer Vorteil, Standard aus |
 | 6 | ℹ️ gemessen – 4 % statt 7 % Kreditzins: 33,3 % statt 32,0 %; Simulation rechnet weiter vorsichtig |
 | 7 | ✅ Kraken-Gebührenprofil, Mindestmengen vor dem Senden, kein „Staub“ |
 | 8 | ✅ IBKR: Krypto über Xetra-ETNs (VBTC.DE, ZETH.DE) |
 | + | ✅ Echtgeld ab 10 € über Kraken, nur eigene Bestände, Testauftrag ohne Ausführung |
+
+Hebel 100x für eine Woche (`research/hebel_woche.py`): Bitcoin in 9 von 10 Wochen Totalverlust, auch mit perfekter Richtungsvorhersage in 78 %. Nicht eingebaut.
 
 Bewusst **nicht** weiterverfolgt (gemessen schlechter): Daytrading und kurzfristige Regeln nach Kosten, KI-Modelle (logistische Regression, Gradient Boosting), Hebel ohne Trendfilter, Halten mit 2-fachem Hebel.
 
