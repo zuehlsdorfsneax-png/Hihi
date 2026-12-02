@@ -72,6 +72,13 @@ class ReplayProvider(DataProvider):
 
 
 def build(preset: str, savings: float):
+    if preset == "krypto":                     # Krypto pur (wie Kraken): BTC + ETH, Kraken-Gebühren
+        cfg = AppConfig(starting_cash=10000.0, fee_profile="kraken")
+        cfg.autopilot.assets = ["krypto"]
+        cfg.savings.amount = savings
+        eff = effective_config(cfg)
+        eff.fee_profile = "kraken"
+        return eff
     p = RISK_PRESETS[preset]
     cfg = AppConfig(starting_cash=10000.0, fee_profile="trade_republic")
     cfg.autopilot.assets = list(p["assets"])
@@ -108,10 +115,16 @@ def main():
     ap.add_argument("--neustart", action="store_true")
     ap.add_argument("--backtest", action="store_true", help="zusätzlich Backtest über denselben Zeitraum")
     ap.add_argument("--verlauf", action="store_true", help="monatlich Depotwert/Cash-Anteil live vs. Backtest")
+    ap.add_argument("--strategie", default="", help="Strategie erzwingen, z. B. autopilot:aggressive=1 oder supertrend")
     a = ap.parse_args()
     start = datetime.fromisoformat(a.start).replace(tzinfo=UTC)
     end = datetime.fromisoformat(a.end).replace(hour=23, tzinfo=UTC)
     eff = build(a.preset, a.sparplan)
+    if a.strategie:
+        from traid.config import StrategyConfig
+        name, _, ps = a.strategie.partition(":")
+        params = {k: (float(v) if "." in v else int(v)) for k, v in (kv.split("=") for kv in ps.split(",") if kv)}
+        eff.strategy = StrategyConfig(name, params)
     bars = load(eff, Path(a.data), start, end)
     clock = {"now": start + timedelta(hours=7)}
     cals = {"de": make_calendar(AppConfig(market="XETRA")), "us": make_calendar(AppConfig(market="NYSE"))}
@@ -171,6 +184,12 @@ def main():
           f"Gewinnsicherung {eff.trading.protection}, Sparplan {a.sparplan} €/Monat")
     print(f"Einzahlungen {deposits} €, Depotwert {snap.equity} € (x{growth:.2f}, ca. {(growth ** (1 / years) - 1) * 100:.1f} % "
           f"p. a. ohne Zeitgewichtung), Gebühren {snap.fees_paid} €, Zinsen {snap.financing_paid} €")
+    curve = [float(v) for _, v in store.equity_curve(run_id)]
+    peak, mdd = 0.0, 0.0
+    for v in curve:
+        peak = max(peak, v)
+        mdd = max(mdd, (peak - v) / peak if peak else 0.0)
+    print(f"Größter Rückgang (live): −{mdd * 100:.1f} %")
     print(f"Ausführungen {len(store.fill_rows(run_id))}, Aufträge {len(orders)}, abgelehnt {len(rejected)}")
     for o in rejected[:8]:
         print("   abgelehnt:", o.created_at.date(), o.symbol, o.side.value, o.reason[:100])

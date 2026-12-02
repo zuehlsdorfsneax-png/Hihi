@@ -131,6 +131,8 @@ class TaxConfig:
     allowance: float = 1000.0            # Sparerpauschbetrag (Verheiratete 2.000 €), bereits genutzt -> kleiner
     church_rate: float = 0.0             # Kirchensteuer: 0, 0,08 (BY/BW) oder 0,09
     partial_exemption: bool = True       # Teilfreistellung Aktien-ETFs 30 %
+    #: Krypto/Gold: Verkauf mit Gewinn kurz vor Ablauf der 1-Jahres-Frist aufschieben (danach steuerfrei)
+    hold_for_tax_free: bool = False
 
 
 @dataclass
@@ -187,11 +189,14 @@ ASSET_CLASSES: dict[str, dict] = {
                      "text": "SAP, Siemens, Allianz, Telekom, Munich Re – einzelne Firmen können stark fallen.",
                      "symbols": ["SAP.DE", "SIE.DE", "ALV.DE", "DTE.DE", "MUV2.DE"]},
     "krypto": {"name": "Krypto (Bitcoin, Ether)", "level": "sehr riskant", "stars": 5,
-               "text": "Extreme Schwankungen (−70 % kamen vor). Gehandelt zu Xetra-Zeiten.",
+               "text": "Extreme Schwankungen (−70 % kamen vor). Gehandelt rund um die Uhr (IBKR: Xetra-ETNs).",
                "symbols": ["BTC-EUR", "ETH-EUR"]},
     "eigene": {"name": "Eigene Werte (aus der Suche)", "level": "riskant", "stars": 4,
                "text": "Selbst gesuchte Aktien/ETFs – Einstellungen → „Wert suchen …“.", "symbols": []},
 }
+
+#: Krypto über Xetra-ETNs für Broker ohne Krypto-Direkthandel (IBKR)
+CRYPTO_ETN = {"BTC-EUR": "VBTC.DE", "ETH-EUR": "ZETH.DE"}
 
 RISK_FLAGS = {
     "allow_short": ("Auf fallende Kurse setzen (Short)", "Gewinn bei fallenden Kursen, Verlust theoretisch unbegrenzt."),
@@ -221,9 +226,11 @@ PRESET_FACTS = {
     "sicher": "Test 2018–2026: Autopilot 4,9 % pro Jahr, größter Einbruch −6 % (einfach Halten: 4,5 %, −12 %).",
     "ausgewogen": "Test 2018–2026: Autopilot 9,3 % pro Jahr, größter Einbruch −14 % (einfach Halten: 8,0 %, −19 %).",
     "wachstum": "Test 2018–2026: Autopilot 8,5 % pro Jahr, größter Einbruch −28 % (einfach Halten: 11,7 %, −35 %).",
-    "riskant": "Test 2018–2026: Autopilot 12,5 % pro Jahr, größter Einbruch −28 % (einfach Halten: 16,2 %, −38 %).",
-    "turbo": ("Test 2018–2026: 32,8 % pro Jahr, größter Einbruch −30 % (Halten: 16,7 %, −40 %); in 22 % aller "
-              "3-Monats-Zeiträume ≥ +20 %. Nur 2022–2026 (mit Krypto-Crash): 11,7 % pro Jahr, −27 % (Halten: "
+    "riskant": ("Live-Simulation 2019–2026: 10.000 € → 38.660 € bei −16 % größtem Rückgang (vorheriger Autopilot: "
+                "38.404 €, −39 %); 2022–2026: 15.101 €, −14 % (Autopilot 15.551 €, −26 %). Gleiche Rendite, "
+                "halb so tiefe Einbrüche – Supertrend-Regel, weil Krypto dabei ist."),
+    "turbo": ("Test 2018–2026: 32,0 % pro Jahr, größter Einbruch −28 % (Halten: 16,7 %, −40 %); in 20 % aller "
+              "3-Monats-Zeiträume ≥ +20 %. Nur 2022–2026 (mit Krypto-Crash): 16,7 % pro Jahr, −23 % (Halten: "
               "8,1 %, −30 %), ≥ +20 % in 13 % der 3-Monats-Zeiträume. Keine Vorhersage."),
 }
 #: Gewinnsicherung (TIPP mit Umschichtung ab halbem Weg zur Grenze), gemessen auf 12 Märkten 2000–2026
@@ -472,10 +479,11 @@ def effective_config(cfg: AppConfig) -> AppConfig:
         preset = PRESETS["usa"]          # Alpaca handelt nur US-Werte
         eff.symbols, eff.market, eff.currency = list(preset["symbols"]), "NYSE", "USD"
     elif cfg.broker == "kraken":
-        # Kraken: nur Krypto, rund um die Uhr, ohne Short/Hebel
+        # Kraken: nur Krypto, rund um die Uhr, ohne Short/Hebel, Kraken-Gebühren
         crypto = [s for s in autopilot_symbols(ap, cfg.custom_assets) if "-" in s] or \
             list(ASSET_CLASSES["krypto"]["symbols"])
         eff.symbols, eff.market, eff.currency = crypto, "24/7", "EUR"
+        eff.fee_profile = "kraken"
     elif ap.assets and autopilot_symbols(ap, cfg.custom_assets):
         eff.symbols = autopilot_symbols(ap, cfg.custom_assets)
         eff.market, eff.currency = "XETRA", "EUR"
@@ -488,10 +496,17 @@ def effective_config(cfg: AppConfig) -> AppConfig:
     if risky and ap.assets:
         params["aggressive"] = 1              # wer Risiko ankreuzt, will Rendite – Schwankung bewusst in Kauf
     eff.strategy = StrategyConfig("autopilot", params)
-    if is_turbo(ap):
-        # Turbo: feste Regel statt Strategiewechsel – das Hin und Her des Autopiloten kostete in
-        # schwankungsreichen Körben am meisten Rendite (gemessen, README Abschnitt 2d)
+    with_crypto = cfg.broker == "kraken" or "krypto" in ap.assets
+    if is_turbo(ap) or with_crypto:
+        # Turbo und jeder Korb mit Krypto (auch Kraken): feste Supertrend-Regel statt Strategiewechsel. Gemessen:
+        # BTC+ETH mit Kraken-Gebühren 2017–2026 60 % statt 30 % (Halten) bzw. 29 % (Autopilot) pro Jahr, ab 2022
+        # 14,6 % statt −3,6 % bzw. −8,1 %. Faire Live-Simulation mit Vorgeschichte (research/replay.py): Turbo-Korb
+        # 2022–26 20.756 € statt 7.667 € (Autopilot), Krypto pur 24.097 € statt 5.192 €; „Auch mal Risiko“ gleiche
+        # Rendite bei halb so tiefem Einbruch.
         eff.strategy = StrategyConfig("supertrend", {})
+    if cfg.broker == "ibkr":
+        # IBKR handelt keine Krypto-Direktanlagen: stattdessen Xetra-ETNs in Euro (gleicher Kursverlauf, Börsenzeiten)
+        eff.symbols = list(dict.fromkeys(CRYPTO_ETN.get(s, s) for s in eff.symbols))
     if ap.protection > 0:
         p = float(ap.protection)
         eff.trading.protection = p

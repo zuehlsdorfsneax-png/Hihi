@@ -57,6 +57,8 @@ FEE_PROFILES: dict[str, FeeProfile] = {
                    pct=D("0.0005"), minimum=D("1.25"), note="Börsen-/Drittkosten zusätzlich."),
         FeeProfile("ibkr_fixed", "Interactive Brokers – Fixpreis 0,05 % (min 3 €)",
                    pct=D("0.0005"), minimum=D("3.00")),
+        FeeProfile("kraken", "Kraken Pro – 0,40 % je Auftrag (Krypto)", pct=D("0.004"),
+                   note="Taker-Gebühr der untersten Stufe; Maker 0,25 %, bei mehr Monatsvolumen günstiger."),
         FeeProfile("alpaca", "Alpaca – US-Aktien provisionsfrei",
                    note="Regulatorische Gebühren beim Verkauf nicht modelliert."),
     ]

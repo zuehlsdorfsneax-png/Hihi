@@ -216,6 +216,40 @@ class KrakenBroker(Broker):
                                unrealized_pnl=ZERO, fees_paid=ZERO, financing_paid=ZERO, deposits=cents(start),
                                buying_power=cents(cash), positions=positions, source="kraken-live")
 
+    def min_qty(self, symbol: str) -> Decimal | None:
+        """Kraken-Mindestmenge (ordermin) – kleinere Aufträge lehnt Kraken ab."""
+        return D(self._pair_info(symbol).get("ordermin", "0")) or None
+
+    def min_value(self, symbol: str) -> Decimal | None:
+        """Mindestauftrag in Euro zum aktuellen Kurs (Mindestmenge × Kurs, mindestens costmin)."""
+        info = self._pair_info(symbol)
+        price = self._prices([symbol]).get(symbol)
+        if price is None:
+            return None
+        return max(D(info.get("ordermin", "0")) * price, D(info.get("costmin", "0")))
+
+    def test_order(self, symbol: str, side: str, qty: Decimal) -> tuple[bool, str]:
+        """Auftrag von Kraken nur PRÜFEN lassen (validate=true): Schlüssel, Handelsrecht, Mindestmenge, Genauigkeit.
+        Es wird nichts gekauft oder verkauft."""
+        try:
+            info = self._pair_info(symbol)
+        except (BrokerError, ValueError) as exc:
+            return False, str(exc)
+        step = Decimal(1).scaleb(-int(info.get("lot_decimals", 8)))
+        volume = D(qty).quantize(step, rounding=ROUND_DOWN)
+        ordermin = D(info.get("ordermin", "0"))
+        if volume < ordermin:
+            return False, f"Menge {volume} unter Kraken-Mindestmenge {ordermin} {symbol.split('-')[0]}"
+        try:
+            result = self._private_raw("AddOrder", {"pair": to_kraken(symbol), "type": side, "ordertype": "market",
+                                                    "volume": str(volume), "validate": "true"})
+        except (BrokerError, HttpError) as exc:
+            return False, str(exc)
+        descr = (result.get("descr") or {}).get("order", "")
+        if result.get("txid"):
+            return False, "ACHTUNG: Kraken meldet eine Auftragsnummer – bitte Konto prüfen"
+        return True, f"Kraken hat den Testauftrag akzeptiert (nicht ausgeführt): {descr or f'{side} {volume} {symbol}'}"
+
     # ------------------------------------------------------------------ Aufträge
     def submit_order(self, order: Order) -> Order:
         if order.type not in (OrderType.MARKET, OrderType.LIMIT):

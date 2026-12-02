@@ -34,7 +34,12 @@ SETS = [
 ] + [(f"P:{k}", None, "XETRA", "2018-01-02") for k in RISK_PRESETS] + [
     ("P:turbo 18-21", None, "XETRA", "2018-01-02|2021-12-31"), ("P:turbo 21-26", None, "XETRA", "2021-01-04|2026-12-01"),
     ("P:turbo ab 2022", None, "XETRA", "2022-01-03|2026-12-01"), ("P:ausgewogen ab 2022", None, "XETRA", "2022-01-03|2026-12-01"),
-    ("P:riskant ab 2022", None, "XETRA", "2022-01-03|2026-12-01")]
+    ("P:riskant ab 2022", None, "XETRA", "2022-01-03|2026-12-01"),
+    ("P:sicher ab 2022", None, "XETRA", "2022-01-03|2026-12-01"),
+    ("P:wachstum ab 2022", None, "XETRA", "2022-01-03|2026-12-01"),
+    ("Krypto BTC+ETH 2017", ["BTC-EUR", "ETH-EUR"], "24/7", None),
+    ("Krypto BTC+ETH ab 2022", ["BTC-EUR", "ETH-EUR"], "24/7", "2022-01-03|2026-12-01"),
+    ("Krypto BTC+ETH+SOL 2020", ["BTC-EUR", "ETH-EUR", "SOL-EUR"], "24/7", None)]
 
 
 def parse(spec):
@@ -74,10 +79,16 @@ def run(setname, symbols, market, start, spec):
         c2 = AppConfig(); c2.autopilot = ap; eff = effective_config(c2)
         symbols = eff.symbols
         if name == "preset":
-            name, params = eff.strategy.name, dict(eff.strategy.params)
+            name, params = eff.strategy.name, {**eff.strategy.params, **params}
         elif name == "autopilot":
             params = {**{k: v for k, v in eff.strategy.params.items() if eff.strategy.name == "autopilot"}, **params}
     cfg.risk.max_drawdown_pct = 1.0; cfg.risk.max_daily_loss_pct = 1.0; cfg.risk.max_orders_per_day = 1000
+    if ov.pop("kraken", 0):
+        cfg.fee_profile = "kraken"
+    if "margin" in ov:
+        cfg.financing.margin_rate_pa = ov.pop("margin")
+    if ov.pop("taxhold", 0):
+        cfg.tax.hold_for_tax_free = True
     lev = ov.pop("lev", 1.0)
     if lev > 1:
         cfg.trading.leverage = lev; cfg.risk.max_leverage = lev; cfg.risk.max_position_pct = lev
@@ -87,7 +98,7 @@ def run(setname, symbols, market, start, spec):
         setattr(cfg.trading, k, v)
     if cfg.trading.protection > 0:
         cfg.trading.protection_multiplier = round((2 - cfg.trading.protection) / cfg.trading.protection, 2)
-    if spec.startswith("preset") and eff is not None:
+    if spec.split("|")[0].startswith("preset") and eff is not None:
         cfg.trading.leverage, cfg.risk.max_leverage = eff.trading.leverage, eff.risk.max_leverage
         cfg.risk.max_position_pct = eff.risk.max_position_pct
         cfg.trading.protection = eff.trading.protection
@@ -106,12 +117,22 @@ def run(setname, symbols, market, start, spec):
     eng = TradingEngine(cfg, make_sim_broker(cfg, cal), None, create_strategy(name, params), store=None, calendar=cal)
     r = eng.run_backtest(bars)
     m = r.metrics
+    # nach Steuern (Schätzung): Abgeltungsteuer je Jahr + kurzfristige Krypto/Gold-Gewinne mit 35 % pers. Satz
+    from traid.tax import TaxCalculator
+    rows = [{"ts": f.ts.isoformat(), "symbol": f.symbol, "side": f.side.value, "qty": str(f.qty),
+             "price": str(f.price), "fee": str(f.fee)} for f in r.fills]
+    tax = TaxCalculator(allowance=1000).compute(rows, [])
+    paid = sum(float(t.steuer) + (0.35 * float(t.privat_kurzfristig) if t.privat_kurzfristig > 1000 else 0)
+               for t in tax.years.values())
+    years = max((r.equity_curve[-1][0] - r.equity_curve[0][0]).days / 365.25, 0.1)
+    end = float(r.equity_curve[-1][1]) - paid
+    after_tax = (end / 10000) ** (1 / years) - 1 if end > 0 else -1
     w1, w3 = windows(r.equity_curve, 30), windows(r.equity_curve, 91)
     w3s = sorted(w3)
     return {"cagr": m.get("cagr", 0), "dd": m["max_drawdown"],
             "hit1": sum(x >= 0.2 for x in w1) / max(len(w1), 1), "hit3": sum(x >= 0.2 for x in w3) / max(len(w3), 1),
             "loss3": sum(x <= -0.2 for x in w3) / max(len(w3), 1), "med3": w3s[len(w3s) // 2] if w3s else 0,
-            "trades": m["trades"], "costs": m["fees"] + m["financing"]}
+            "trades": m["trades"], "costs": m["fees"] + m["financing"], "after_tax": after_tax}
 
 
 agg = defaultdict(list)
@@ -134,4 +155,5 @@ for spec in SPECS:
     print(f"{spec[:46]:46} Ø CAGR {sum(x['cagr'] for x in a)/n*100:5.1f}%  Ø DD {sum(x['dd'] for x in a)/n*100:4.0f}%  "
           f"1M≥+20% {sum(x['hit1'] for x in a)/n*100:4.1f}%  3M≥+20% {sum(x['hit3'] for x in a)/n*100:4.1f}%  "
           f"3M≤−20% {sum(x['loss3'] for x in a)/n*100:4.1f}%  Median 3M {sum(x['med3'] for x in a)/n*100:+5.1f}%  "
-          f"Plus {sum(1 for x in a if x['cagr']>0)}/{n}", flush=True)
+          f"Plus {sum(1 for x in a if x['cagr']>0)}/{n}  nach Steuern Ø {sum(x['after_tax'] for x in a)/n*100:5.1f}%",
+          flush=True)

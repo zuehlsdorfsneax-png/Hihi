@@ -194,6 +194,21 @@ class IBKRBroker(Broker):
                 return candidate
         return mapped
 
+    def test_order(self, symbol: str, side: str, qty: Decimal) -> tuple[bool, str]:
+        """IBKR „What-If“: berechnet Gebühr und Margin-Wirkung, ohne den Auftrag zu senden."""
+        mod = self._load()
+        try:
+            contract = self._contract(symbol)
+            order = mod.MarketOrder("BUY" if side == "buy" else "SELL", float(qty))
+            order.account = self.account_id
+            state = self.ib.whatIfOrder(contract, order)
+        except Exception as exc:
+            return False, f"IBKR: Testauftrag nicht möglich ({exc})"
+        fee = getattr(state, "commission", None)
+        fee_text = f", Gebühr ca. {fee:.2f} {self.currency}" if isinstance(fee, (int, float)) and fee < 1e8 else ""
+        return True, (f"IBKR hat den Testauftrag geprüft (nicht gesendet): {side} {qty} {symbol}{fee_text}, "
+                      f"Marginänderung {getattr(state, 'initMarginChange', '?')}")
+
     def submit_order(self, order: Order) -> Order:
         mod = self._load()
         action = "BUY" if order.side is Side.BUY else "SELL"

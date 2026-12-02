@@ -163,12 +163,13 @@ class SetupWizard(tk.Toplevel):
         row = ttk.Frame(self.body, style="Inner.TFrame")
         row.pack(anchor="w", pady=(12, 0))
         ttk.Label(row, text="Broker (für Demokonto/echtes Geld):", style="Panel.TLabel").pack(side="left")
-        ttk.Combobox(row, textvariable=self.v_broker, values=["ibkr", "alpaca"], state="readonly",
+        ttk.Combobox(row, textvariable=self.v_broker, values=["kraken", "ibkr", "alpaca"], state="readonly",
                      width=10).pack(side="left", padx=8)
         ttk.Label(self.body, style="Muted.TLabel", wraplength=700, justify="left", text=(
-            "Interactive Brokers: Xetra und US-Börsen, TWS/IB Gateway muss laufen. Alpaca: nur US-Werte. "
-            "Verbindung prüfen: Einstellungen → „Echtes Geld / Broker verbinden“ (ohne Aufträge).")).pack(
-            anchor="w", pady=(6, 0))
+            "Kraken: Krypto, ab ca. 10 € sinnvoll (Gebühr 0,40 %, Mindestauftrag ca. 3–4 € je Wert), kein Demokonto. "
+            "Interactive Brokers: Xetra und US-Börsen, TWS/IB Gateway muss laufen, wegen Mindestgebühr erst ab "
+            "einigen hundert Euro sinnvoll. Alpaca: nur US-Werte. Verbindung und Testauftrag prüfen: Einstellungen → "
+            "„Echtes Geld / Broker verbinden“ (es wird nichts gekauft).")).pack(anchor="w", pady=(6, 0))
 
     def _step1(self):
         paper = self.v_mode.get() == "paper"
@@ -322,12 +323,20 @@ class SetupWizard(tk.Toplevel):
         cfg.mode = self.v_mode.get()
         cfg.broker = "simulator" if cfg.mode == "paper" else self.v_broker.get()
         cfg.data_provider = "yahoo"
+        if cfg.broker == "kraken":
+            if cfg.mode != "live":
+                messagebox.showerror("Einrichten", "Kraken hat kein Demokonto – bitte „Testbetrieb“ zum Üben oder "
+                                                   "„Echtes Geld“ wählen.", parent=self)
+                return
+            cfg.market, cfg.currency, cfg.data_provider = "24/7", "EUR", "kraken"
+            cfg.fee_profile = "kraken"
         if cfg.mode == "paper":
             cfg.starting_cash = parse_amount(self.v_cash.get())
         else:
             cfg.trading.capital_limit = parse_amount(self.v_cap.get())
             cfg.risk.max_order_value = max(1.0, round(cfg.trading.capital_limit, 2))
-        cfg.fee_profile = next(k for k, p in FEE_PROFILES.items() if p.name == self.v_fees.get())
+        if cfg.broker != "kraken":
+            cfg.fee_profile = next(k for k, p in FEE_PROFILES.items() if p.name == self.v_fees.get())
         ap = self._ap()
         ap.enabled = True
         ap.auto_start = bool(self.v_auto.get())

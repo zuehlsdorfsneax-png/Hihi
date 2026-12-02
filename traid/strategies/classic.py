@@ -247,6 +247,7 @@ class Supertrend(Strategy):
     params_spec = (
         Param("atr", 10, "ATR-Länge", 2, 100),
         Param("mult", 3.0, "ATR-Vielfaches", 0.5, 10.0),
+        Param("inverse_vol", 0, "Gewichtung nach Schwankung (1 = ruhige Werte größer)", 0, 1),
     )
 
     @property
@@ -273,10 +274,22 @@ class Supertrend(Strategy):
             trend = -1
         elif trend < 0 and c > fu:
             trend = 1
-        st.update(upper=fu, lower=fl, close=c, trend=trend)
+        st.update(upper=fu, lower=fl, close=c, trend=trend, count=st.get("count", 0) + 1)
+        if st["count"] < max(3 * n, 30):
+            # Startwert „aufwärts“ ist willkürlich: erst nach genug Verlauf ist die Linie eindeutig
+            # (gefunden: mit nur 15 Tagen Vorgeschichte meldete Bitcoin am 02.12.2026 „aufwärts“, mit 40+ „abwärts“)
+            return Signal(None, "Aufwärmphase (Supertrend-Linie bildet sich)")
         target = 1.0 if trend > 0 else clamp_short(-1.0, ctx.allow_short)
-        return Signal(target, f"Supertrend {'aufwärts' if trend > 0 else 'abwärts'}, Stopp "
-                              f"{fl if trend > 0 else fu:.2f}")
+        why = f"Supertrend {'aufwärts' if trend > 0 else 'abwärts'}, Stopp {fl if trend > 0 else fu:.2f}"
+        weight = None
+        if int(self.params["inverse_vol"]) and ctx.universe and len(ctx.universe) > 1:
+            inv = {}
+            for sym, hist in ctx.universe.items():
+                vol = realized_vol(list(hist), 60, ctx.bars_per_year)
+                inv[sym] = 1.0 / max(vol or 0.5, 0.02)
+            weight = inv.get(ctx.symbol, 0.0) / sum(inv.values())
+            why += f", Gewicht {weight * 100:.0f} % (nach Schwankung)"
+        return Signal(target, why, weight=weight)
 
 
 class TimeSeriesMomentum(Strategy):

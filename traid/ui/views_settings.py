@@ -443,6 +443,8 @@ class SettingsView(View):
                                                            "was bei anderen Banken schon genutzt wird", width=10)
         combo(f, fr, "tax_church", "Kirchensteuer", list(CHURCH.values()), width=22)
         check(f, fr, "tax_partial", "Teilfreistellung", "30 % der Erträge aus Aktien-ETFs steuerfrei (gesetzlich)")
+        check(f, fr, "tax_hold", "Haltefrist abwarten", "Krypto/Gold mit Gewinn erst nach 1 Jahr verkaufen (dann "
+                                                        "steuerfrei), außer der Kurs fällt unter den Einstand")
 
         f, fr = section("Benachrichtigungen aufs Handy", expert=False)
         f.full(ttk.Label(fr, style="Muted.TLabel", wraplength=760, justify="left", text=(
@@ -624,6 +626,7 @@ class SettingsView(View):
         v["tax_allow"].set(f"{c.tax.allowance:g}".replace(".", ","))
         v["tax_church"].set(CHURCH.get(round(c.tax.church_rate, 2), CHURCH[0.0]))
         v["tax_partial"].set(c.tax.partial_exemption)
+        v["tax_hold"].set(c.tax.hold_for_tax_free)
         v["nt_channel"].set(NOTIFY_LABELS.get(c.notify.channel, NOTIFY_LABELS[""]))
         v["nt_server"].set(c.notify.ntfy_server)
         v["nt_topic"].set(c.notify.ntfy_topic)
@@ -665,6 +668,7 @@ class SettingsView(View):
         c.tax.allowance = max(0.0, num("tax_allow"))
         c.tax.church_rate = next(k for k, label in CHURCH.items() if label == v["tax_church"].get())
         c.tax.partial_exemption = bool(v["tax_partial"].get())
+        c.tax.hold_for_tax_free = bool(v["tax_hold"].get())
         c.notify.channel = _inv(NOTIFY_LABELS, v["nt_channel"].get())
         c.notify.ntfy_server = v["nt_server"].get().strip() or "https://ntfy.sh"
         c.notify.ntfy_topic = v["nt_topic"].get().strip()

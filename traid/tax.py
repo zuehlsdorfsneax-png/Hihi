@@ -32,7 +32,9 @@ from .money import ZERO, D, cents
 #: Steuerliche Einordnung bekannter Symbole
 AKTIENFONDS = {"EUNL.DE", "IS3N.DE", "SXR8.DE", "EXS1.DE", "VGWD.DE", "XZW0.DE", "SXRV.DE", "EQQQ.DE",
                "EXSA.DE", "SPY", "QQQ", "VTI", "VOO", "IWDA.AS"}
-FONDS = {"EUNH.DE", "XEON.DE", "IQQ6.DE", "EXXY.DE", "TLT", "GLD", "IEF", "SHY"}
+#: Krypto-ETNs vorsichtig als voll steuerpflichtig (sonstige Kapitalerträge) – ob die 1-Jahres-Frist gilt, ist
+#: je nach Produkt umstritten
+FONDS = {"EUNH.DE", "XEON.DE", "IQQ6.DE", "EXXY.DE", "TLT", "GLD", "IEF", "SHY", "VBTC.DE", "ZETH.DE"}
 PRIVAT_23 = {"4GLD.DE", "BTC-EUR", "ETH-EUR", "BTC-USD", "ETH-USD", "XBTEUR", "XETHZEUR"}
 
 KIND_TEXT = {"aktie": "Aktien", "aktienfonds": "Aktien-ETFs", "fonds": "Sonstige Fonds/ETFs",

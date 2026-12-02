@@ -313,11 +313,64 @@ class Controller:
             account = getattr(broker, "account_id", "") or str(getattr(broker, "_account_info", {}).get(
                 "account_number", ""))
             masked = account[:3] + "…" + account[-2:] if len(account) > 6 else account
-            return {"ok": True, "broker": eff.broker, "paper": paper, "live_money": broker.is_live_money,
-                    "account": masked, "currency": snap.currency, "equity": snap.equity, "cash": snap.cash,
-                    "buying_power": snap.buying_power, "positions": len(snap.positions)}
+            result = {"ok": True, "broker": eff.broker, "paper": paper, "live_money": broker.is_live_money,
+                      "account": masked, "currency": snap.currency, "equity": snap.equity, "cash": snap.cash,
+                      "buying_power": snap.buying_power, "positions": len(snap.positions), "minimums": {}}
+            result.update(self._budget_check(broker, eff))
+            return result
         except Exception as exc:
             return {"ok": False, "broker": eff.broker, "error": str(exc), "hint": connection_hint(str(exc), eff)}
+        finally:
+            if broker is not None:
+                try:
+                    broker.close()
+                except Exception:
+                    pass
+
+    @staticmethod
+    def _budget_check(broker, eff: AppConfig) -> dict:
+        """Reicht der Budget-Deckel für die Mindestaufträge des Brokers? (wichtig bei kleinen Beträgen wie 10 €)"""
+        from .money import D
+        minimums = {}
+        if hasattr(broker, "min_value"):
+            for symbol in eff.symbols:
+                try:
+                    value = broker.min_value(symbol)
+                except Exception:
+                    value = None
+                if value is not None:
+                    minimums[symbol] = value
+        budget = D(str(eff.trading.capital_limit or 0))
+        per_symbol = budget / len(eff.symbols) if eff.symbols and budget > 0 else None
+        too_small = [s for s, v in minimums.items() if per_symbol is not None and per_symbol < v * D("1.15")]
+        return {"minimums": minimums, "per_symbol": per_symbol, "too_small": too_small}
+
+    def test_order(self, cfg: AppConfig, symbol: str | None = None, amount: float | None = None) -> tuple[bool, str]:
+        """Testauftrag beim Broker PRÜFEN lassen (Kraken: validate, IBKR: What-If). Es wird nichts ausgeführt."""
+        from .money import D, round_qty
+        eff = effective_config(cfg)
+        symbol = symbol or eff.symbols[0]
+        broker = None
+        try:
+            broker = make_broker(eff, make_calendar(eff))
+            broker.connect()
+            price = None
+            if hasattr(broker, "_prices"):
+                price = broker._prices([symbol]).get(symbol)
+            if price is None:
+                bars = make_data(eff, make_calendar(eff)).recent(symbol, "1d", 3, datetime.now(timezone.utc))
+                price = bars[-1].close if bars else None
+            if price is None:
+                return False, f"Kein Kurs für {symbol} – Testauftrag nicht möglich"
+            budget = D(str(amount)) if amount else D(str(eff.trading.capital_limit or 10)) / len(eff.symbols)
+            qty = round_qty(budget / price, True, getattr(broker, "qty_step", D("0.00000001")))
+            minq = broker.min_qty(symbol)
+            if minq and qty < minq:
+                qty = minq
+            ok, msg = broker.test_order(symbol, "buy", qty)
+            return ok, msg + f"  (≈ {budget:.2f} € zu {price})"
+        except Exception as exc:
+            return False, f"Testauftrag fehlgeschlagen: {exc}"
         finally:
             if broker is not None:
                 try:

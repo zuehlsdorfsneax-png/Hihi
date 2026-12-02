@@ -65,3 +65,11 @@ class Broker(ABC):
     def is_paper_account(self) -> bool | None:
         """True/False wenn der Broker es weiß, sonst None."""
         return None
+
+    def min_qty(self, symbol: str) -> Decimal | None:
+        """Kleinste handelbare Stückzahl für ``symbol`` (None = keine bekannte Grenze)."""
+        return None
+
+    def test_order(self, symbol: str, side: str, qty: Decimal) -> tuple[bool, str]:
+        """Auftrag nur PRÜFEN lassen, nicht ausführen (Schlüssel, Rechte, Mindestmenge)."""
+        return False, f"{self.name}: Testauftrag ohne Ausführung wird von diesem Broker nicht unterstützt"

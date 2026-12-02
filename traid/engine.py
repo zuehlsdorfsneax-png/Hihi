@@ -32,7 +32,7 @@ from .data.base import DataError, DataProvider, interval_delta
 from .fees import affordable_notional, get_fee_profile
 from .market_calendar import MarketCalendar, get_calendar
 from .metrics import compute_metrics
-from .models import (AccountSnapshot, Bar, Event, Fill, Mode, Order, OrderStatus, OrderType, Quote, Side,
+from .models import (AccountSnapshot, Bar, Event, Fill, Mode, Order, OrderStatus, OrderType, Position, Quote, Side,
                      TimeInForce, utcnow)
 from .money import ZERO, D, cents, fmt_money, fmt_qty, round_qty, sign
 from .risk import RiskManager, is_risk_reducing
@@ -154,11 +154,16 @@ class TradingEngine:
         risk_cfg = cfg.risk
         if drawdown_limit(cfg) > cfg.risk.max_drawdown_pct:
             risk_cfg = _replace(cfg.risk, max_drawdown_pct=drawdown_limit(cfg))
+        from .market_calendar import trades_around_the_clock
+        #: Krypto in einem Börsen-Korb: rund um die Uhr handeln (Wochenend-Absturz nicht erst Montag 9 Uhr)
+        self._always_open = set() if self.calendar.always_open else \
+            {s for s in self.symbols if trades_around_the_clock(s)}
         self.risk = RiskManager(risk_cfg, self.fee_profile, self.calendar, cfg.trading.allow_short,
                                 cfg.trading.allow_fractional,
                                 max(D(str(cfg.trading.min_order_value)), broker.min_notional),
                                 cfg.trading.sell_fee_reserve, enforce_hours=self.mode is not Mode.BACKTEST,
-                                capital_limit=self._capital_limit(cfg), managed_symbols=list(cfg.symbols))
+                                capital_limit=self._capital_limit(cfg), managed_symbols=list(cfg.symbols),
+                                always_open_symbols=self._always_open)
         self._savings_month: str | None = None
         self._resumed = False
         self._saved_state: dict[str, str] = {}
@@ -273,16 +278,77 @@ class TradingEngine:
         else:
             self.run_id = f"mem{int(time.time() * 1000) % 10**8}"
         self._seen_pos = {s: p.qty for s, p in snap.positions.items()}
+        foreign: dict[str, Decimal] = {}
+        if self._own_only:
+            # Mit Budget-Deckel verwaltet TRAID nur, was es selbst gekauft hat – eigene Bestände bleiben unberührt
+            own = self._own_positions()
+            self._seen_pos = {}
+            for symbol in set(own) | {s for s in snap.positions if s in self.symbols}:
+                at_broker = snap.positions[symbol].qty if symbol in snap.positions else ZERO
+                mine = own[symbol].qty if symbol in own else ZERO
+                if mine > 0:
+                    mine = min(mine, max(at_broker, ZERO))
+                elif mine < 0:
+                    mine = max(mine, min(at_broker, ZERO))
+                if mine != 0:
+                    self._seen_pos[symbol] = mine
+                if at_broker - mine != 0:
+                    foreign[symbol] = at_broker - mine
         self._run_started = ts
         self.state = EngineState.RUNNING
         self.emit("info", "system",
                   f"Lauf {self.run_id} gestartet – Modus {self.mode.label}, Broker {self.broker.name}, "
                   f"Strategie {self.strategy.describe()}, Startwert {fmt_money(starting, snap.currency)}", ts=ts)
-        if not self.is_sim and snap.positions:
+        if not self.is_sim and self._own_only:
+            if foreign:
+                text = ", ".join(f"{s} {fmt_qty(q)}" for s, q in foreign.items())
+                self.emit("info", "system", f"Eigene Bestände im Konto bleiben unberührt: {text}. TRAID verwaltet nur, "
+                                            "was es selbst gekauft hat (Budget-Deckel).", ts=ts)
+        elif not self.is_sim and snap.positions:
             pos_text = ", ".join(f"{s}: {fmt_qty(p.qty)}" for s, p in snap.positions.items())
             self.emit("warn", "system", f"Bestehende Positionen beim Broker: {pos_text}. Positionen in den "
                                         f"konfigurierten Symbolen werden von der Strategie verwaltet.", ts=ts)
         return self.run_id
+
+    def _own_view(self, snap: AccountSnapshot) -> AccountSnapshot:
+        """Mit Budget-Deckel beim Broker: TRAIDs eigener Anteil (Budget + eigenes Ergebnis) statt des ganzen Kontos –
+        für Anzeige, Berichte und die Tagesverlust-/Drawdown-Grenzen. Eigene Bestände bleiben außen vor."""
+        if not self._own_only:
+            return snap
+        sub = self._budget_account()
+        for symbol, (price, _) in self.last_prices.items():
+            sub.mark(symbol, price)
+        own = sub.snapshot(self.cfg.risk.max_leverage, snap.ts, source=f"{snap.source} · TRAID-Anteil")
+        from dataclasses import replace as _replace
+        return _replace(own, buying_power=min(own.buying_power, snap.buying_power))
+
+    def _risk_view(self) -> AccountSnapshot:
+        """Konto, wie es die Risikoprüfung sehen soll: bei eigenen Beständen nur TRAIDs Positionen."""
+        snap = self._account()
+        if not self._own_only:
+            return snap
+        from dataclasses import replace as _replace
+        positions = {}
+        for symbol, qty in self._seen_pos.items():
+            if qty == 0:
+                continue
+            base = snap.positions.get(symbol)
+            positions[symbol] = Position(symbol, qty, base.avg_price if base else ZERO,
+                                         base.last_price if base else None)
+        return _replace(snap, positions=positions)
+
+    @property
+    def _own_only(self) -> bool:
+        """Broker-Konto mit Budget-Deckel: nur eigene Bestände und eigene Aufträge anfassen."""
+        return not self.is_sim and self._budget_persistent
+
+    def _own_positions(self) -> dict:
+        """Bestände aus TRAIDs eigenen Ausführungen (alle Läufe mit diesem Broker und dieser Konto-Art)."""
+        from .portfolio import Account
+        acct = Account(0, self.cfg.currency)
+        for fill in self.store.fills_for_account(self.mode.value, self.broker.name) if self.store else []:
+            acct.apply_fill(fill)
+        return {s: p for s, p in acct.positions.items() if p.qty != 0}
 
     def resume_run(self, run_id: str) -> None:
         """Setzt einen gespeicherten Simulationslauf fort (nach Absturz/Neustart).
@@ -451,9 +517,14 @@ class TradingEngine:
         self.finish_run("interrupted" if resumable else "stopped", self._result_summary())
 
     def _do_kill(self, reason: str) -> None:
-        self.emit("error", "risk", f"NOT-AUS: {reason} – storniere alle Aufträge und schließe alle Positionen")
+        self.emit("error", "risk", f"NOT-AUS: {reason} – storniere alle Aufträge und schließe alle Positionen"
+                  + (" (nur TRAIDs eigene)" if self._own_only else ""))
         try:
-            self.broker.cancel_all()
+            if self._own_only:
+                for order in self._open_orders():
+                    self._cancel(order, "Not-Aus")
+            else:
+                self.broker.cancel_all()
         except Exception as exc:
             self.emit("error", "order", f"Stornieren fehlgeschlagen: {exc}")
         for order in self._open_orders():
@@ -469,6 +540,21 @@ class TradingEngine:
     def _flatten_all(self, reason: str) -> None:
         if self.is_sim:
             self.broker.close_all_positions(self._now(), reason)  # type: ignore[call-arg]
+        elif self._own_only:
+            # nur TRAIDs eigene Bestände verkaufen, nie den Rest des Kontos
+            now = self._now()
+            for symbol, qty in list(self._seen_pos.items()):
+                if qty == 0 or symbol not in self.symbols:
+                    continue
+                order = self._new_order(symbol, -qty, "flatten", now)
+                price, pts = self.last_prices.get(symbol, (None, None))
+                try:
+                    if price is not None:
+                        self._submit(order, price, pts, now)
+                    else:
+                        self._store_order(self.broker.submit_order(order))
+                except Exception as exc:
+                    self.emit("error", "order", f"Verkauf {symbol} fehlgeschlagen: {exc} – BITTE MANUELL PRÜFEN")
         else:
             try:
                 self.broker.close_all_positions()
@@ -518,7 +604,7 @@ class TradingEngine:
         if order.ref_price is None:
             order.ref_price = ref_price
         prices = {s: p for s, (p, _) in self.last_prices.items()}
-        decision = self.risk.check(order, ref_price, self._account(), self._open_orders(), now, price_ts,
+        decision = self.risk.check(order, ref_price, self._risk_view(), self._open_orders(), now, price_ts,
                                    prices=prices)
         if not decision:
             order.status = OrderStatus.REJECTED
@@ -573,6 +659,15 @@ class TradingEngine:
             if order.status in (OrderStatus.REJECTED, OrderStatus.EXPIRED) and order.reason:
                 self.emit("warn", "order", f"{order.describe()}: {order.reason}", {"order_id": order.id})
         fills = self.broker.poll_fills()
+        own_fills = []
+        for fill in fills:
+            if self._own_only and fill.order_id not in self._orders and \
+                    not (self.run_id and str(fill.order_id).startswith(self.run_id)):
+                self._note_once(fill.symbol, fill.ts, f"{fill.symbol}: fremde Ausführung (nicht von TRAID) – "
+                                                      "wird nicht mitgezählt")
+                continue
+            own_fills.append(fill)
+        fills = own_fills
         for fill in fills:
             if self.store and self.run_id and self.store.has_fill(self.run_id, fill.fill_id):
                 continue  # schon gebucht (z. B. nach Neustart)
@@ -643,10 +738,16 @@ class TradingEngine:
                     snap = self._account()
                 except Exception:
                     snap = None
+                own = self._own_positions() if self._own_only else {}
                 for symbol, pos in (snap.positions.items() if snap else []):
-                    if symbol in self.symbols and pos.qty != 0:
-                        acct.positions[symbol] = Position(symbol, pos.qty, pos.avg_price, pos.last_price)
-                        acct.cash -= pos.qty * pos.avg_price
+                    if symbol not in self.symbols or pos.qty == 0:
+                        continue
+                    qty = self._seen_pos.get(symbol, ZERO) if self._own_only else pos.qty
+                    if qty == 0:
+                        continue
+                    avg = own[symbol].avg_price if symbol in own else pos.avg_price
+                    acct.positions[symbol] = Position(symbol, qty, avg, pos.last_price)
+                    acct.cash -= qty * avg
             self._sub_account = acct
         return self._sub_account
 
@@ -722,6 +823,8 @@ class TradingEngine:
             target = 0.0
         if self.cfg.trading.protection > 0:
             signal, target = self._protect(symbol, signal, target)
+        if self._tax_hold(symbol, signal, target, now, ref_price):
+            return
         blocked = self._blocked.get(symbol)
         if blocked:
             if sign(D(str(target))) == blocked:
@@ -804,6 +907,19 @@ class TradingEngine:
                 self._savings_budget = max(self._savings_budget - topup, ZERO)
         if abs(diff) * ref_price < self.risk.min_order_value and target_qty != 0:
             return
+        min_qty = self._min_qty(symbol)
+        if min_qty:
+            if target_qty != 0 and abs(target_qty) < min_qty and current == 0:
+                self._note_once(symbol, now, f"{symbol}: Budget zu klein – Mindestmenge beim Broker ist {min_qty} "
+                                             f"(≈ {fmt_money(min_qty * ref_price, self.cfg.currency)}), kein Kauf")
+                return
+            if target_qty != 0 and sign(target_qty) == sign(current) and abs(target_qty) < min_qty:
+                target_qty, diff = ZERO, -current          # Rest wäre unverkäuflicher „Staub“: ganz verkaufen
+            if abs(diff) < min_qty:
+                if target_qty == 0:
+                    self._note_once(symbol, now, f"{symbol}: Restbestand {current} liegt unter der Mindestmenge "
+                                                 f"{min_qty} und kann beim Broker nicht verkauft werden")
+                return                                     # Umschichtung kleiner als die Mindestmenge
         if current != 0 and target_qty != 0 and sign(current) != sign(target_qty):
             # Drehung Long <-> Short in zwei Schritten: erst schließen, dann eröffnen
             self._submit(self._new_order(symbol, -current, tag, now), ref_price, price_ts, now)
@@ -816,6 +932,24 @@ class TradingEngine:
         self.emit("info", "strategy",
                   f"Signal {symbol}: Ziel {target:+.2f} ({reason}) -> {order.describe()}", ts=now)
         self._submit(order, ref_price, price_ts, now)
+
+    def _min_qty(self, symbol: str) -> Decimal | None:
+        cache = self.__dict__.setdefault("_min_qty_cache", {})
+        if symbol not in cache:
+            try:
+                cache[symbol] = self.broker.min_qty(symbol)
+            except Exception as exc:          # Abfrage fehlgeschlagen: ohne Grenze weiter, Broker prüft selbst
+                log.warning("Mindestmenge %s unbekannt: %s", symbol, exc)
+                cache[symbol] = None
+        return cache[symbol]
+
+    def _note_once(self, symbol: str, now: datetime, message: str) -> None:
+        """Hinweis höchstens einmal pro Tag und Wert (sonst bei jedem Signal)."""
+        notes = self.__dict__.setdefault("_notes", {})
+        key = (symbol, message.split(" – ")[0][:40], now.date())
+        if key not in notes:
+            notes[key] = True
+            self.emit("warn", "order", message, ts=now)
 
     def _minutes_left(self, now: datetime, live: bool) -> float | None:
         if self.calendar.always_open:
@@ -889,14 +1023,15 @@ class TradingEngine:
             if self.broker.check_margin(now):
                 self.risk.lock("margin", "Margin Call – Zwangsliquidation")
                 self._collect_fills()
-        snap = self._account()
+        snap = self._own_view(self._account())
         for ev in self.risk.update(snap, now):
             self.emit(ev.level, ev.category, ev.message, ts=ev.ts)
         self._check_stops(now)
 
     def _record_equity(self, now: datetime, force: bool = False) -> None:
-        snap = self._account()
-        self._update_protection_peak(now, self._sizing_equity(snap))
+        full = self._account()
+        snap = self._own_view(full)
+        self._update_protection_peak(now, self._sizing_equity(full))
         self.equity_curve.append((now, snap.equity))
         if len(self.equity_curve) > 20000:
             self.equity_curve = self.equity_curve[::2]
@@ -1113,6 +1248,34 @@ class TradingEngine:
                     f"{self.display_name(s)} {sig.target:+.2f}" for s, sig in initial.items())
                     + " – wird zum nächsten handelbaren Kurs ausgeführt")
 
+    def _position_info(self, symbol: str) -> Position | None:
+        if isinstance(self.broker, SimBroker):
+            return self.broker.acct.positions.get(symbol)
+        if self._own_only:
+            return self._own_positions().get(symbol)
+        return None
+
+    def _tax_hold(self, symbol: str, signal: Signal, target: float, now: datetime, price: Decimal) -> bool:
+        """Steuer-bewusst (optional): Krypto/Gold mit Gewinn, 300–365 Tage gehalten -> Verkauf bis zum Ablauf der
+        1-Jahres-Frist aufschieben (danach steuerfrei). Nicht bei mehr als 10 % unter Einstand."""
+        tax = getattr(self.cfg, "tax", None)
+        if tax is None or not getattr(tax, "hold_for_tax_free", False):
+            return False
+        from .tax import classify
+        if classify(symbol) != "privat" or self._pos(symbol) <= 0:
+            return False
+        if not self._reduces(symbol, Signal(target, signal.reason, signal.weight), price):
+            return False
+        pos = self._position_info(symbol)
+        if pos is None or pos.opened_at is None or not pos.avg_price:
+            return False
+        held = (now - pos.opened_at).days
+        if not 300 <= held < 366 or price <= pos.avg_price:
+            return False
+        self._note_once(symbol, now, f"{symbol}: Verkauf wartet noch {366 - held} Tage – danach ist der Gewinn "
+                                     "steuerfrei (Haltefrist 1 Jahr)")
+        return True
+
     def _reduces(self, symbol: str, signal: Signal, price: Decimal) -> bool:
         """True, wenn das Signal eine Position schließt, dreht oder verkleinert (Risiko senkt)."""
         current = self._pos(symbol)
@@ -1203,9 +1366,11 @@ class TradingEngine:
         self._after_prices(now, live=True)
 
         # 2) Signale aus der Zeit, als der Markt geschlossen war, jetzt zur Eröffnung ausführen
-        if self._market_open and self.state is EngineState.RUNNING:
+        if self.state is EngineState.RUNNING:
             max_age = float(self.cfg.risk.max_data_age_seconds)
             for symbol in list(self._pending_signals):
+                if not self._open_for(symbol):
+                    continue
                 if new_by_symbol.get(symbol):
                     continue  # neuer Balken ersetzt das alte Signal
                 price, pts = self.last_prices.get(symbol, (None, None))
@@ -1245,7 +1410,7 @@ class TradingEngine:
                                          universe=universe)
             if signal is None or signal.target is None:
                 continue
-            if self._market_open:
+            if self._open_for(symbol):
                 self._pending_signals.pop(symbol, None)
                 decided.append((bar, signal))
             else:
@@ -1263,7 +1428,7 @@ class TradingEngine:
         # Datenalter prüfen (nur Zustandswechsel melden)
         for symbol, (_, pts) in self.last_prices.items():
             age = (now - pts).total_seconds()
-            old = self._market_open and age > self.cfg.risk.max_data_age_seconds
+            old = self._open_for(symbol) and age > self.cfg.risk.max_data_age_seconds
             if old and symbol not in self._stale_warned:
                 self._stale_warned.add(symbol)
                 self.emit("warn", "data", f"{symbol}: Kurs ist {int(age)} s alt – keine neuen Positionen", ts=now)
@@ -1352,7 +1517,7 @@ class TradingEngine:
         if not isinstance(self.broker, SimBroker):
             return
         for symbol, (p, pts) in self.last_prices.items():
-            if self._market_open:
+            if self._open_for(symbol):
                 q = self.quotes.get(symbol)
                 self.broker.process_price(symbol, p, max(now, pts), q.bid if q else None, q.ask if q else None)
             else:
@@ -1459,7 +1624,7 @@ class TradingEngine:
         order = self._new_order(symbol, delta, "manuell", now, req.order_type, req.limit_price, req.stop_price,
                                 req.tif)
         ok = self._submit(order, ref, pts, now)
-        if ok and isinstance(self.broker, SimBroker) and self._market_open_now(now):
+        if ok and isinstance(self.broker, SimBroker) and (symbol in self._always_open or self._market_open_now(now)):
             q = self.quotes.get(symbol)
             self.broker.process_price(symbol, price, max(now, pts) if pts else now, q.bid if q else None,
                                       q.ask if q else None)
@@ -1684,13 +1849,17 @@ class TradingEngine:
         self._publish()
         return True, f"{word} gebucht"
 
+    def _open_for(self, symbol: str) -> bool:
+        """Handelbar? Börsenwerte nach Kalender, Krypto immer."""
+        return self._market_open or symbol in self._always_open
+
     def _market_open_now(self, now: datetime) -> bool:
         return self.calendar.is_open(now)
 
     # ================================================================== Snapshot für die Oberfläche
     def _publish(self) -> None:
         try:
-            snap = self._account()
+            snap = self._own_view(self._account())
         except Exception as exc:  # Broker nicht erreichbar
             self.emit("warn", "order", f"Kontostand nicht abrufbar: {exc}")
             return

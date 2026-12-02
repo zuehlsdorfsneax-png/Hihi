@@ -1,5 +1,24 @@
 # Änderungen
 
+## 1.6.0 – 02.12.2026 – Echtes Geld ab 10 € und Verbesserungsplan
+- **Kraken mit 10 €:**
+  - echte Kraken-Schnittstelle geprüft (Kurse, Mindestmengen, Fehlerformate)
+  - Gebührenprofil 0,40 %
+  - Mindestaufträge je Wert im Verbindungstest
+  - „Testauftrag prüfen“ (Kraken validate / IBKR What-If, nichts wird ausgeführt)
+  - 10 € als Startbudget vorbelegt, Kraken auch im Assistenten
+- **Nur eigene Bestände:** Mit Budget-Deckel verwaltet TRAID ausschließlich, was es selbst gekauft hat. Eigene
+  Bestände, eigene Aufträge und fremde Trades bleiben unberührt (auch beim Not-Aus). Anzeige, Berichte und
+  Risikogrenzen beziehen sich auf TRAIDs Anteil.
+- Mindestmengen des Brokers werden vor dem Senden geprüft; unverkäufliche Reste („Staub“) werden vermieden.
+- **Krypto rund um die Uhr**, auch in Xetra-Körben (vorher erst Montag 9 Uhr).
+- **Supertrend für alle Körbe mit Krypto** (auch Kraken und „Auch mal Risiko“), gemessen besser als Autopilot.
+- **Fehler behoben:** Supertrend startete ohne Vorgeschichte mit „aufwärts“ (kaufte am 02.12.2026 Bitcoin im
+  Abwärtstrend); gibt jetzt erst nach genug Verlauf ein Signal.
+- IBKR: Krypto über Xetra-ETNs (VBTC.DE, ZETH.DE).
+- Option „Haltefrist abwarten“ (Krypto/Gold steuerfrei nach 1 Jahr), Standard aus.
+- Gemessen und verworfen: Gewichtung nach Schwankung, Short im Abwärtstrend, Supertrend für Ausgewogen/Wachstum.
+
 ## 1.5.1 – 02.12.2026 – Fehlersuche mit Live-Simulation und Code-Review
 Neue Live-Simulation (`research/replay.py`): spielt echte Tageskurse 2022–2026 Tag für Tag durch den echten
 Live-Ablauf – mit Yahoo-typischer Verzögerung, Wochenenden, Sparplan, Berichten und Neustart in der Mitte.

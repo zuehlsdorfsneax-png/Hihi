@@ -174,3 +174,9 @@ def get_calendar(key: str, extra_holidays: list[str] | None = None) -> MarketCal
     for text in extra_holidays or []:
         cal.extra_holidays.add(date.fromisoformat(text))
     return cal
+
+
+def trades_around_the_clock(symbol: str) -> bool:
+    """Krypto (z. B. BTC-EUR, ETH-USD) wird rund um die Uhr gehandelt – unabhängig von Börsenzeiten."""
+    s = symbol.upper()
+    return "-" in s and s.rsplit("-", 1)[1] in ("EUR", "USD", "USDT", "USDC", "GBP", "CHF")

@@ -50,7 +50,9 @@ def test_legacy_hash_matches_version_131():
     c2 = AppConfig(autopilot=AutopilotConfig(assets=["aktien_etf", "krypto"], protection=0.2))
     assert c.legacy_hash() == "6d023d8e36e27018"
     assert effective_config(c).legacy_hash() == "230b56ff1ed8ddf2"
-    assert effective_config(c2).legacy_hash() == "1057b2ef257fc787"
+    # Körbe mit Krypto nutzen ab 1.6 absichtlich die Supertrend-Regel (neuer Hash, Lauf beginnt neu)
+    assert effective_config(c2).strategy.name == "supertrend"
+    assert effective_config(c2).legacy_hash() != "1057b2ef257fc787"
     assert effective_config(c).matches_hash("230b56ff1ed8ddf2")
 
 
@@ -496,6 +498,8 @@ class FakeKraken:
                        "XETHZEUR": {"c": ["2000.0", "1"], "b": ["1999", "1", "1"], "a": ["2001", "1", "1"]}})
         if path == "/0/public/AssetPairs":
             return ok({"XXBTZEUR": {"lot_decimals": 8, "pair_decimals": 1, "ordermin": "0.00005"}})
+        if path == "/0/private/AddOrder" and form.get("validate") == "true":
+            return ok({"descr": {"order": f"{form['type']} {form['volume']} {form['pair']} @ market"}})
         if path == "/0/private/AddOrder":
             if self.fail_addorder:
                 self.orders[int(form["userref"])] = "OAAAAA-BBBBB-CCCCCC"

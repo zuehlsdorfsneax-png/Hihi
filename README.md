@@ -68,7 +68,7 @@ powershell -ExecutionPolicy Bypass -File scripts\autostart_windows.ps1
 | Gold | Xetra-Gold (4GLD) | mittel |
 | Aktien weltweit (ETFs) | iShares Core MSCI World (EUNL) + Schwellenländer (IS3N) | mittel |
 | Einzelaktien | SAP, Siemens, Allianz, Telekom, Munich Re | riskant |
-| Krypto | Bitcoin, Ether (in EUR, gehandelt zu Xetra-Zeiten) | sehr riskant |
+| Krypto | Bitcoin, Ether (in EUR, **rund um die Uhr** gehandelt; bei IBKR als Xetra-ETNs VBTC/ZETH) | sehr riskant |
 | + Short | auf fallende Kurse setzen | erhöht |
 | + Hebel 2x | Kredit, doppelte Schwankung, Zinsen | stark erhöht |
 | + kurzfristige Strategien | mehr Handel | im Test schlechter |
@@ -83,7 +83,8 @@ Schnellwahl im Assistenten, gemessen mit echten Tageskursen vom 02.01.2018 bis 3
 | Nur sehr sicher (Geldmarkt, Anleihen, Gold) | 4,9 % p. a., Einbruch max. −6 % | 4,5 %, −12 % |
 | **Ausgewogen** (Anleihen, Gold, Aktien-ETFs) – empfohlen | **9,3 %, −14 %** | 8,0 %, −19 % |
 | Mehr Wachstum (+ Einzelaktien) | 8,5 %, −28 % | 11,7 %, −35 % |
-| Auch mal Risiko (+ Krypto) | 12,5 %, −28 % | 16,2 %, −38 % |
+| Auch mal Risiko (+ Krypto) – ab 1.6 mit Supertrend | Live-Simulation 2019–26: ×3,9 bei −16 % (Autopilot vorher: ×3,8 bei −39 %) | 16,1 % p. a., −38 % |
+| Turbo (max. Rendite, Hebel 2x) – Supertrend | 32,0 %, −28 % (ab 2022: 16,7 %, −23 %) | 16,7 %, −40 % (ab 2022: 8,1 %, −30 %) |
 
 Zusatz-Häkchen, gemessen auf dem riskanten Korb (Basis 12,5 % p. a., Einbruch −28 %):
 
@@ -140,6 +141,41 @@ Was geändert wurde:
 - Beides steht im Kassenbuch. Auch das Fortsetzen nach einem Absturz rechnet es korrekt nach.
 - **Budget-Deckel bei Broker-Konten:** Das bisherige Ergebnis von TRAID wird dauerhaft gespeichert (je Broker und Konto-Art). Ein Neustart „vergisst“ also keine Verluste. Anzeigen und zurücksetzen: *Einstellungen → Echtes Geld / Broker verbinden*.
 
+### Neu in Version 1.6: echtes Geld ab 10 € (Kraken) und der Verbesserungsplan umgesetzt
+
+**Echtes Geld mit 10 € – so geht es:**
+1. Kraken-Konto (verifiziert), unter *Einstellungen → API* einen Schlüssel anlegen: Guthaben abfragen, Aufträge/Trades abfragen, Aufträge erstellen und stornieren – **ohne** Auszahlungsrecht.
+2. TRAID: *Einrichten* oder *Einstellungen → Echtes Geld / Broker verbinden → Kraken*. Budget-Deckel **10 €** und max. Orderwert 10 € sind vorbelegt.
+3. **„Verbindung testen“** – zeigt Guthaben und den Mindestauftrag je Wert. Gemessen am 02.12.2026: Bitcoin ≈ 3,30 €, Ether ≈ 3,10 €. 10 € reichen also für beide mit je 5 €.
+4. **„Testauftrag prüfen“** – Kraken prüft einen echten Auftrag (Schlüssel, Handelsrecht, Mindestmenge), **führt ihn aber nicht aus**.
+5. PIN setzen, dann „Autopilot starten“ und „ECHTGELD“ bestätigen. TRAID handelt Bitcoin und Ether rund um die Uhr nach der Supertrend-Regel, ohne Hebel. Gebühr 0,40 % je Auftrag.
+
+Hinweis: Die Mindestmenge gilt in Stück (z. B. 0,00006 BTC). Steigt Bitcoin stark, steigt auch der Mindestauftrag in Euro. Ab etwa 83.000 € je BTC reichen 5 € je Wert nicht mehr. Mit 15–20 € hast du Puffer; der Verbindungstest zeigt es jederzeit an.
+
+Warum Kraken und nicht IBKR für 10 €: Bei IBKR kostet ein Xetra-Auftrag mindestens ca. 1,25 €, ganze ETF-Anteile kosten 50–150 €. Das lohnt sich erst ab einigen hundert Euro.
+
+**Neue Sicherheit für echtes Geld (wichtig, wenn du im selben Konto schon eigene Werte hast):**
+- Mit Budget-Deckel zählt, verkauft und schließt TRAID **nur, was es selbst gekauft hat**. Das berechnet es aus seinen eigenen gespeicherten Ausführungen über alle Läufe. Deine eigenen Bitcoin bleiben unberührt, auch beim Not-Aus.
+- Deine eigenen offenen Aufträge storniert TRAID nicht.
+- Fremde Trades zählt TRAID nicht mit.
+- Übersicht, Berichte und die Tagesverlust-/Drawdown-Grenzen beziehen sich auf **TRAIDs Anteil** (Budget + eigenes Ergebnis), nicht auf dein ganzes Konto.
+- Aufträge unter der Mindestmenge des Brokers schickt TRAID gar nicht erst los. Reste, die nicht mehr verkaufbar wären („Staub“), vermeidet es.
+
+**Plan umgesetzt – gemessen, nur Verbesserungen übernommen.** Wichtig: Entschieden wurde mit der **Live-Simulation mit Vorgeschichte** (`research/replay.py`). Im einfachen Backtest startet der Autopilot ohne Vorgeschichte und schneidet dadurch zu schlecht ab. Das hatte die ersten Backtest-Zahlen für „Auch mal Risiko“ zu günstig für Supertrend aussehen lassen; sie sind korrigiert.
+
+| Idee | Ergebnis | Entscheidung |
+|---|---|---|
+| Krypto rund um die Uhr (auch in Xetra-Körben) | Live-Simulation Turbo 2022–26: 20.756 € statt 20.011 € | **übernommen** |
+| Supertrend bei Körben mit Krypto | Faire Live-Simulation mit Vorgeschichte, 10.000 € ab 2022: Turbo-Korb 20.756 € statt 7.667 € (Autopilot); Krypto pur 24.097 € statt 5.192 €; „Auch mal Risiko“ gleiche Rendite (15.101 € statt 15.551 €) bei halb so tiefem Einbruch (−14 % statt −26 %) | **übernommen** |
+| Supertrend-Startfehler (ohne Vorgeschichte „aufwärts“) | Turbo ab 2022: 16,7 % statt 11,7 % p. a. | **behoben** |
+| Kraken-Gebührenprofil (0,40 %) | realistische Kosten | **übernommen** |
+| Krypto-ETNs für IBKR (VBTC.DE, ZETH.DE) | Turbo auch mit IBKR möglich | **übernommen** |
+| Steuer-Haltefrist für Krypto/Gold abwarten | wirkt praktisch nie (Supertrend hält selten 300+ Tage) | als Option, Standard aus |
+| Gewichtung nach Schwankung | Turbo 10,3 % statt 32,0 % p. a. | verworfen |
+| Short im Abwärtstrend | Turbo 15,5 % statt 32,0 % p. a. | verworfen |
+| Kreditzins 4 % statt 7 % | Turbo 33,3 % statt 32,0 % p. a. | nur Info (Simulation rechnet vorsichtig) |
+| Supertrend auch für „Ausgewogen“/„Mehr Wachstum“ | deutlich schlechter als der Autopilot | verworfen |
+
 ### Neu in Version 1.5: Turbo-Stufe und bekannte Handelsstrategien
 
 **Frage:** Kann TRAID 20 % in 1–3 Monaten erreichen? **Ehrliche Antwort aus über 100 Messläufen mit echten Kursen:** 20 % in einem Quartal entspricht hochgerechnet rund 100 % pro Jahr – das schafft keine bekannte Strategie verlässlich. Was die Messung zeigt:
@@ -150,18 +186,20 @@ Was geändert wurde:
 
 | | Turbo | Halten desselben Korbs |
 |---|---|---|
-| Rendite pro Jahr | **32,8 %** | 16,7 % |
-| größter Einbruch | −30 % | −40 % |
-| +20 % irgendwann innerhalb von 3 Monaten erreicht | **36 % der Zeiträume** | 17 % |
-| nach 3 Monaten ≥ +20 % | 22 % | 11 % |
-| nach 3 Monaten ≤ −20 % | 0,4 % | 1,3 % |
-| typisches Quartal (Median) | **+5 bis +7 %** | +4 % |
+| Rendite pro Jahr | **32,0 %** | 16,7 % |
+| größter Einbruch | −28 % | −40 % |
+| +20 % irgendwann innerhalb von 3 Monaten erreicht | **30–36 % der Zeiträume** | 17 % |
+| nach 3 Monaten ≥ +20 % | 20 % | 11 % |
+| nach 3 Monaten ≤ −20 % | 0–0,4 % | 1,3–2,5 % |
+| typisches Quartal (Median) | **+5 %** | +4 % |
 | +20 % innerhalb von 1 Monat | 8 % | 1 % |
-| Quartal mit Verlust | ca. 34 % | ca. 37 % |
+| Quartal mit Verlust | ca. 35 % | ca. 37 % |
 
-**Gegenprobe nur 2022–2026** (mit dem Krypto-Crash 2022, gleiche Bedingungen): Turbo 11,7 % pro Jahr bei −27 % größtem Einbruch, Halten desselben Korbs 8,1 % bei −30 %; +20 % nach 3 Monaten nur noch in 13 % der Zeiträume (Halten 4 %). In der Live-Simulation über den echten Programmablauf (`research/replay.py`, Tag für Tag mit Verzögerung, Gebühren und Zinsen) wurden aus 10.000 € von Januar 2022 bis November 2026 rund 20.000 €. Die hohen Zahlen der ganzen Periode stammen also stark aus dem Boom 2020/21.
+(Zahlen nach der Korrektur in Version 1.6: Supertrend gibt erst nach genug Verlauf ein Signal – vorher startete die Regel ohne Vorgeschichte fälschlich mit „aufwärts“.)
 
-Über 2018–2026 erreichte Turbo das 20-%-Ziel in gut **jedem dritten Quartal** zwischendurch und in gut **jedem fünften Quartal** am Ende – in **jedem dritten Quartal steht ein Verlust**. Beide Teilzeiträume waren besser als Halten (2018–2021: 56 % gegenüber 28 % pro Jahr; 2021–2026: 23 % gegenüber 15 %; ganz ohne 2021, also 2022–2026: 11,7 % gegenüber 8,1 %). Die Monte-Carlo-Simulation (10.000 zufällig zusammengesetzte 3-Monats-Verläufe aus echten Tagesrenditen) bestätigt die Größenordnung.
+**Gegenprobe nur 2022–2026** (mit dem Krypto-Crash 2022, gleiche Bedingungen): Turbo 16,7 % pro Jahr bei −23 % größtem Einbruch, Halten desselben Korbs 8,1 % bei −30 %; +20 % nach 3 Monaten nur noch in 13 % der Zeiträume (Halten 4 %). In der Live-Simulation über den echten Programmablauf (`research/replay.py`, Tag für Tag mit Verzögerung, Gebühren und Zinsen) wurden aus 10.000 € von Januar 2022 bis November 2026 rund 20.800 €. Die hohen Zahlen der ganzen Periode stammen also stark aus dem Boom 2020/21.
+
+Über 2018–2026 erreichte Turbo das 20-%-Ziel in gut **jedem dritten Quartal** zwischendurch und in gut **jedem fünften Quartal** am Ende – in **jedem dritten Quartal steht ein Verlust**. Beide Teilzeiträume waren besser als Halten (2018–2021: 56 % gegenüber 28 % pro Jahr; 2021–2026: 23 % gegenüber 15 %; ganz ohne 2021, also 2022–2026: 16,7 % gegenüber 8,1 %). Die Monte-Carlo-Simulation (10.000 zufällig zusammengesetzte 3-Monats-Verläufe aus echten Tagesrenditen) bestätigt die Größenordnung.
 
 **Wichtige Einschränkungen:**
 - Der Zeitraum enthält den Krypto-Boom 2020/21; ohne Krypto wäre Turbo deutlich schwächer.

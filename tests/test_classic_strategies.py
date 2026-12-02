@@ -128,3 +128,14 @@ def test_ibkr_rejects_crypto_symbols():
     cfg = AppConfig(mode="broker_paper", broker="ibkr", symbols=["EUNL.DE", "BTC-EUR"])
     cfg.autopilot.enabled = False
     assert any("Krypto" in e for e in cfg.validate())
+
+
+def test_supertrend_needs_enough_history_and_converges():
+    """Mit zu kurzer Vorgeschichte darf Supertrend kein (zufälliges) Signal geben; danach unabhängig vom Start."""
+    prices = [200 * 0.995 ** i for i in range(300)]                      # lange Abwärtsbewegung
+    bars = make_bars("X", prices, spread=1.0)
+    short = run_all(create_strategy("supertrend"), bars[-15:])
+    assert all(s.target is None for s in short)                         # früher: „aufwärts“ = Kauf im Abwärtstrend
+    long_a = run_all(create_strategy("supertrend"), bars[-60:])[-1]
+    long_b = run_all(create_strategy("supertrend"), bars)[-1]
+    assert long_a.target == long_b.target == 0.0

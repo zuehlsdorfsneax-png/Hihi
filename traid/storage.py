@@ -364,6 +364,15 @@ class Store:
                      qty=D(r["qty"]), price=D(r["price"]), fee=D(r["fee"]), ts=_parse_ts(r["ts"]),
                      tag=r["tag"] or "") for r in rows]
 
+    def fills_for_account(self, mode: str, broker: str) -> list[Fill]:
+        """Alle eigenen Ausführungen über alle Läufe mit diesem Broker und dieser Konto-Art (für eigene Bestände)."""
+        rows = self.conn.execute(
+            "SELECT f.* FROM fills f JOIN runs r ON f.run_id = r.id WHERE r.mode=? AND r.broker=? "
+            "ORDER BY f.ts, f.rowid", (mode, broker)).fetchall()
+        return [Fill(fill_id=r["fill_id"], order_id=r["order_id"], symbol=r["symbol"], side=Side(r["side"]),
+                     qty=D(r["qty"]), price=D(r["price"]), fee=D(r["fee"]), ts=_parse_ts(r["ts"]),
+                     tag=r["tag"] or "") for r in rows]
+
     def fill_rows(self, run_id: str) -> list[dict]:
         return [dict(r) for r in self.conn.execute(
             "SELECT * FROM fills WHERE run_id=? ORDER BY ts, rowid", (run_id,)).fetchall()]

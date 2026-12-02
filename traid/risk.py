@@ -40,7 +40,8 @@ class RiskManager:
     def __init__(self, cfg: RiskConfig, fee_profile: FeeProfile, calendar: MarketCalendar,
                  allow_short: bool, allow_fractional: bool, min_order_value: float = 1.0,
                  sell_fee_reserve: bool = True, enforce_hours: bool = True,
-                 capital_limit: Decimal | None = None, managed_symbols: list[str] | None = None):
+                 capital_limit: Decimal | None = None, managed_symbols: list[str] | None = None,
+                 always_open_symbols: set[str] | None = None):
         self.cfg = cfg
         #: Budget-Deckel: so viel Kapital (vor Hebel) darf TRAID in seinen Werten einsetzen
         self.capital_limit = capital_limit if capital_limit and capital_limit > 0 else None
@@ -53,6 +54,8 @@ class RiskManager:
         self.sell_fee_reserve = sell_fee_reserve
         self.enforce_hours = enforce_hours and cfg.trading_hours_only
         self.max_leverage = D(str(cfg.max_leverage))
+        #: Werte, die rund um die Uhr handelbar sind (Krypto), auch wenn der Kalender eine Börse ist
+        self.always_open_symbols = set(always_open_symbols or ())
 
         self.day: date | None = None
         self.day_start_equity: Decimal | None = None
@@ -189,7 +192,7 @@ class RiskManager:
         if not self.allow_fractional and order.qty != order.qty.to_integral_value():
             return RiskDecision(False, "Bruchstücke sind für dieses Konto nicht erlaubt")
 
-        if self.enforce_hours and not self.calendar.is_open(now):
+        if self.enforce_hours and order.symbol not in self.always_open_symbols and not self.calendar.is_open(now):
             return RiskDecision(False, f"Markt {self.calendar.name} ist geschlossen")
 
         if price_ts is not None and self.cfg.max_data_age_seconds > 0:

@@ -86,7 +86,9 @@ class ConnectDialog(tk.Toplevel):
         self.test_btn = ttk.Button(btns, text="Verbindung testen (ohne Aufträge)", style="Accent.TButton",
                                    command=self._test)
         self.test_btn.pack(side="left")
-        ttk.Button(btns, text="TRAID-Ergebnis zurücksetzen", command=self._reset_budget).pack(side="left", padx=8)
+        self.order_btn = ttk.Button(btns, text="Testauftrag prüfen (wird NICHT ausgeführt)", command=self._test_order)
+        self.order_btn.pack(side="left", padx=(8, 0))
+        ttk.Button(btns, text="Ergebnis zurücksetzen", command=self._reset_budget).pack(side="left", padx=8)
         self.result_box = tk.Text(body, height=6, wrap="word", borderwidth=0, highlightthickness=0, padx=10, pady=8,
                                   bg=app.pal["bg"], fg=app.pal["fg"], font=ui_font(10))
         self.result_box.pack(fill="both", expand=True)
@@ -126,6 +128,9 @@ class ConnectDialog(tk.Toplevel):
                 "wird.")).pack(anchor="w", pady=(6, 0))
         elif self.v_broker.get() == "kraken":
             self.v_kind.set("live")                    # Kraken-Spot hat kein Demokonto
+            if self.v_cap.get() in ("50", "25", ""):
+                self.v_cap.set("10")                   # Einstieg mit kleinem Betrag
+                self.v_maxorder.set("10")
             ttk.Label(self.specific, text=f"Gespeicherter Kraken-Schlüssel: {mask(get_secret('KRAKEN_KEY'))} / "
                                           f"{mask(get_secret('KRAKEN_SECRET'))}", style="Panel.TLabel").pack(anchor="w")
             self._field(self.specific, "API-Key:", self.v_key, width=42, show="•")
@@ -134,7 +139,9 @@ class ConnectDialog(tk.Toplevel):
                 "Kraken hat KEIN Demokonto – zum Üben den Testbetrieb mit virtuellem Geld nutzen. Schlüssel unter "
                 "Kraken → Einstellungen → API erzeugen mit: Guthaben abfragen, Aufträge/Trades abfragen, Aufträge "
                 "erstellen und stornieren. NIEMALS „Auszahlen“ erlauben. TRAID handelt dort nur Krypto (BTC-EUR, "
-                "ETH-EUR …), ohne Hebel und Short, rund um die Uhr.")).pack(anchor="w", pady=(6, 0))
+                "ETH-EUR …), ohne Hebel und Short, rund um die Uhr, mit der Supertrend-Regel (gemessen deutlich "
+                "besser als Halten). Start mit 10 €: Kraken verlangt je Auftrag ca. 3–4 € Mindestmenge – 10 € "
+                "reichen für Bitcoin und Ether. Gebühr 0,40 % je Auftrag.")).pack(anchor="w", pady=(6, 0))
         else:
             live = self.v_kind.get() == "live"
             key, secret = alpaca_keys(live)
@@ -225,11 +232,38 @@ class ConnectDialog(tk.Toplevel):
             return
         kind = "Demokonto (Paper)" if r["paper"] else "ECHTES GELD"
         ccy = r["currency"]
-        self._say(f"✔ Verbunden mit {r['broker'].upper()} – Konto {r['account']} – {kind}\n\n"
+        mins = ""
+        if r.get("minimums"):
+            parts = [f"{s} ≥ {fmt_money(v, ccy)}" for s, v in r["minimums"].items()]
+            mins = "\nMindestauftrag je Wert: " + ", ".join(parts)
+            if r.get("too_small"):
+                mins += (f"\n⚠ Budget zu klein für {', '.join(r['too_small'])} (je Wert {fmt_money(r['per_symbol'], ccy)}) – "
+                         "Budget erhöhen oder weniger Werte ankreuzen.")
+        self._say(f"✔ Verbunden mit {r['broker'].upper()} – Konto {r['account']} – {kind}{mins}\n\n"
                   f"Depotwert:  {fmt_money(r['equity'], ccy)}\nCash:       {fmt_money(r['cash'], ccy)}\n"
                   f"Kaufkraft:  {fmt_money(r['buying_power'], ccy)}\nPositionen: {r['positions']}\n\n"
                   f"TRAID nutzt davon höchstens den Budget-Deckel von {self.v_cap.get()} €. "
                   "Es wurde nichts gekauft oder verkauft.", "pos")
+
+    def _test_order(self):
+        try:
+            cfg = self._collect()
+        except ValueError as exc:
+            self._say(f"Ungültige Eingabe: {exc}", "neg")
+            return
+        self.order_btn.state(["disabled"])
+        self._say("Lasse einen Testauftrag prüfen … (Kraken: „validate“, IBKR: „What-If“ – es wird nichts gekauft)",
+                  "muted")
+
+        def work():
+            ok, msg = self.app.controller.test_order(cfg)
+            self.after(0, lambda: self._order_result(ok, msg))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _order_result(self, ok: bool, msg: str):
+        self.order_btn.state(["!disabled"])
+        self._say(("✔ " if ok else "✖ ") + msg + ("\n\nSchlüssel, Handelsrecht und Mindestmenge passen. Es wurde nichts "
+                                                 "gekauft." if ok else ""), "pos" if ok else "neg")
 
     def _apply(self):
         try:

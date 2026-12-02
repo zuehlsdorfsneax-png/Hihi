@@ -23,7 +23,7 @@ Kein Schritt kann Gewinn garantieren. Vergangene Ergebnisse sind keine Vorhersag
 
 - [ ] **IBKR-Papierkonto** verbinden (*Echtes Geld / Broker verbinden → Demokonto*), mindestens 30 Börsentage laufen lassen. Jede Ausführung mit der TWS vergleichen: Stückzahl, Kurs, Gebühr, Positionen nach einem Neustart.
 - [ ] Optional **IBKR-Echtzeitkurse** (Marktdaten-Abo Xetra) testen.
-- [ ] Optional **Kraken** mit sehr kleinem Budget-Deckel (z. B. 20 €): ein Kauf, ein Verkauf, Not-Aus.
+- [ ] **Kraken mit 10 €** (README „Neu in Version 1.6“): Verbindung testen, Testauftrag prüfen, dann echt starten. Ein Kauf, ein Verkauf, einmal Not-Aus ausprobieren.
 - [ ] Erst danach: **echtes Geld mit kleinem Budget-Deckel** (z. B. 100–500 €), PIN setzen, max. Orderwert setzen.
 
 **Ergebnis:** Die Echtgeld-Anbindungen sind mit echten Konten geprüft. Bisher sind sie nur mit nachgebildeten Antworten getestet.
@@ -42,6 +42,20 @@ Sortiert nach erwartetem Nutzen. Jede Idee wird gemessen und nur übernommen, we
 | 6 | **Hebel an echte Kreditzinsen anpassen**: Die Simulation rechnet vorsichtig mit 7 % p. a. | Beim Broker meist günstiger, dann lohnt Hebel eher | mittel |
 | 7 | **Kosten senken**: Gebührenprofil des echten Brokers, weniger Kleinstaufträge, Sparplan bündeln | Jeder gesparte Euro ist sicherer Gewinn | gering |
 | 8 | **Weitere Körbe für Turbo** (z. B. ohne Krypto für IBKR-Echtgeld, mit Krypto-ETNs auf Xetra) | Turbo ist heute mit echtem Geld nur eingeschränkt möglich | mittel |
+
+**Stand Version 1.6.0 (02.12.2026):**
+
+| # | Ergebnis |
+|---|---|
+| 1 | ✅ umgesetzt – Krypto handelt rund um die Uhr (Live-Simulation Turbo 2022–26: 20.756 € statt 20.011 €) |
+| 2 | ✅ als Option (Einstellungen → Steuern „Haltefrist abwarten“), Standard aus – wirkt bei Supertrend praktisch nie |
+| 3 | ❌ verworfen – Turbo 10,3 % statt 32,0 % pro Jahr |
+| 4 | ✅ umgesetzt – „Auch mal Risiko“ mit Supertrend: in der fairen Live-Simulation gleiche Rendite wie der Autopilot (2019–26: 38.660 € statt 38.404 €), aber nur −16 % statt −39 % größter Rückgang |
+| 5 | ❌ verworfen – Turbo 15,5 % statt 32,0 % pro Jahr |
+| 6 | ℹ️ gemessen – 4 % statt 7 % Kreditzins: 33,3 % statt 32,0 %; Simulation rechnet weiter vorsichtig |
+| 7 | ✅ Kraken-Gebührenprofil, Mindestmengen vor dem Senden, kein „Staub“ |
+| 8 | ✅ IBKR: Krypto über Xetra-ETNs (VBTC.DE, ZETH.DE) |
+| + | ✅ Echtgeld ab 10 € über Kraken, nur eigene Bestände, Testauftrag ohne Ausführung |
 
 Bewusst **nicht** weiterverfolgt (gemessen schlechter): Daytrading und kurzfristige Regeln nach Kosten, KI-Modelle (logistische Regression, Gradient Boosting), Hebel ohne Trendfilter, Halten mit 2-fachem Hebel.
 
@@ -65,7 +79,8 @@ Bewusst **nicht** weiterverfolgt (gemessen schlechter): Daytrading und kurzfrist
 |---|---|---|---|
 | Nur sehr sicher | 4,9 % p. a. | – | ca. −6 % |
 | Ausgewogen | 9,3 % p. a. | 12,9 % p. a. | ca. −13 bis −14 % |
-| Auch mal Risiko | 12,5 % p. a. | 5,5 % p. a. | ca. −25 bis −28 % |
-| Turbo (Hebel 2x, Krypto) | 32,8 % p. a. | 11,7 % p. a. | ca. −27 bis −30 % |
+| Auch mal Risiko (ab 1.6 Supertrend) | ×3,9 (2019–26, live) | ×1,5 (live) | ca. −14 bis −16 % |
+| Turbo (Hebel 2x, Krypto) | 32,0 % p. a. | 16,7 % p. a. | ca. −23 bis −28 % |
+| Krypto pur über Kraken (BTC+ETH, Supertrend) | 47 % p. a. (2017–26) | ×2,4 (live, 2022–26) | ca. −37 bis −48 % |
 
-+20 % in 3 Monaten: Turbo erreichte das 2018–2026 in rund jedem fünften Quartal (am Ende), 2022–2026 nur in rund jedem achten. Etwa jedes dritte Quartal endete mit Verlust.
++20 % in 3 Monaten: Turbo erreichte das 2018–2026 in rund jedem fünften Quartal (am Ende), 2022–2026 in rund jedem achten. Etwa jedes dritte Quartal endete mit Verlust.
