@@ -6,6 +6,7 @@ Ereignisse aus einer Queue.
 """
 from __future__ import annotations
 
+from datetime import datetime
 import queue
 import sys
 import tkinter as tk
@@ -24,6 +25,7 @@ from .views_settings import SettingsView, StrategyView
 from .views_reports import ReportsView
 from .views_compare import CompareView
 from .views_news import NewsView
+from .views_timetravel import TimeTravelView
 from .views_simple import ChartView, OverviewView
 from .pin_dialog import require_pin
 from .widgets import Toast
@@ -106,13 +108,14 @@ class LiveConfirmDialog(tk.Toplevel):
 
 
 class TraidApp(tk.Tk):
-    NAV_SIMPLE = [("overview", "Übersicht"), ("charts", "Charts"), ("compare", "Vergleich"), ("news", "Nachrichten"),
-                  ("reports", "Berichte"), ("activity", "Verlauf"), ("settings", "Einstellungen")]
-    NAV_EXPERT = [("overview", "Übersicht"), ("dashboard", "Dashboard"), ("charts", "Charts"), ("trade", "Handel"),
-                  ("positions", "Positionen"), ("transactions", "Transaktionen"),
-                  ("strategies", "Strategien & Backtest"), ("risk", "Risiko"), ("compare", "Vergleich"),
-                  ("news", "Nachrichten"), ("reports", "Berichte"),
-                  ("activity", "Aktivität"), ("settings", "Einstellungen")]
+    NAV_SIMPLE = [("overview", "⌂   Übersicht"), ("charts", "↗   Charts"), ("timetravel", "⏱   Zeitreise"),
+                  ("compare", "⇄   Vergleich"), ("news", "☰   Nachrichten"), ("reports", "▤   Berichte"),
+                  ("activity", "◷   Verlauf"), ("settings", "⚙   Einstellungen")]
+    NAV_EXPERT = [("overview", "⌂   Übersicht"), ("dashboard", "▦   Dashboard"), ("charts", "↗   Charts"),
+                  ("trade", "⇅   Handel"), ("positions", "≡   Positionen"), ("transactions", "☷   Transaktionen"),
+                  ("strategies", "⚑   Strategien & Backtest"), ("timetravel", "⏱   Zeitreise"),
+                  ("risk", "⚠   Risiko"), ("compare", "⇄   Vergleich"), ("news", "☰   Nachrichten"),
+                  ("reports", "▤   Berichte"), ("activity", "◷   Aktivität"), ("settings", "⚙   Einstellungen")]
 
     def __init__(self, controller: Controller | None = None):
         super().__init__()
@@ -127,6 +130,7 @@ class TraidApp(tk.Tk):
         self.bind_all("<Control-Key-1>", lambda e: self.show("overview"))
         self.bind_all("<F5>", lambda e: self.start_run())
         self.after(300, self._poll)
+        self.after(1000, self._tick_clock)
         cfg = self.controller.cfg
         self._tray_cmds: "queue.Queue[str]" = queue.Queue()
         self.tray = None
@@ -147,7 +151,9 @@ class TraidApp(tk.Tk):
     def _build(self):
         self.sidebar = ttk.Frame(self, style="Sidebar.TFrame", padding=(10, 16))
         self.sidebar.pack(side="left", fill="y")
-        ttk.Label(self.sidebar, text="TRAID", style="Brand.TLabel").pack(anchor="w", padx=8, pady=(0, 18))
+        ttk.Label(self.sidebar, text="TRAID", style="Brand.TLabel").pack(anchor="w", padx=8)
+        ttk.Label(self.sidebar, text="AUTOPILOT FÜR DEIN DEPOT", style="BrandSub.TLabel").pack(anchor="w", padx=9,
+                                                                                         pady=(0, 18))
         self.nav_frame = ttk.Frame(self.sidebar, style="Sidebar.TFrame")
         self.nav_frame.pack(fill="x")
         self.nav_buttons = {}
@@ -164,6 +170,11 @@ class TraidApp(tk.Tk):
         self.title_label.pack(side="left")
         self.mode_badge = ttk.Label(header, text="", style="Badge.sim.TLabel")
         self.mode_badge.pack(side="right")
+        from .components import Pill
+        self.clock_pill = Pill(header, self.pal, "", "muted")
+        self.clock_pill.pack(side="right", padx=(8, 0))
+        self.market_pill = Pill(header, self.pal, "", "muted")
+        self.market_pill.pack(side="right", padx=(8, 0))
         self.state_label = ttk.Label(header, text="", style="MutedBg.TLabel")
         self.state_label.pack(side="right", padx=12)
 
@@ -175,6 +186,7 @@ class TraidApp(tk.Tk):
             "reports": ReportsView(self.content, self),
             "compare": CompareView(self.content, self),
             "news": NewsView(self.content, self),
+            "timetravel": TimeTravelView(self.content, self),
             "dashboard": DashboardView(self.content, self),
             "trade": TradeView(self.content, self),
             "positions": PositionsView(self.content, self),
@@ -258,6 +270,8 @@ class TraidApp(tk.Tk):
 
     def apply_theme(self, name: str):
         self.pal = apply_theme(self, name)
+        self.clock_pill.set_palette(self.pal)
+        self.market_pill.set_palette(self.pal)
         for v in self.views.values():
             v.on_palette(self.pal)
         self.views[self.current].refresh(self.controller.snapshot())
@@ -379,6 +393,20 @@ class TraidApp(tk.Tk):
                     self.tray.set_status("TRAID – bereit")
 
     # ------------------------------------------------------------------ Aktualisierung
+    WEEKDAYS = ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
+
+    def _tick_clock(self):
+        """Uhr im Sekundentakt (unabhängig davon, wann zuletzt Kurse kamen)."""
+        now = datetime.now().astimezone()
+        self.clock_pill.configure(text=f"{self.WEEKDAYS[now.weekday()]} {now:%d.%m.%Y}  {now:%H:%M:%S}")
+        view = self.views.get(self.current) if self.current else None
+        if view is not None and hasattr(view, "tick"):
+            try:
+                view.tick()
+            except Exception:
+                pass
+        self.after(1000 - now.microsecond // 1000 % 1000 or 1000, self._tick_clock)
+
     def _poll(self):
         self._handle_tray()
         try:
@@ -399,10 +427,15 @@ class TraidApp(tk.Tk):
             state = snap.state.label
             if self.controller.is_running is False and snap.state in (EngineState.RUNNING, EngineState.PAUSED):
                 state = "Beendet"
-            market = "Markt offen" if snap.market_open else "Markt geschlossen"
-            self.state_label.configure(text=f"{state} · {market} · {local(snap.ts, '%H:%M:%S')}")
+            self.market_pill.set("●  Börse offen" if snap.market_open else "●  Börse geschlossen",
+                                 "pos" if snap.market_open else "muted")
+            age = (datetime.now(snap.ts.tzinfo) - snap.ts).total_seconds() if snap.ts.tzinfo else 0
+            fresh = "gerade eben" if age < 90 else f"vor {int(age // 60)} Min." if age < 3600 else \
+                f"um {local(snap.ts, '%H:%M')}"
+            self.state_label.configure(text=f"{state} · Kurse {fresh}")
         else:
-            self.state_label.configure(text="Verbinde …" if self.controller.is_running else "Bereit – noch kein Lauf")
+            self.market_pill.set("●  Bereit", "muted")
+            self.state_label.configure(text="Verbinde …" if self.controller.is_running else "Noch kein Lauf")
         try:
             self.views[self.current].refresh(snap)
         except Exception as exc:  # Anzeige darf nie den Handel stören

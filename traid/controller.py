@@ -49,6 +49,10 @@ class Controller:
         self._bt_cancel = threading.Event()
         self._starting = False
         self.compare: dict[str, tuple[TradingEngine, threading.Thread]] = {}
+        self.timetravel = None                 # laufende Zeitreise (traid/timetravel.py), getrennt vom Depot
+        self.display_quotes: dict[str, tuple] = {}   # Anzeige-Kurse (Symbol -> (Kurs, Zeit)), alle 20 s
+        self._quotes_at = 0.0
+        self._quotes_thread: threading.Thread | None = None
         self._compare_lock = threading.Lock()
         self._compare_gen = 0
         self.notifier = None
@@ -536,6 +540,37 @@ class Controller:
 
     def snapshot(self) -> EngineSnapshot | None:
         return self.engine.snapshot() if self.engine else None
+
+    def quotes_for_display(self, snap: EngineSnapshot | None, every: float = 20.0) -> dict:
+        """Aktuelle Kurse NUR für die Anzeige (alle 20 s, im Hintergrund). Handelsentscheidungen nutzen weiter die
+        Kurse der Engine – das hier zeigt nur schneller, wo die Werte gerade stehen."""
+        import time
+        if snap is None or not self.is_running or snap.mode is Mode.BACKTEST:
+            return self.display_quotes
+        busy = self._quotes_thread is not None and self._quotes_thread.is_alive()
+        if busy or time.monotonic() - self._quotes_at < every:
+            return self.display_quotes
+        self._quotes_at = time.monotonic()
+        symbols = [s for s in snap.names]
+
+        def work():
+            from .data.yahoo import YahooProvider
+            yp = getattr(self, "_quote_provider", None) or YahooProvider()
+            self._quote_provider = yp
+            now = datetime.now(timezone.utc)
+            fresh = {}
+            for sym in symbols:
+                try:
+                    yp.recent(sym, "1d", 2, now)
+                    q = yp.latest_quote(sym)
+                except Exception:
+                    continue
+                if q is not None:
+                    fresh[sym] = (q.last, q.ts)
+            self.display_quotes = {**self.display_quotes, **fresh}
+        self._quotes_thread = threading.Thread(target=work, name="anzeige-kurse", daemon=True)
+        self._quotes_thread.start()
+        return self.display_quotes
 
     def test_notification(self, cfg: AppConfig) -> tuple[bool, str]:
         from .notify import send_test

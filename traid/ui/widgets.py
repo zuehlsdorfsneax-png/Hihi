@@ -137,14 +137,19 @@ class EquityChart(ttk.Frame):
         self.ax.clear()
         self._style_axes()
         has_data = False
-        for label, points, color_key in series:
+        for n, (label, points, color_key) in enumerate(series):
             if len(points) < 2:
                 continue
             has_data = True
             xs = [p[0] for p in points]
             ys = [float(p[1]) for p in points]
-            self.ax.plot(xs, ys, label=label, color=self.pal.get(color_key, color_key), linewidth=1.4,
+            color = self.pal.get(color_key, color_key)
+            self.ax.plot(xs, ys, label=label, color=color, linewidth=1.9 if n == 0 else 1.3,
                          linestyle="--" if color_key == "line2" else "-")
+            if n == 0:                                  # Fläche unter der Hauptkurve
+                lo = min(ys)
+                self.ax.fill_between(xs, ys, [lo - (max(ys) - lo) * 0.05] * len(ys), color=color, alpha=0.10,
+                                     linewidth=0)
         if has_data:
             locator = AutoDateLocator()
             self.ax.xaxis.set_major_locator(locator)

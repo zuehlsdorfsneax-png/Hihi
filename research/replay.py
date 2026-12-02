@@ -8,7 +8,6 @@ Nutzung: replay.py DATADIR [preset] [start] [ende] [--sparplan 100] [--neustart]
 Prüft am Ende: Kassenbuch = Cash, keine Fehler im Protokoll, keine hängenden Aufträge, Berichte erzeugbar.
 """
 import argparse
-import bisect
 import logging
 import os
 import sys
@@ -21,11 +20,9 @@ logging.disable(logging.CRITICAL)
 os.environ.setdefault("TRAID_HOME", tempfile.mkdtemp(prefix="traid-replay-"))
 
 from traid.config import AppConfig, RISK_PRESETS, effective_config  # noqa: E402
-from traid.data.base import DataProvider  # noqa: E402
 from traid.data.csv_provider import load_csv  # noqa: E402
 from traid.engine import EngineState, TradingEngine  # noqa: E402
 from traid.factory import make_calendar, make_sim_broker  # noqa: E402
-from traid.models import Bar  # noqa: E402
 from traid.money import D  # noqa: E402
 from traid.storage import Store  # noqa: E402
 from traid.strategies import create_strategy  # noqa: E402
@@ -34,41 +31,7 @@ UTC = timezone.utc
 TICKS = [(0, 5), (8, 20), (12, 0), (16, 45), (21, 30)]
 
 
-class ReplayProvider(DataProvider):
-    name = "replay"
-
-    def __init__(self, bars: dict[str, list[Bar]], calendars: dict, clock):
-        self.bars = bars
-        self.ts = {s: [b.ts for b in v] for s, v in bars.items()}
-        self.cal = calendars
-        self.clock = clock
-
-    def _session_end(self, symbol: str, bar: Bar) -> datetime:
-        if "-" in symbol:                                   # Krypto: Tageskerze 00:00–24:00 UTC
-            return bar.ts + timedelta(days=1)
-        cal = self.cal["us" if bar.ts.hour >= 12 else "de"]
-        return cal.session_bounds(cal.session_date(bar.ts))[1]
-
-    def feed_time(self, symbol):
-        now = self.clock()
-        return now - timedelta(minutes=15) if symbol.endswith(".DE") else now
-
-    def history(self, symbol, interval, start, end):
-        now = min(end, self.clock())
-        asof = self.feed_time(symbol)
-        series = self.bars[symbol]
-        i0 = bisect.bisect_left(self.ts[symbol], start)
-        out = []
-        for b in series[i0:]:
-            if b.ts > now:
-                break
-            if b.ts > asof:                                 # Kursquelle hängt hinterher (Xetra ~15 Min.)
-                break
-            if self._session_end(symbol, b) <= asof:
-                out.append(b)
-            else:                                           # laufende Sitzung: nur Eröffnungskurs bekannt
-                out.append(Bar(symbol, b.ts, b.open, b.open, b.open, b.open, b.volume, final=False))
-        return out
+from traid.data.replay import ReplayProvider  # noqa: E402  (gleiche Wiedergabe wie die Zeitreise in der App)
 
 
 def _offline_sentiment(data_dir: Path) -> None:

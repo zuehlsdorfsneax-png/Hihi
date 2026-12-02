@@ -1,5 +1,22 @@
 # Änderungen
 
+## 2.0.0 – 03.12.2026 – Zeitreise, neue Oberfläche, Uhr im Sekundentakt
+- **Zeitreise:**
+  - TRAID ab einem frei gewählten Tag im Zeitraffer (1× bis Maximum), echter Programmablauf mit künstlicher Uhr
+  - Wiedergabe-Kursquelle ohne Blick in die Zukunft (`traid/data/replay.py`)
+  - eigenes Übungskonto im Speicher; Vergleich mit „einfach halten“
+  - Pause, Weiter, Stopp, Tempo während der Fahrt
+- **Neue Oberfläche:**
+  - Farben hell/dunkel, Seitenleiste mit Symbolen, Kennzahl-Karten mit Farbstreifen, Mini-Kurve, Diagramm mit Fläche
+  - lesbare Schrift auf farbigen Flächen
+- **Kopfzeile:** Uhr im Sekundentakt, Börse offen/geschlossen, Alter der Kurse.
+- **„Deine Werte“ als Tabelle:**
+  - Status-Marken, Einstand, Kurs jetzt, heute, Gewinn €/%, Anteil
+  - Anzeige-Kurse alle 20 Sekunden mit Farbblitz
+- **Gemessen und nicht eingebaut:** Kaufen kurz vor/zur Eröffnung (Overnight, Kurslücken, Monatswechsel) –
+  alle unter Halten nach Kosten.
+- Forschung: `research/eroeffnung.py`; `research/replay.py` nutzt dieselbe Wiedergabe wie die App.
+
 ## 1.9.0 – 03.12.2026 – Stufe „Maximal“: Hebel nach Internet-Stimmung, Short, Nachrichten-Radar
 - **Neue Risikostufe „Maximal“:**
   - Nasdaq-100 + Bitcoin/Ether, Supertrend je Wert

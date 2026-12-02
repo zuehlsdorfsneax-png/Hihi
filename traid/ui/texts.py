@@ -38,8 +38,17 @@ def name_of(snap: EngineSnapshot | None, symbol: str) -> str:
     return symbol
 
 
+#: lesbare Namen, falls die Kursquelle keinen liefert (z. B. Krypto, Zeitreise ohne Netz)
+FRIENDLY = {"BTC-EUR": "Bitcoin", "ETH-EUR": "Ether (Ethereum)", "SOL-EUR": "Solana", "VBTC.DE": "Bitcoin-ETN",
+            "ZETH.DE": "Ether-ETN", "SXRV.DE": "Nasdaq-100 (iShares)", "EUNL.DE": "MSCI World (iShares)",
+            "IS3N.DE": "Schwellenländer (iShares)", "4GLD.DE": "Gold (Xetra-Gold)", "EUNH.DE": "Euro-Staatsanleihen",
+            "XEON.DE": "Geldmarkt (Xtrackers)", "SXR8.DE": "S&P 500 (iShares)"}
+
+
 def short_name(snap: EngineSnapshot | None, symbol: str, limit: int = 38) -> str:
     name = name_of(snap, symbol)
+    if name == symbol and symbol in FRIENDLY:
+        name = FRIENDLY[symbol]
     for junk in (" UCITS ETF", " USD (Acc)", " EUR (Dist)", " (Acc)", " (Dist)", "State Street "):
         name = name.replace(junk, "")
     return name if len(name) <= limit else name[:limit - 1] + "…"

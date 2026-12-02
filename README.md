@@ -154,6 +154,34 @@ Was geändert wurde:
 - Beides steht im Kassenbuch. Auch das Fortsetzen nach einem Absturz rechnet es korrekt nach.
 - **Budget-Deckel bei Broker-Konten:** Das bisherige Ergebnis von TRAID wird dauerhaft gespeichert (je Broker und Konto-Art). Ein Neustart „vergisst“ also keine Verluste. Anzeigen und zurücksetzen: *Einstellungen → Echtes Geld / Broker verbinden*.
 
+### Neu in Version 2.0: Zeitreise, neue Oberfläche, Uhr im Sekundentakt
+
+**Zeitreise** (neu in der Seitenleiste ⏱): TRAID ab einem Tag deiner Wahl im Zeitraffer zuschauen.
+- **So geht es:** Startdatum wählen oder eine Schnellwahl drücken (vor 1 Jahr, 2022 Bärenmarkt, 2020 Corona-Crash, 2018). Dazu Enddatum, Startgeld und Strategie („Meine Einstellungen“ oder eine Risikostufe), dann „Zeitreise starten“.
+- **Tempo:** 1× (1 Tag in 5 Sekunden), 5× (1 Tag pro Sekunde), 25×, 100× oder Maximum. Pause, Weiter und Stopp jederzeit; das Tempo lässt sich während der Fahrt ändern.
+- **Echter Ablauf ohne Blick in die Zukunft:** Es läuft derselbe Programmablauf wie im Testbetrieb. Die Kursquelle gibt nur heraus, was damals schon bekannt war: Tageskerzen erst nach Börsenschluss, während der Sitzung nur den Eröffnungskurs, Xetra mit 15 Minuten Verzögerung.
+- **Getrennt vom Depot:** eigenes Übungskonto im Speicher; keine Berichte, Handy-Nachrichten oder Nachrichten-Abrufe. Dein Depot bleibt unberührt.
+- **Was du siehst:** Datum und Uhrzeit der Zeitreise, Fortschritt, Depotwert gegen „einfach halten“ (Startgeld am ersten Tag gleich verteilt), größter Rückgang, jeder Kauf und Verkauf sowie die Werte, die TRAID gerade hält.
+- **Beispiel** „Maximal“ im ersten Halbjahr 2022 (Bärenmarkt): 10.000 € → 15.150 €, einfach halten derselben Werte → 5.113 €.
+
+**Neue Oberfläche:**
+- **Design:** ruhigere Farben im hellen und dunklen Design, Seitenleiste mit Symbolen, farbige Kennzahl-Karten, Mini-Kurve im Depot-Feld, Diagramme mit Fläche.
+- **Kopfzeile:** Die **Uhr läuft im Sekundentakt**. Daneben steht, ob die Börse offen ist und wie frisch die Kurse sind („Kurse gerade eben / vor 3 Min.“).
+- **„Deine Werte“** ist jetzt eine Tabelle: Name, Status (Gehalten / Short / Hebel / Auftrag zur Eröffnung), Stück, Einstand, **Kurs jetzt**, Veränderung heute, Wert, Gewinn in € und %, Anteil am Depot.
+- **Live-Kurse:** Während ein Lauf aktiv ist, holt TRAID die Kurse für die Anzeige **alle 20 Sekunden** (handeln tut es weiter nach seiner Regel). Eine Kursänderung blinkt kurz grün oder rot.
+- **Lesbarkeit:** Schriftfarbe auf farbigen Flächen passt sich an (dunkle Schrift im dunklen Design).
+
+**Gemessen: Kaufen kurz vor bzw. zur Markteröffnung** (`research/eroeffnung.py`; 8 Märkte, 2010–2026 und 2022–2026, Kosten 0,15 % je Kauf+Verkauf):
+
+| Strategie | pro Jahr | einfach halten |
+|---|---|---|
+| Overnight (Schlussauktion kaufen, zur Eröffnung verkaufen) | −19 % bis −39 % | +9 % bis +41 % |
+| Zur Eröffnung kaufen, zum Schluss verkaufen | −22 % bis −35 % | |
+| Kurslücke nach unten zur Eröffnung kaufen | −8 % bis +3 % | |
+| Monatswechsel (Kauf kurz vor Monatsende) | +1 % bis +7 % | |
+
+Nichts davon schlägt Halten oder die Trendregel: Tägliches Hin und Her frisst die Kosten. TRAIDs Tagesregeln arbeiten bereits so: Sie entscheiden nach Börsenschluss und schicken den Auftrag **zur Eröffnung** (in „Deine Werte“ als „Auftrag zur Eröffnung“ zu sehen).
+
 ### Neu in Version 1.9: Stufe „Maximal“ – Hebel, Short und Internet-Stimmung
 
 **Was „Maximal“ macht:**

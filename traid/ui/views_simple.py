@@ -10,7 +10,7 @@ from ..models import Side
 from ..money import fmt_money, fmt_pct, fmt_qty
 from . import texts
 from .views_main import View, local
-from .theme import ui_font
+from .theme import contrast_fg, ui_font
 from .widgets import EquityChart, PriceChart, ToolTip
 
 
@@ -23,33 +23,55 @@ class OverviewView(View):
         self.status = tk.Label(self, text="", anchor="w", padx=14, pady=8, font=ui_font(11, True))
         self.status.pack(fill="x")
 
+        from .components import HoldingsTable, Sparkline, StatCard
         top = ttk.Frame(self)
         top.pack(fill="x", pady=(12, 0))
-        big = ttk.Frame(top, style="Panel.TFrame", padding=(18, 12))
+        big = tk.Frame(top, bg=app.pal["panel"], highlightbackground=app.pal["border"], highlightthickness=1)
         big.pack(side="left", fill="both", expand=True)
-        ttk.Label(big, text="Dein Depot", style="Muted.TLabel").pack(anchor="w")
-        self.value = tk.Label(big, text="–", font=ui_font(26, True), anchor="w")
-        self.value.pack(anchor="w")
-        self.gain = tk.Label(big, text="", font=ui_font(12, True), anchor="w")
+        self.big = big
+        self.big_stripe = tk.Frame(big, bg=app.pal["accent"], width=5)
+        self.big_stripe.pack(side="left", fill="y")
+        inner = tk.Frame(big, bg=app.pal["panel"], padx=18, pady=12)
+        inner.pack(side="left", fill="both", expand=True)
+        self.big_inner = inner
+        self.big_title = tk.Label(inner, text="DEIN DEPOT", font=ui_font(8, True), anchor="w")
+        self.big_title.pack(anchor="w")
+        row = tk.Frame(inner, bg=app.pal["panel"])
+        row.pack(fill="x")
+        self.big_row = row
+        self.value = tk.Label(row, text="–", font=ui_font(28, True), anchor="w")
+        self.value.pack(side="left")
+        self.spark = Sparkline(row, app.pal, width=240, height=52)
+        self.spark.pack(side="right", padx=(16, 0))
+        self.gain = tk.Label(inner, text="", font=ui_font(12, True), anchor="w")
         self.gain.pack(anchor="w")
-        self.sub = ttk.Label(big, text="", style="Muted.TLabel")
+        self.sub = tk.Label(inner, text="", font=ui_font(9), anchor="w")
         self.sub.pack(anchor="w", pady=(2, 0))
-        self.today = self._mini(top, "Heute", "Veränderung seit Handelsbeginn heute")
-        self.invested = self._mini(top, "Investiert", "Anteil des Depots, der gerade in Wertpapieren steckt")
-        self.costs = self._mini(top, "Kosten bisher", "Gebühren, Zinsen und Leihgebühren seit Start")
-        self.tax = self._mini(top, "Steuer (Schätzung)", "Abgeltungsteuer + Soli (+ Kirchensteuer) und Krypto/Gold "
-                                                       "unter 1 Jahr zum persönlichen Satz auf realisierte "
-                                                       "Gewinne in diesem Jahr nach Sparerpauschbetrag, plus Steuer, "
-                                                       "die beim Verkauf aller Werte heute anfiele. Keine "
-                                                       "Steuerberatung – einstellbar unter Einstellungen.")
+        self.c_today = StatCard(top, app.pal, "Heute", "paper", tip="Veränderung seit Handelsbeginn heute")
+        self.c_invested = StatCard(top, app.pal, "Investiert", "accent",
+                                   tip="Anteil des Depots, der gerade in Wertpapieren steckt")
+        self.c_costs = StatCard(top, app.pal, "Kosten bisher", "warn",
+                                tip="Gebühren, Zinsen und Leihgebühren seit Start")
+        self.c_tax = StatCard(top, app.pal, "Steuer (Schätzung)", "neg",
+                              tip="Abgeltungsteuer + Soli (+ Kirchensteuer) und Krypto/Gold unter 1 Jahr zum "
+                                  "persönlichen Satz auf realisierte Gewinne in diesem Jahr nach Sparerpauschbetrag, "
+                                  "plus Steuer, die beim Verkauf aller Werte heute anfiele. Keine Steuerberatung – "
+                                  "einstellbar unter Einstellungen.")
+        for c in (self.c_today, self.c_invested, self.c_costs, self.c_tax):
+            c.pack(side="left", fill="y", padx=(12, 0))
 
         # unten fest: Knopfleiste und Werte (zuerst packen, damit sie nie abgeschnitten werden)
         bar = ttk.Frame(self)
         bar.pack(side="bottom", fill="x", pady=(12, 0))
         hold = ttk.Frame(self, style="Panel.TFrame", padding=10)
         hold.pack(side="bottom", fill="x", pady=(12, 0))
-        ttk.Label(hold, text="Deine Werte", style="H2.TLabel").pack(anchor="w")
-        self.holdings = tk.Frame(hold)
+        head = ttk.Frame(hold, style="Inner.TFrame")
+        head.pack(fill="x")
+        ttk.Label(head, text="Deine Werte – was TRAID hält und wo die Kurse stehen", style="H2.TLabel").pack(
+            side="left")
+        self.quote_note = ttk.Label(head, text="", style="Muted.TLabel")
+        self.quote_note.pack(side="right")
+        self.holdings = HoldingsTable(hold, app.pal)
         self.holdings.pack(fill="x", pady=(6, 0))
 
         middle = ttk.Frame(self)
@@ -92,16 +114,6 @@ class OverviewView(View):
         ToolTip(self.btn_sell, "Verkauft alle Positionen zum aktuellen Kurs und stoppt den Autopiloten.",
                 lambda: self.app.pal)
         self._sig = None
-
-    def _mini(self, parent, title, tip):
-        card = ttk.Frame(parent, style="Panel.TFrame", padding=(16, 12))
-        card.pack(side="left", fill="y", padx=(12, 0))
-        lbl = ttk.Label(card, text=title + "  ⓘ", style="Muted.TLabel")
-        lbl.pack(anchor="w")
-        ToolTip(lbl, tip, lambda: self.app.pal)
-        value = tk.Label(card, text="–", font=ui_font(15, True), anchor="w")
-        value.pack(anchor="w", pady=(4, 0))
-        return value
 
     def _cash(self):
         from tkinter import simpledialog
@@ -150,12 +162,21 @@ class OverviewView(View):
 
     def on_palette(self, pal):
         self.chart.set_palette(pal)
-        for w in (self.value, self.gain, self.today, self.invested, self.costs, self.tax):
-            w.configure(bg=pal["panel"], fg=pal["fg"])
+        for w in (self.big, self.big_inner, self.big_row, self.value, self.gain, self.sub, self.big_title):
+            w.configure(bg=pal["panel"])
+        self.big.configure(highlightbackground=pal["border"])
+        self.big_stripe.configure(bg=pal["accent"])
+        self.value.configure(fg=pal["fg"])
+        self.big_title.configure(fg=pal["muted"])
+        self.sub.configure(fg=pal["muted"])
+        self.spark.set_palette(pal)
+        for c in (self.c_today, self.c_invested, self.c_costs, self.c_tax):
+            c.set_palette(pal)
         self.trades.configure(bg=pal["panel"])
         self.explain.configure(bg=pal["panel"], fg=pal["fg"])
         self._explained = None
-        self.holdings.configure(bg=pal["panel"])
+        self.holdings.set_palette(pal)
+        self._tsig = None
         self._sig = None
 
     def refresh(self, snap):
@@ -165,7 +186,7 @@ class OverviewView(View):
         running = ctl.is_running
         text, tone = texts.status_line(snap, cfg, running)
         bg = {"muted": pal["border"], "warn": pal["warn"], "neg": pal["neg"]}.get(tone, pal.get(tone, pal["accent"]))
-        fg = pal["fg"] if tone == "muted" else "#ffffff"
+        fg = pal["fg"] if tone == "muted" else contrast_fg(bg)
         self.status.configure(text=text, bg=bg, fg=fg)
         self.btn_start.state(["disabled"] if running else ["!disabled"])
         for b in (self.btn_pause, self.btn_stop, self.btn_sell):
@@ -187,8 +208,9 @@ class OverviewView(View):
             self.value.configure(text="–")
             self.gain.configure(text="Noch nicht gestartet", fg=pal["muted"])
             self.sub.configure(text="")
-            for w in (self.today, self.invested, self.costs, self.tax):
-                w.configure(text="–", fg=pal["fg"])
+            for c in (self.c_today, self.c_invested, self.c_costs, self.c_tax):
+                c.set("–")
+            self.spark.set([])
             self.chart.plot([])
             self._render_holdings(None)
             self._render_trades(None)
@@ -203,12 +225,16 @@ class OverviewView(View):
         self.sub.configure(text=f"Startkapital {fmt_money(a.deposits, ccy)} · realisiert "
                                 f"{fmt_money(a.realized_pnl, ccy, True)} · offen {fmt_money(a.unrealized_pnl, ccy, True)}")
         day = texts.day_change(snap)
-        self.today.configure(text=fmt_money(day, ccy, True) if day is not None else "–",
-                             fg=pal["pos"] if day and day > 0 else (pal["neg"] if day and day < 0 else pal["fg"]))
+        self.c_today.set(fmt_money(day, ccy, True) if day is not None else "–",
+                         fmt_pct(day / (a.equity - day), True) if day and a.equity - day else "",
+                         "pos" if day and day > 0 else ("neg" if day and day < 0 else None))
         inv = (a.long_value + a.short_value) / a.equity if a.equity > 0 else 0
-        self.invested.configure(text=fmt_pct(inv, digits=0), fg=pal["fg"])
-        self.costs.configure(text=fmt_money(a.fees_paid + a.financing_paid, ccy), fg=pal["fg"])
+        self.c_invested.set(fmt_pct(inv, digits=0), f"Cash {fmt_money(a.cash, ccy)}" if a.cash >= 0 else
+                            f"Kredit {fmt_money(-a.cash, ccy)}", "warn" if inv > 1.05 else None)
+        self.c_costs.set(fmt_money(a.fees_paid + a.financing_paid, ccy),
+                         f"Gebühren {fmt_money(a.fees_paid, ccy)}")
         self._render_tax(snap)
+        self.spark.set([float(v) for _, v in snap.equity_curve[-400:]])
         self.chart.plot([("Depotwert", snap.equity_curve, "line1")])
         self._render_holdings(snap)
         self._render_trades(snap)
@@ -217,53 +243,32 @@ class OverviewView(View):
         pal = self.app.pal
         result = self.app.controller.tax_estimate(snap)
         if result is None:
-            self.tax.configure(text="aus" if not self.app.controller.cfg.tax.enabled else "–", fg=pal["muted"])
+            self.c_tax.set("aus" if not self.app.controller.cfg.tax.enabled else "–")
             return
         year = snap.ts.astimezone().year
         due = result.year(year).gesamt
         total = due + result.latent
-        self.tax.configure(text=fmt_money(total, snap.account.currency), fg=pal["fg"] if total else pal["muted"])
+        self.c_tax.set(fmt_money(total, snap.account.currency), f"davon {year}: {fmt_money(due, snap.account.currency)}")
         a = snap.account
         if a.net_pnl > 0 and total > 0:
             after = a.net_pnl - total
             self.gain.configure(text=self.gain.cget("text") + f"  ·  nach Steuern ≈ {fmt_money(after, a.currency, True)}")
 
     def _render_holdings(self, snap):
-        pal = self.app.pal
-        rows = texts.holding_rows(snap) if snap else []
-        sig = tuple((r["symbol"], str(r["value"]), r["state"], str(r["pct"])) for r in rows) + (id(pal),)
-        if sig == getattr(self, "_hsig", None):
-            return
-        self._hsig = sig
-        for w in self.holdings.winfo_children():
-            w.destroy()
-        if not rows:
-            tk.Label(self.holdings, text="Noch keine Werte – nach dem Start erscheinen sie hier.",
-                     bg=pal["panel"], fg=pal["muted"]).pack(anchor="w")
-            return
-        ccy = snap.account.currency
-        for i, r in enumerate(rows):
-            card = tk.Frame(self.holdings, bg=pal["bg"], highlightbackground=pal["border"], highlightthickness=1,
-                            padx=10, pady=8)
-            per_row = 6
-            card.grid(row=i // per_row, column=i % per_row, sticky="nsew",
-                      padx=(0 if i % per_row == 0 else 8, 0), pady=(0 if i < per_row else 8, 0))
-            self.holdings.columnconfigure(i % per_row, weight=1)
-            tk.Label(card, text=r["name"], bg=pal["bg"], fg=pal["fg"], font=ui_font(10, True),
-                     anchor="w", wraplength=230, justify="left").pack(anchor="w")
-            tk.Label(card, text=f"{r['symbol']} · Kurs {r['price'] if r['price'] is not None else '–'}",
-                     bg=pal["bg"], fg=pal["muted"], anchor="w").pack(anchor="w")
-            tk.Label(card, text=f"{fmt_money(r['value'], ccy)}  ({fmt_pct(r['share'], digits=0)})", bg=pal["bg"],
-                     fg=pal["fg"], font=ui_font(12, True), anchor="w").pack(anchor="w", pady=(4, 0))
-            if r["pct"] is not None:
-                c = pal["pos"] if r["pct"] > 0 else (pal["neg"] if r["pct"] < 0 else pal["muted"])
-                tk.Label(card, text=f"{fmt_pct(r['pct'], True)}  ({fmt_money(r['pnl'], ccy, True)})", bg=pal["bg"],
-                         fg=c, anchor="w").pack(anchor="w")
-            tk.Label(card, text=r["state"], bg=pal["bg"], fg=pal["muted"], anchor="w").pack(anchor="w")
+        from .components import holding_rows
+        quotes = self.app.controller.quotes_for_display(snap)
+        ccy = snap.account.currency if snap else "EUR"
+        self.holdings.update_rows(holding_rows(snap, quotes), ccy)
+        if snap is not None and quotes:
+            newest = max((ts for _, ts in quotes.values() if ts is not None), default=None)
+            self.quote_note.configure(text=f"Kurse aktualisiert {newest.astimezone():%H:%M:%S} · alle 20 s"
+                                      if newest else "")
+        else:
+            self.quote_note.configure(text="")
 
     def _render_trades(self, snap):
         pal = self.app.pal
-        lines = texts.trade_lines(snap, limit=4) if snap else []
+        lines = texts.trade_lines(snap, limit=5) if snap else []
         sig = tuple(lines) + (id(pal),)
         if sig == getattr(self, "_tsig", None):
             return
@@ -274,8 +279,12 @@ class OverviewView(View):
             tk.Label(self.trades, text="Noch keine Käufe oder Verkäufe.", bg=pal["panel"], fg=pal["muted"]).pack(anchor="w")
             return
         for text, tone in lines:
-            tk.Label(self.trades, text=("▲ " if tone == "pos" else "▼ ") + text, bg=pal["panel"], fg=pal[tone],
-                     anchor="w", justify="left", wraplength=760).pack(anchor="w")
+            row = tk.Frame(self.trades, bg=pal["panel"])
+            row.pack(fill="x", pady=1)
+            tk.Label(row, text="▲" if tone == "pos" else "▼", bg=pal[f"{tone}_soft"], fg=pal[tone],
+                     font=ui_font(9, True), width=2).pack(side="left")
+            tk.Label(row, text=text, bg=pal["panel"], fg=pal["fg"], anchor="w", justify="left",
+                     wraplength=760).pack(side="left", padx=(6, 0))
 
 
 class ChartView(View):
