@@ -12,7 +12,7 @@ Kein Schritt kann Gewinn garantieren. Vergangene Ergebnisse sind keine Vorhersag
 
 ## Phase 0 – Jetzt (2–4 Wochen): Testbetrieb auf deinem PC
 
-- [ ] **Download:** GitHub → Releases → Release `v1.5.1` veröffentlichen (Anleitung README). Alternativ über *Actions → letzter Lauf → „TRAID-Windows“*.
+- [x] **Download:** [TRAID-Setup.exe](https://github.com/zuehlsdorfsneax-png/Hihi/releases/latest/download/TRAID-Setup.exe) – jede neue Version wird automatisch als Release veröffentlicht.
 - [ ] **TRAID im Testbetrieb laufen lassen** mit der Stufe deiner Wahl. Dazu unter *Einstellungen → Extras* Vergleichsdepots „Ausgewogen“, „Auch mal Risiko“ und „Turbo“ ankreuzen. So siehst du alle Stufen nebeneinander mit echten Kursen.
 - [ ] PC: Energiesparmodus aus, „Symbol neben der Uhr“ an, Handy-Benachrichtigung (ntfy) einrichten.
 - [ ] Wöchentlich den 📊 Wochenbericht ansehen. Auffälligkeiten mit dem Diagnosepaket melden.

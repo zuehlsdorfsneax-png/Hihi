@@ -1,5 +1,17 @@
 # TRAID – automatischer Börsenhandel mit Simulator
 
+## ⬇ Download (Windows 10/11)
+
+| Datei | Wofür |
+|---|---|
+| **[TRAID-Setup.exe](https://github.com/zuehlsdorfsneax-png/Hihi/releases/latest/download/TRAID-Setup.exe)** | Installer – empfohlen. Doppelklick, „Weiter“, fertig. Kein Administrator nötig. |
+| [TRAID-portable.zip](https://github.com/zuehlsdorfsneax-png/Hihi/releases/latest/download/TRAID-portable.zip) | Ohne Installation: entpacken, `TRAID.exe` starten. |
+| [SHA256SUMS.txt](https://github.com/zuehlsdorfsneax-png/Hihi/releases/latest/download/SHA256SUMS.txt) | Prüfsummen zum Kontrollieren der Dateien. |
+
+Die Links zeigen immer auf die **neueste Version**. Alle Versionen mit Änderungen: [Releases](https://github.com/zuehlsdorfsneax-png/Hihi/releases).
+Windows warnt beim ersten Start eventuell („Der Computer wurde durch Windows geschützt“), weil das Programm nicht signiert ist. Dann auf *Weitere Informationen → Trotzdem ausführen* klicken.
+Beim Update einfach die neue `TRAID-Setup.exe` installieren. Einstellungen, Datenbank und gespeicherte Schlüssel bleiben erhalten.
+
 TRAID ist ein Windows-Programm, das selbstständig Kurse einliest, nach einer Strategie entscheidet und Aufträge ausführt:
 
 - **Simulation mit echten Live-Kursen** (virtuelles Geld, kein Konto nötig)
@@ -22,7 +34,7 @@ Ziel: TRAID läuft auf deinem Windows-PC dauerhaft im **Testbetrieb**:
 - jeden Tag ein **Bericht**: was passiert ist, was schieflief und was TRAID daraus lernt
 
 **1. Programm holen.** Zwei Wege:
-- **Fertige EXE (empfohlen):** Auf GitHub im Repository → *Actions* → *Windows-Build* → neuester grüner Lauf → unten das Artefakt **TRAID-Windows** herunterladen. Darin liegen `TRAID-Setup.exe` (Installer), `TRAID-portable.zip` (ohne Installation) und `SHA256SUMS.txt`. Bei einem Versions-Tag `v…` erscheint alles zusätzlich unter *Releases*.
+- **Fertige EXE (empfohlen):** [TRAID-Setup.exe herunterladen](https://github.com/zuehlsdorfsneax-png/Hihi/releases/latest/download/TRAID-Setup.exe) (immer die neueste Version, siehe „Download“ ganz oben). Zwischenstände ohne neue Versionsnummer gibt es nur unter *Actions* → *Windows-Build* → Lauf → Artefakt **TRAID-Windows**.
   - Jeder Build wird auf einem echten Windows-Rechner gebaut. Vor dem Hochladen prüft ein Selbsttest die fertige EXE: Bibliotheken, Oberfläche, Rechenkern und eine Live-Simulation mit 0,10 €.
   - Windows-SmartScreen kann beim ersten Start warnen, weil die EXE nicht signiert ist: „Weitere Informationen → Trotzdem ausführen“.
 - **Aus dem Quellcode:** siehe Abschnitt 1, dann `main.py` starten.
@@ -281,14 +293,14 @@ Auswahl: Assistent oder *Einstellungen → Schnellwahl „Turbo (max. Rendite)�
 | **Xetra-Echtzeit über IBKR** | Einstellungen → Kursquelle „Interactive Brokers“ | Kurse direkt aus TWS/IB Gateway (eigene, nur lesende API-Verbindung) statt ~15 Min. verzögert – auch im Testbetrieb mit virtuellem Geld. Braucht das IBKR-Marktdaten-Abo für Xetra. |
 | **Krypto echt mit Kraken** | Einstellungen → „Echtes Geld / Broker verbinden“ | Offizielle Kraken-API, rund um die Uhr, nur Long, kein Hebel. Kraken hat **kein Demokonto** – üben im Testbetrieb. Schlüssel **ohne** Auszahlungsrecht anlegen. Not-Aus verkauft nur die Werte, die TRAID verwaltet. Ältere Kurse (über 720 Kerzen) ergänzt TRAID aus Yahoo. |
 | **Update-Prüfung** | Einstellungen → Extras | Einmal am Tag Blick auf die GitHub-Releases (ohne persönliche Daten). Bei neuer Version öffnet TRAID auf Wunsch die Download-Seite; Datenbank und Einstellungen bleiben beim Installieren erhalten. |
-| **Dauerhafter Download** | GitHub → Releases | Siehe „Dauerhafter Download“ unten. |
+| **Dauerhafter Download** | [Releases](https://github.com/zuehlsdorfsneax-png/Hihi/releases) | Jede neue Version erscheint automatisch als Release (siehe unten). |
 
 **Weitere Verbesserungen in 1.4**
 - **Testlauf läuft nach dem Schließen weiter:** Wird TRAID beendet, gilt der Lauf als *unterbrochen* und wird beim nächsten Start fortgesetzt (Kassenbuch geprüft) – statt mit neuem Startkapital von vorn zu beginnen. Auch vor dem Update begonnene Testläufe lassen sich fortsetzen.
 - **Fehler behoben (IBKR):** TRAID übergab Yahoo-Symbole wie `EUNL.DE` unverändert an Interactive Brokers, die den Wert als `EUNL` an `IBIS`/`IBIS2` führen – Autopilot-Aufträge über IBKR wären abgelehnt worden. Jetzt übersetzt TRAID in beide Richtungen (auch Positionen und Ausführungen).
 - Einstellungen zu Anzeige, Steuern, Benachrichtigungen und Sparplan verändern nicht mehr die „Version“ des Handels – ein laufender Test bleibt fortsetzbar.
 
-**Dauerhafter Download (GitHub-Release):** Diese Arbeitsumgebung darf selbst keine Releases anlegen. So geht es mit wenigen Klicks: Auf GitHub im Repository **Releases → Draft a new release** öffnen, bei *Choose a tag* `v1.4.0` eintippen („Create new tag“), als *Target* den Branch `claude/loving-cray-dh3bmn` wählen und **Publish release** drücken. Der Windows-Build startet dann automatisch und hängt nach rund 10 Minuten Setup, portable ZIP und `SHA256SUMS.txt` an das Release – ohne Ablaufdatum. Ab dann findet auch die Update-Prüfung neue Versionen.
+**Dauerhafter Download (GitHub-Release):** Läuft automatisch. Sobald eine neue Versionsnummer gepusht ist, veröffentlicht der Windows-Build nach rund 15 Minuten das Release `vX.Y.Z` mit Setup, portabler ZIP und `SHA256SUMS.txt` – ohne Ablaufdatum. Der feste Link [https://github.com/zuehlsdorfsneax-png/Hihi/releases/latest/download/TRAID-Setup.exe](https://github.com/zuehlsdorfsneax-png/Hihi/releases/latest/download/TRAID-Setup.exe) zeigt immer auf die neueste Version, und die Update-Prüfung im Programm findet sie.
 
 ### Was TRAID protokolliert und wie es „lernt“
 
@@ -604,7 +616,7 @@ CSV-Format laut Fahrplan: `instrument_id;session_date;open;high;low;close;volume
 4. Installer
 5. Prüfsummen
 
-Das Ergebnis liegt als Artefakt **TRAID-Windows** am jeweiligen Lauf. Ein Tag `v1.2.0` erzeugt zusätzlich ein GitHub-Release.
+Das Ergebnis liegt als Artefakt **TRAID-Windows** am jeweiligen Lauf. Ist die Versionsnummer in `traid/__init__.py` neu, veröffentlicht der Lauf außerdem automatisch das GitHub-Release `vX.Y.Z` (Text aus `CHANGELOG.md`). Ein von Hand veröffentlichtes Release bekommt die Dateien ebenfalls angehängt.
 
 **Lokal:**
 

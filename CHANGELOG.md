@@ -1,6 +1,8 @@
 # Änderungen
 
 ## 1.7.0 – 02.12.2026 – Short (auf fallende Kurse), auch über Kraken-Margin
+- **Einfacher Download:** Jede neue Version erscheint automatisch als GitHub-Release; fester Link auf die neueste
+  Version: https://github.com/zuehlsdorfsneax-png/Hihi/releases/latest/download/TRAID-Setup.exe
 - **Short für Krypto verbessert und gemessen:**
   - nur im Abwärtsjahr (Kurs unter dem von vor 12 Monaten)
   - eigene engere Short-Linie (ATR × 2)
