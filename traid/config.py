@@ -112,7 +112,7 @@ class IBKRConfig:
 @dataclass
 class AutopilotConfig:
     enabled: bool = True                 # reiner Auto-Modus: TRAID wählt Werte, Strategie und Größe selbst
-    profile: int = 1                     # 0 vorsichtig, 1 ausgewogen, 2 offensiv
+    profile: int = 1                     # 0 vorsichtig, 1 ausgewogen, 2 offensiv, 3 Turbo (feste Supertrend-Regel)
     preset: str = "welt"                 # Anlagekorb, siehe PRESETS
     auto_start: bool = False             # beim Programmstart automatisch losgehen (inkl. Fortsetzen)
     notify: bool = True                  # Hinweisfenster bei Käufen/Verkäufen und Warnungen
@@ -209,6 +209,10 @@ RISK_PRESETS: dict[str, dict] = {
                  "allow_short": False, "allow_leverage": False, "short_term": False},
     "riskant": {"name": "Auch mal Risiko", "assets": ["aktien_etf", "einzelaktien", "krypto", "gold"],
                 "allow_short": False, "allow_leverage": False, "short_term": False},
+    # Turbo: gestreuter Korb mit Krypto und Tech, Supertrend je Wert, Hebel 2x nur im Aufwärtstrend,
+    # Gewinnsicherung 30 % (README Abschnitt 2d). Höchste gemessene Rendite – und deutliche Einbrüche.
+    "turbo": {"name": "Turbo (max. Rendite)", "assets": ["anleihen", "gold", "aktien_etf", "tech", "krypto"],
+              "allow_short": False, "allow_leverage": True, "short_term": False, "profile": 3, "protection": 0.3},
 }
 
 #: Gemessen mit echten Tageskursen 02.01.2018–30.11.2026, 10.000 € Start, 1 € je Auftrag, vor Steuern
@@ -218,6 +222,9 @@ PRESET_FACTS = {
     "ausgewogen": "Test 2018–2026: Autopilot 9,3 % pro Jahr, größter Einbruch −14 % (einfach Halten: 8,0 %, −19 %).",
     "wachstum": "Test 2018–2026: Autopilot 8,5 % pro Jahr, größter Einbruch −28 % (einfach Halten: 11,7 %, −35 %).",
     "riskant": "Test 2018–2026: Autopilot 12,5 % pro Jahr, größter Einbruch −28 % (einfach Halten: 16,2 %, −38 %).",
+    "turbo": ("Test 2018–2026: 32,8 % pro Jahr, größter Einbruch −30 %; in 22 % aller 3-Monats-Zeiträume ≥ +20 %, "
+              "typisch +7 % je Quartal (einfach Halten: 16,7 %, −40 %). Vergangenheit inkl. Krypto-Boom – "
+              "keine Vorhersage."),
 }
 #: Gewinnsicherung (TIPP mit Umschichtung ab halbem Weg zur Grenze), gemessen auf 12 Märkten 2000–2026
 PROTECTION_OPTIONS = {
@@ -244,6 +251,10 @@ def risk_level(ap: "AutopilotConfig") -> tuple[int, str]:
     stars = max(1, min(stars, 5))
     words = {1: "sehr niedrig", 2: "niedrig", 3: "mittel", 4: "hoch", 5: "sehr hoch"}
     return stars, words[stars]
+
+
+def is_turbo(ap: "AutopilotConfig") -> bool:
+    return int(ap.profile) == 3
 
 
 def autopilot_profile(ap: "AutopilotConfig") -> int:
@@ -295,6 +306,10 @@ PRESETS: dict[str, dict] = {
     },
 }
 
+TURBO_TEXT = ("Turbo: Supertrend je Wert (Nachlaufstopp nach Schwankung) über einen gestreuten Korb mit Krypto und "
+              "Nasdaq-100, mit Hebel nur im Aufwärtstrend und Gewinnsicherung. Ziel: möglichst hohe Rendite – "
+              "Einbrüche von 30 % und mehr sind möglich, kein Ergebnis ist garantiert.")
+
 PROFILE_TEXT = {
     0: ("Vorsichtig", "Schützt vor großen Einbrüchen, verzichtet dafür auf etwas Rendite. Wählt bei unruhigen "
                       "Märkten eher kleinere Positionen."),
@@ -302,6 +317,7 @@ PROFILE_TEXT = {
                       "Alternative über Jahre klar besser bewährt hat."),
     2: ("Offensiv", "Mehr Strategien zur Auswahl (auch kurzfristigere). Kann mehr verdienen, aber auch mehr "
                     "verlieren und öfter handeln."),
+    3: ("Turbo", TURBO_TEXT),
 }
 
 
@@ -414,6 +430,9 @@ class AppConfig:
                 errors.append("Echtgeld: Tagesverlustgrenze höchstens 20 %")
         if self.broker == "alpaca" and self.market != "NYSE":
             errors.append("Alpaca handelt US-Aktien – Markt 'NYSE' wählen")
+        if self.broker in ("ibkr", "alpaca") and any(s.upper().endswith(("-EUR", "-USD")) for s in self.symbols):
+            errors.append("Krypto (z. B. BTC-EUR) gibt es nicht über IBKR/Alpaca – Krypto-Häkchen entfernen oder "
+                          "Kraken verwenden")
         if self.broker == "kraken":
             if mode is Mode.BROKER_PAPER:
                 errors.append("Kraken hat kein Demokonto – zum Üben den Testbetrieb mit virtuellem Geld nutzen")
@@ -454,6 +473,10 @@ def effective_config(cfg: AppConfig) -> AppConfig:
     if risky and ap.assets:
         params["aggressive"] = 1              # wer Risiko ankreuzt, will Rendite – Schwankung bewusst in Kauf
     eff.strategy = StrategyConfig("autopilot", params)
+    if is_turbo(ap):
+        # Turbo: feste Regel statt Strategiewechsel – das Hin und Her des Autopiloten kostete in
+        # schwankungsreichen Körben am meisten Rendite (gemessen, README Abschnitt 2d)
+        eff.strategy = StrategyConfig("supertrend", {})
     if ap.protection > 0:
         p = float(ap.protection)
         eff.trading.protection = p

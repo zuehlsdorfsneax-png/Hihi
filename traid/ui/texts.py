@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from ..config import ASSET_CLASSES, PRESETS, PROFILE_TEXT, RISK_FLAGS, AppConfig, risk_level
+from ..config import ASSET_CLASSES, PRESETS, PROFILE_TEXT, RISK_FLAGS, TURBO_TEXT, AppConfig, is_turbo, risk_level
 from ..engine import EngineSnapshot, EngineState
 from ..market_calendar import get_calendar
 from ..models import Mode, Side
@@ -90,7 +90,8 @@ def explain(snap: EngineSnapshot | None, cfg: AppConfig) -> list[str]:
             extra = [RISK_FLAGS[k][0] for k in RISK_FLAGS if getattr(ap, k)]
             lines.append(f"Autopilot mit Risiko „{word}“ ({'★' * level}): darf {names} kaufen"
                          + (f"; zusätzlich: {', '.join(extra)}" if extra else "")
-                         + ". Er wählt Strategie, Aufteilung und Zeitpunkt selbst.")
+                         + (". " + TURBO_TEXT if is_turbo(ap) else ". Er wählt Strategie, Aufteilung und Zeitpunkt "
+                                                                    "selbst."))
         else:
             profile = PROFILE_TEXT.get(ap.profile, ("", ""))[0]
             preset = PRESETS.get(ap.preset, PRESETS["welt"])["name"]
@@ -113,6 +114,13 @@ def explain(snap: EngineSnapshot | None, cfg: AppConfig) -> list[str]:
             ts, old, new = snap.choices[-1]
             lines.append(f"Letzter Wechsel: {ts:%d.%m.%Y} von „{old}“ zu „{new}“, weil sich „{new}“ "
                          "über die letzten Jahre klar besser bewährt hat.")
+    elif snap.strategy_key == "supertrend":
+        up = [short_name(snap, s, 28) for s, (t, _) in snap.signals.items() if t and t > 0]
+        down = [short_name(snap, s, 28) for s, (t, _) in snap.signals.items() if t is not None and t <= 0]
+        if up:
+            lines.append("Im Aufwärtstrend (investiert bzw. wird gekauft): " + ", ".join(up) + ".")
+        if down:
+            lines.append("Im Abwärtstrend (kein Kauf, Geld bleibt in Cash): " + ", ".join(down) + ".")
     elif snap.strategy_info:
         lines.append(f"Strategie: {snap.strategy_info}")
     waiting = []

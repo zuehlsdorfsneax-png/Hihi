@@ -1,0 +1,341 @@
+"""Bekannte Handelsstrategien aus Praxis und Forschung – nachgebaut und an echten Kursen gemessen.
+
+* Dual Momentum (Gary Antonacci, „Global Equities Momentum“): monatlich in den stärksten Wert der letzten
+  12 Monate – aber nur, wenn er besser lief als der sichere Hafen; sonst Anleihen bzw. Cash.
+* Accelerating Momentum: wie Dual Momentum, aber mit 1-/3-/6-Monats-Durchschnitt (reagiert schneller).
+* Turtle Trading (Richard Dennis): Ausbruch über das 55-Tage-Hoch, Ausstieg unter das 20-Tage-Tief,
+  Positionsgröße nach Schwankung (ATR).
+* MACD mit Trendfilter: MACD(12/26/9) über der Signallinie UND Kurs über der 200-Tage-Linie.
+* Connors RSI(2): kurzfristig überverkaufte Kurse im Aufwärtstrend kaufen, beim Rücklauf verkaufen.
+* Supertrend: ATR-Nachlaufstopp, in der Praxis sehr verbreitet.
+* Time-Series Momentum (Moskowitz/Ooi/Pedersen 2012): Richtung der 12-Monats-Rendite, Größe nach
+  Ziel-Schwankung.
+* Gehebelter Trend (Gayed/Bilello 2016, „Leverage for the Long Run“): Hebel nur, solange der Kurs über
+  der 200-Tage-Linie liegt und der Markt ruhig ist – sonst Cash.
+
+Alle Strategien sehen nur abgeschlossene Balken (keine Zukunftsdaten).
+"""
+from __future__ import annotations
+
+import numpy as np
+
+from .base import (Param, Signal, Strategy, StrategyContext, clamp_short, closes, highs, lows, period_key,
+                   realized_vol)
+
+#: Werte, die als „sicherer Hafen“ gelten (Anleihen/Geldmarkt)
+SAFE_HINTS = ("EUNH", "XEON", "TLT", "IEF", "SHY", "BND", "AGG", "EXHA", "IS0L")
+
+
+def _ema(x: np.ndarray, span: int) -> np.ndarray:
+    alpha = 2.0 / (span + 1.0)
+    out = np.empty_like(x)
+    out[0] = x[0]
+    for i in range(1, len(x)):
+        out[i] = alpha * x[i] + (1 - alpha) * out[i - 1]
+    return out
+
+
+def _atr(bars, n: int) -> float | None:
+    if len(bars) < n + 1:
+        return None
+    h, low, c = highs(bars, n + 1), lows(bars, n + 1), closes(bars, n + 1)
+    tr = np.maximum(h[1:] - low[1:], np.maximum(abs(h[1:] - c[:-1]), abs(low[1:] - c[:-1])))
+    return float(tr.mean())
+
+
+def _rsi(c: np.ndarray, n: int) -> float:
+    d = np.diff(c)
+    up = np.where(d > 0, d, 0.0)
+    dn = np.where(d < 0, -d, 0.0)
+    # Wilder-Glättung
+    au, ad = up[:n].mean(), dn[:n].mean()
+    for i in range(n, len(d)):
+        au = (au * (n - 1) + up[i]) / n
+        ad = (ad * (n - 1) + dn[i]) / n
+    if ad == 0:
+        return 100.0
+    return 100 - 100 / (1 + au / ad)
+
+
+def _is_safe(symbol: str) -> bool:
+    return any(h in symbol.upper() for h in SAFE_HINTS)
+
+
+class _MonthlyPortfolio(Strategy):
+    """Gemeinsamer Rahmen: einmal im Monat Gewichte für alle Werte festlegen."""
+
+    def weights(self, ctx: StrategyContext, universe: dict) -> tuple[dict[str, float], dict[str, str]] | None:
+        raise NotImplementedError
+
+    def on_bar(self, ctx: StrategyContext, bars) -> Signal:
+        if len(bars) < self.warmup_bars:
+            return Signal(None, "Aufwärmphase")
+        universe = ctx.universe or {ctx.symbol: bars}
+        key = period_key(bars[-1].ts, "month")
+        book = self.state.setdefault("__portfolio__", {})
+        if book.get("key") != key:
+            result = self.weights(ctx, {s: list(b) for s, b in universe.items()})
+            if result is None:
+                return Signal(None, "Aufwärmphase (nicht alle Werte haben genug Historie)")
+            book.update(key=key, weights=result[0], why=result[1])
+        w = book["weights"].get(ctx.symbol, 0.0)
+        why = book["why"].get(ctx.symbol, "")
+        return Signal(1.0 if w > 0 else 0.0, why, weight=w)
+
+
+class DualMomentum(_MonthlyPortfolio):
+    key = "dual_momentum"
+    title = "Dual Momentum (Antonacci)"
+    description = ("Monatlich: der Wert mit der besten Rendite der letzten 12 Monate bekommt alles – aber nur, wenn "
+                   "er besser lief als der sichere Hafen (Anleihen-ETF bzw. 0 %). Sonst Anleihen oder Cash.")
+    params_spec = (
+        Param("lookback", 252, "Rückblick (Balken)", 21, 756),
+        Param("top", 1, "Anzahl Werte", 1, 10),
+    )
+
+    @property
+    def warmup_bars(self) -> int:
+        return int(self.params["lookback"]) + 2
+
+    def _score(self, bars) -> float | None:
+        n = int(self.params["lookback"])
+        if len(bars) < n + 1:
+            return None
+        c = closes(bars, n + 1)
+        return float(c[-1] / c[0] - 1)
+
+    def weights(self, ctx, universe):
+        scores = {s: self._score(b) for s, b in universe.items()}
+        if any(v is None for v in scores.values()):
+            return None
+        safe = [s for s in universe if _is_safe(s)]
+        risky = [s for s in universe if s not in safe] or list(universe)
+        hurdle = max([scores[s] for s in safe] + [0.0])
+        ranked = sorted(risky, key=scores.get, reverse=True)
+        chosen = [s for s in ranked[:int(self.params["top"])] if scores[s] > hurdle]
+        if not chosen and safe:
+            best_safe = max(safe, key=scores.get)
+            chosen = [best_safe] if scores[best_safe] > 0 else []
+        w = {s: 1 / len(chosen) for s in chosen}
+        why = {s: (f"Momentum {scores[s] * 100:+.1f} % – " + ("gewählt" if s in w else "nicht gewählt"))
+               for s in universe}
+        return w, why
+
+
+class AcceleratingMomentum(DualMomentum):
+    key = "accel_momentum"
+    title = "Accelerating Momentum (1/3/6 Monate)"
+    description = ("Wie Dual Momentum, aber bewertet nach dem Durchschnitt der 1-, 3- und 6-Monats-Rendite – "
+                   "reagiert schneller auf Trendwechsel. Stärkster Wert, sonst sicherer Hafen bzw. Cash.")
+    params_spec = (Param("top", 1, "Anzahl Werte", 1, 10),)
+
+    @property
+    def warmup_bars(self) -> int:
+        return 128
+
+    def _score(self, bars) -> float | None:
+        if len(bars) < 127:
+            return None
+        c = closes(bars, 127)
+        return float(np.mean([c[-1] / c[-1 - k] - 1 for k in (21, 63, 126)]))
+
+
+class Turtle(Strategy):
+    key = "turtle"
+    title = "Turtle Trading (Donchian-Ausbruch)"
+    description = ("Kauf beim Ausbruch über das Hoch der letzten 55 Tage, Verkauf unter das Tief der letzten 20 Tage. "
+                   "Positionsgröße nach Schwankung (ATR), damit jeder Wert ähnlich viel Risiko trägt.")
+    params_spec = (
+        Param("entry", 55, "Einstieg: Hoch der letzten N Balken", 5, 400),
+        Param("exit", 20, "Ausstieg: Tief der letzten N Balken", 2, 200),
+        Param("risk", 0.02, "Risiko je 2 ATR in Anteil des Depots", 0.002, 0.2),
+    )
+
+    @property
+    def warmup_bars(self) -> int:
+        return int(self.params["entry"]) + 22
+
+    def on_bar(self, ctx: StrategyContext, bars) -> Signal:
+        n_in, n_out = int(self.params["entry"]), int(self.params["exit"])
+        if len(bars) < n_in + 2:
+            return Signal(None, "Aufwärmphase")
+        st = ctx.state
+        last = float(bars[-1].close)
+        hi = float(highs(bars[:-1], n_in).max())
+        lo = float(lows(bars[:-1], n_out).min())
+        pos = st.get("pos", 0)
+        if pos == 0 and last > hi:
+            pos = 1
+        elif pos > 0 and last < lo:
+            pos = 0
+        elif pos == 0 and ctx.allow_short and last < float(lows(bars[:-1], n_in).min()):
+            pos = -1
+        elif pos < 0 and last > float(highs(bars[:-1], n_out).max()):
+            pos = 0
+        st["pos"] = pos
+        atr = _atr(bars, 20) or last * 0.02
+        n = max(len(ctx.universe) or 1, 1)
+        # 2 ATR Verlust = risk × Depot  ->  Anteil = risk / (2·ATR/Kurs), höchstens gleich verteilt
+        weight = min(1.0 / n, float(self.params["risk"]) / max(2 * atr / last, 1e-6))
+        why = f"Kurs {last:.2f}, {n_in}-Tage-Hoch {hi:.2f}, {n_out}-Tage-Tief {lo:.2f}"
+        return Signal(clamp_short(float(pos), ctx.allow_short), why, weight=weight if pos else 0.0)
+
+
+class MACDTrend(Strategy):
+    key = "macd_trend"
+    title = "MACD mit Trendfilter"
+    description = "Long, solange MACD(12/26) über seiner Signallinie (9) liegt UND der Kurs über der 200-Tage-Linie."
+    params_spec = (
+        Param("fast", 12, "Schnell (EMA)", 2, 100),
+        Param("slow", 26, "Langsam (EMA)", 5, 300),
+        Param("signal", 9, "Signallinie", 2, 100),
+        Param("trend", 200, "Trendfilter SMA (0 = aus)", 0, 400),
+    )
+
+    @property
+    def warmup_bars(self) -> int:
+        return max(int(self.params["slow"]) * 4, int(self.params["trend"])) + 2
+
+    def on_bar(self, ctx: StrategyContext, bars) -> Signal:
+        if len(bars) < self.warmup_bars:
+            return Signal(None, "Aufwärmphase")
+        c = closes(bars, self.warmup_bars)
+        macd = _ema(c, int(self.params["fast"])) - _ema(c, int(self.params["slow"]))
+        sig = _ema(macd, int(self.params["signal"]))
+        t = int(self.params["trend"])
+        up = c[-1] > c[-t:].mean() if t else True
+        long = macd[-1] > sig[-1] and up
+        return Signal(1.0 if long else 0.0, f"MACD {macd[-1]:.3f} {'>' if macd[-1] > sig[-1] else '<'} Signal "
+                                            f"{sig[-1]:.3f}" + ("" if up else ", unter 200-Tage-Linie"))
+
+
+class ConnorsRSI2(Strategy):
+    key = "rsi2"
+    title = "Connors RSI(2) – Rücksetzer im Aufwärtstrend"
+    description = ("Kauft, wenn der Kurs über der 200-Tage-Linie liegt und der 2-Tage-RSI unter 10 fällt "
+                   "(kurzfristig überverkauft). Verkauft, sobald der Kurs über dem 5-Tage-Durchschnitt schließt.")
+    params_spec = (
+        Param("entry", 10.0, "Kauf unter RSI(2)", 1.0, 50.0),
+        Param("trend", 200, "Trendfilter SMA", 20, 400),
+        Param("exit_sma", 5, "Verkauf über SMA", 2, 50),
+    )
+
+    @property
+    def warmup_bars(self) -> int:
+        return int(self.params["trend"]) + 30
+
+    def on_bar(self, ctx: StrategyContext, bars) -> Signal:
+        if len(bars) < self.warmup_bars:
+            return Signal(None, "Aufwärmphase")
+        c = closes(bars, self.warmup_bars)
+        st = ctx.state
+        rsi = _rsi(c[-30:], 2)
+        up = c[-1] > c[-int(self.params["trend"]):].mean()
+        pos = st.get("pos", 0)
+        if pos == 0 and up and rsi < float(self.params["entry"]):
+            pos = 1
+        elif pos == 1 and (c[-1] > c[-int(self.params["exit_sma"]):].mean() or not up):
+            pos = 0
+        st["pos"] = pos
+        return Signal(float(pos), f"RSI(2) {rsi:.0f}, {'über' if up else 'unter'} 200-Tage-Linie")
+
+
+class Supertrend(Strategy):
+    key = "supertrend"
+    title = "Supertrend (ATR-Nachlaufstopp)"
+    description = "Long, solange der Kurs über dem Supertrend (ATR 10 × 3) liegt; Ausstieg beim Bruch des Stopps."
+    params_spec = (
+        Param("atr", 10, "ATR-Länge", 2, 100),
+        Param("mult", 3.0, "ATR-Vielfaches", 0.5, 10.0),
+    )
+
+    @property
+    def warmup_bars(self) -> int:
+        return int(self.params["atr"]) + 5
+
+    def on_bar(self, ctx: StrategyContext, bars) -> Signal:
+        n = int(self.params["atr"])
+        if len(bars) < n + 2:
+            return Signal(None, "Aufwärmphase")
+        st = ctx.state
+        b = bars[-1]
+        atr = _atr(bars, n)
+        mid = (float(b.high) + float(b.low)) / 2
+        upper, lower = mid + float(self.params["mult"]) * atr, mid - float(self.params["mult"]) * atr
+        c = float(b.close)
+        fu, fl = st.get("upper", upper), st.get("lower", lower)
+        prev_c = st.get("close", c)
+        fu = upper if (upper < fu or prev_c > fu) else fu
+        fl = lower if (lower > fl or prev_c < fl) else fl
+        trend = st.get("trend", 1)
+        if trend > 0 and c < fl:
+            trend = -1
+        elif trend < 0 and c > fu:
+            trend = 1
+        st.update(upper=fu, lower=fl, close=c, trend=trend)
+        target = 1.0 if trend > 0 else clamp_short(-1.0, ctx.allow_short)
+        return Signal(target, f"Supertrend {'aufwärts' if trend > 0 else 'abwärts'}, Stopp "
+                              f"{fl if trend > 0 else fu:.2f}")
+
+
+class TimeSeriesMomentum(Strategy):
+    key = "tsmom"
+    title = "Time-Series Momentum (Moskowitz)"
+    description = ("Monatlich: Richtung der 12-Monats-Rendite bestimmt Long (oder Short, falls erlaubt), die Größe "
+                   "richtet sich nach einer Ziel-Schwankung (Standard 20 % pro Jahr).")
+    params_spec = (
+        Param("lookback", 252, "Rückblick (Balken)", 21, 756),
+        Param("vol_target", 0.20, "Ziel-Schwankung p. a.", 0.02, 1.0),
+    )
+
+    @property
+    def warmup_bars(self) -> int:
+        return int(self.params["lookback"]) + 2
+
+    def on_bar(self, ctx: StrategyContext, bars) -> Signal:
+        n = int(self.params["lookback"])
+        if len(bars) < n + 2:
+            return Signal(None, "Aufwärmphase")
+        st = ctx.state
+        key = period_key(bars[-1].ts, "month")
+        if st.get("key") != key:
+            c = closes(bars, n + 1)
+            r = c[-1] / c[0] - 1
+            vol = realized_vol(bars, 60, ctx.bars_per_year) or 0.2
+            scale = min(1.0, float(self.params["vol_target"]) / vol)
+            direction = 1.0 if r > 0 else -1.0
+            st.update(key=key, target=clamp_short(direction * scale, ctx.allow_short),
+                      why=f"12-Monats-Rendite {r * 100:+.1f} %, Schwankung {vol * 100:.0f} %")
+        return Signal(st["target"], st["why"])
+
+
+class LeveragedTrend(Strategy):
+    key = "lev_trend"
+    title = "Gehebelter Trend (Leverage for the Long Run)"
+    description = ("Volle Position (mit eingestelltem Hebel), solange der Kurs über der 200-Tage-Linie liegt; darunter "
+                   "Cash. Mit Ziel-Schwankung wird der Hebel in unruhigen Phasen automatisch kleiner. "
+                   "Hohe Chance, aber auch tiefe Einbrüche – nur mit Hebel-Häkchen sinnvoll.")
+    params_spec = (
+        Param("sma", 200, "Trendlinie (Balken)", 20, 400),
+        Param("vol_target", 0.0, "Ziel-Schwankung p. a. inkl. Hebel (0 = aus)", 0.0, 2.0),
+        Param("max_lev", 2.0, "Eingestellter Hebel (für die Ziel-Schwankung)", 1.0, 5.0),
+    )
+
+    @property
+    def warmup_bars(self) -> int:
+        return int(self.params["sma"]) + 2
+
+    def on_bar(self, ctx: StrategyContext, bars) -> Signal:
+        n = int(self.params["sma"])
+        if len(bars) < n + 1:
+            return Signal(None, "Aufwärmphase")
+        c = closes(bars, n)
+        up = c[-1] > c.mean()
+        if not up:
+            return Signal(0.0, f"unter {n}-Tage-Linie – Cash")
+        vt = float(self.params["vol_target"])
+        target = 1.0
+        if vt > 0:
+            vol = realized_vol(bars, 20, ctx.bars_per_year) or 0.2
+            target = min(1.0, vt / (vol * float(self.params["max_lev"])))
+        return Signal(round(target, 3), f"über {n}-Tage-Linie – investiert {target * 100:.0f} % des Hebels")

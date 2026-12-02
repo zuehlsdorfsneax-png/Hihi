@@ -20,11 +20,20 @@ import numpy as np
 
 from .base import Param, Signal, Strategy, StrategyContext, period_key
 
-PROFILES = {0: "Vorsichtig", 1: "Ausgewogen", 2: "Offensiv"}
+PROFILES = {0: "Vorsichtig", 1: "Ausgewogen", 2: "Offensiv", 3: "Turbo"}
 
 
 def _candidates(profile: int, n_symbols: int, ml: bool = False) -> list[tuple[str, str, dict]]:
     """(Kurzname, Strategie-Schlüssel, Parameter) je Risikoprofil."""
+    if profile >= 3:
+        # Turbo: die Strategien mit der höchsten gemessenen Rendite (README Abschnitt 2d) – mehr Schwankung
+        turbo = [("Halten", "buy_hold", {}), ("Trendfilter", "trend_filter", {}),
+                 ("Supertrend", "supertrend", {}), ("Dual Momentum", "dual_momentum", {})]
+        if n_symbols >= 2:
+            turbo.append(("Rotation Top 1", "momentum_rotation", {"top": 1}))
+        if ml:
+            turbo.append(("KI (Boosting)", "gbm_trend", {}))
+        return turbo
     base = [("Halten", "buy_hold", {}),
             ("Trendfilter", "trend_filter", {}),
             ("Trendfilter+Risiko", "trend_filter", {"vol_target": 0.12 if profile == 0 else 0.15})]
@@ -52,7 +61,7 @@ class AutoPilot(Strategy):
                    "vergangenen Daten (Rendite im Verhältnis zur Schwankung, Einbrüche) und handelt mit der "
                    "jeweils besten. Wechselt nur bei deutlichem Vorsprung. Standard: gestreutes Halten.")
     params_spec = (
-        Param("profile", 1, "Risikoprofil: 0 vorsichtig, 1 ausgewogen, 2 offensiv", 0, 2),
+        Param("profile", 1, "Risikoprofil: 0 vorsichtig, 1 ausgewogen, 2 offensiv, 3 Turbo", 0, 3),
         Param("window", 756, "Bewertungsfenster (Balken, 756 = 3 Jahre)", 60, 5000),
         Param("min_history", 252, "Mindesthistorie vor erstem Wechsel (Balken)", 20, 5000),
         Param("margin", 0.25, "Nötiger Vorsprung (Punkte Rendite/Risiko)", 0.0, 3.0),
@@ -116,7 +125,9 @@ class AutoPilot(Strategy):
         equity = np.cumprod(1 + r)
         peak = np.maximum.accumulate(equity)
         mdd = float(((peak - equity) / peak).max())
-        profile = 2 if int(self.params["aggressive"]) else int(self.params["profile"])
+        profile = int(self.params["profile"])
+        if profile < 3 and int(self.params["aggressive"]):
+            profile = 2
         if sd <= 1e-12:
             sharpe = 0.0
         else:
@@ -126,7 +137,10 @@ class AutoPilot(Strategy):
             return sharpe - 2.0 * mdd
         if profile == 1:
             return sharpe - 1.0 * mdd
-        return sharpe + 0.5 * mean / 0.10 - 0.5 * mdd
+        if profile == 2:
+            return sharpe + 0.5 * mean / 0.10 - 0.5 * mdd
+        # Turbo: Rendite zählt am meisten, Einbrüche nur wenig
+        return sharpe + 1.0 * mean / 0.10 - 0.25 * mdd
 
     def _maybe_switch(self, ts, bars_per_year: float) -> None:
         if len(self._stamps) < int(self.params["min_history"]):

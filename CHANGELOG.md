@@ -1,5 +1,12 @@
 # Änderungen
 
+## 1.5.0 – 02.12.2026
+- **Neue Risikostufe „Turbo (max. Rendite)“:** gestreuter Korb (Welt, Schwellenländer, Nasdaq-100, Gold, Anleihen, Bitcoin, Ether), Supertrend je Wert, Hebel 2x nur im Aufwärtstrend, Gewinnsicherung 30 %. Gemessen 2018–2026: 32,8 % pro Jahr bei −30 % größtem Einbruch (Halten desselben Korbs: 16,7 %, −40 %); +20 % innerhalb von 3 Monaten in rund einem Drittel der Zeiträume erreicht. Keine Garantie.
+- **Bekannte Strategien:** Dual Momentum, Accelerating Momentum, Turtle, MACD+Trendfilter, Connors RSI(2), Supertrend, Time-Series Momentum, gehebelter Trend.
+- Messung über 10–17 Märkte und Zeiträume inkl. Gegenproben in zwei Hälften und Monte-Carlo-Simulation (README Abschnitt 2d).
+- **Fehler behoben:** Wartende Aufträge zur Xetra-Eröffnung gingen verloren, solange Yahoo noch den Vortageskurs lieferte – sie warten jetzt auf einen aktuellen Kurs.
+- IBKR/Alpaca: klare Meldung, wenn Krypto-Werte ausgewählt sind (dort nicht handelbar).
+
 ## 1.4.0 – 02.12.2026
 Die ausgewählten Zusatzfunktionen (docs/ZUSATZFUNKTIONEN.md):
 - **PIN für echtes Geld** (Echtgeld-Start, Broker verbinden/ändern, Sperren und Not-Aus aufheben; auch Kommandozeile).

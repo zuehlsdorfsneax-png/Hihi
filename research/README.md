@@ -1,0 +1,17 @@
+# Messwerkzeuge (Forschung)
+
+Mit diesen Skripten entstehen alle Zahlen in der Haupt-README (Abschnitte 2b und 2d). Kursdaten liegen nicht im Repository – erst laden:
+
+```powershell
+.\.venv\Scripts\python.exe research\fetch.py research\data
+.\.venv\Scripts\python.exe research\fetch.py research\data "SXRV.DE,VGWD.DE,XZW0.DE,IQQ6.DE,EXXY.DE,BTC-EUR,ETH-EUR,EUNL.DE,IS3N.DE,EUNH.DE,4GLD.DE,XEON.DE,DTE.DE,MUV2.DE"
+```
+
+| Skript | Zweck | Beispiel |
+|---|---|---|
+| `suite.py` | 12 Märkte: Rendite, Einbruch, Gewinnjahre | `python research\suite.py research\data "buy_hold;autopilot"` |
+| `turbo.py` | Ziel „+20 % in 1–3 Monaten“: Anteil der 1-/3-Monats-Zeiträume ≥ +20 % bzw. ≤ −20 % | `python research\turbo.py research\data "preset;buy_hold" "P:turbo"` |
+| `mc.py` | Turbo vs. Halten: +20 % irgendwann erreicht, Monte-Carlo mit Monatsblöcken | `python research\mc.py research\data` |
+
+Schreibweise: `strategie:param=wert|lev=2,protection=0.3` (Hebel/Gewinnsicherung), `preset` = genau die Einstellung einer Risikostufe (`P:turbo`, `P:riskant` …).
+`turbo_lib.py` ist `turbo.py` ohne Hauptprogramm (für `mc.py`). Alle Ergebnisse sind Vergangenheit – keine Vorhersage.

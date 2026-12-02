@@ -1172,13 +1172,19 @@ class TradingEngine:
 
         # 2) Signale aus der Zeit, als der Markt geschlossen war, jetzt zur Eröffnung ausführen
         if self._market_open and self.state is EngineState.RUNNING:
+            max_age = float(self.cfg.risk.max_data_age_seconds)
             for symbol in list(self._pending_signals):
                 if new_by_symbol.get(symbol):
                     continue  # neuer Balken ersetzt das alte Signal
-                signal = self._pending_signals.pop(symbol)
                 price, pts = self.last_prices.get(symbol, (None, None))
-                if price is not None:
-                    self._apply_signal(symbol, signal, now, price, pts, live=True)
+                if price is None:
+                    continue
+                if max_age > 0 and pts is not None and (now - pts).total_seconds() > max_age:
+                    # Kurs noch vom Vortag (z. B. Yahoo ~15 Min. verzögert nach Börsenstart): Auftrag wartet
+                    # weiter, statt an der Datenprüfung zu scheitern und bis zum nächsten Tag verloren zu gehen
+                    continue
+                signal = self._pending_signals.pop(symbol)
+                self._apply_signal(symbol, signal, now, price, pts, live=True)
 
         # 3) neue abgeschlossene Balken -> Strategie (nur der jüngste darf handeln)
         latest: dict[str, Bar] = {}

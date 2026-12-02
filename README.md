@@ -140,6 +140,47 @@ Was geändert wurde:
 - Beides steht im Kassenbuch. Auch das Fortsetzen nach einem Absturz rechnet es korrekt nach.
 - **Budget-Deckel bei Broker-Konten:** Das bisherige Ergebnis von TRAID wird dauerhaft gespeichert (je Broker und Konto-Art). Ein Neustart „vergisst“ also keine Verluste. Anzeigen und zurücksetzen: *Einstellungen → Echtes Geld / Broker verbinden*.
 
+### Neu in Version 1.5: Turbo-Stufe und bekannte Handelsstrategien
+
+**Frage:** Kann TRAID 20 % in 1–3 Monaten erreichen? **Ehrliche Antwort aus über 100 Messläufen mit echten Kursen:** 20 % in einem Quartal entspricht hochgerechnet rund 100 % pro Jahr – das schafft keine bekannte Strategie verlässlich. Was die Messung zeigt:
+
+- Mit reinen Aktien (S&P 500, Nasdaq, DAX, Einzelaktien) kam keine Strategie ohne Hebel regelmäßig auf +20 % je Quartal (in 0–3 % aller 3-Monats-Zeiträume). Mit 3-fachem Hebel öfter – aber dann genauso oft −20 %.
+- Am besten war die neue Stufe **„Turbo (max. Rendite)“**: ein gestreuter Korb aus Welt-Aktien, Schwellenländern, Nasdaq-100, Gold, Anleihen, Bitcoin und Ether. Jeder Wert wird nur gehalten, solange sein **Supertrend** nach oben zeigt. **Hebel 2x** gilt nur im Aufwärtstrend, mit **Gewinnsicherung 30 %**.
+- Turbo, gemessen 2018–2026 (10.000 € Start, 1 € je Auftrag, Kreditzinsen für den Hebel eingerechnet, vor Steuern):
+
+| | Turbo | Halten desselben Korbs |
+|---|---|---|
+| Rendite pro Jahr | **32,8 %** | 16,7 % |
+| größter Einbruch | −30 % | −40 % |
+| +20 % irgendwann innerhalb von 3 Monaten erreicht | **36 % der Zeiträume** | 17 % |
+| nach 3 Monaten ≥ +20 % | 22 % | 11 % |
+| nach 3 Monaten ≤ −20 % | 0,4 % | 1,3 % |
+| typisches Quartal (Median) | **+5 bis +7 %** | +4 % |
+| +20 % innerhalb von 1 Monat | 8 % | 1 % |
+| Quartal mit Verlust | ca. 34 % | ca. 37 % |
+
+Turbo erreicht das 20-%-Ziel also in gut **jedem dritten Quartal** zwischendurch und in gut **jedem fünften Quartal** am Ende – in **jedem dritten Quartal steht ein Verlust**. Beide Hälften des Zeitraums waren besser als Halten (2018–21: 56 % gegenüber 28 % pro Jahr, 2022–26: 23 % gegenüber 15 % pro Jahr). Die Monte-Carlo-Simulation (10.000 zufällig zusammengesetzte 3-Monats-Verläufe aus echten Tagesrenditen) bestätigt die Größenordnung.
+
+**Wichtige Einschränkungen:**
+- Der Zeitraum enthält den Krypto-Boom 2020/21; ohne Krypto wäre Turbo deutlich schwächer.
+- Die Strategie wurde ausgewählt, nachdem die Ergebnisse bekannt waren. Ihre Einstellungen (ATR 10 × 3) sind allerdings die Standardwerte und wurden nicht angepasst.
+- Mit Hebel können Kurslücken die Gewinnsicherung überspringen.
+- Mit echtem Geld geht Turbo nur eingeschränkt: Krypto gibt es nicht über IBKR, Kraken erlaubt in TRAID keinen Hebel. **Turbo ist für den Testbetrieb gedacht.**
+
+Auswahl: Assistent oder *Einstellungen → Schnellwahl „Turbo (max. Rendite)“* bzw. Häkchen „Turbo-Strategie“. Alle Zahlen und Gegenproben stehen in Abschnitt 2d.
+
+**Neu eingebaute bekannte Strategien** (auch einzeln im Backtest wählbar):
+- Dual Momentum (Antonacci)
+- Accelerating Momentum
+- Turtle Trading (Donchian 55/20 mit ATR-Größe)
+- MACD mit 200-Tage-Filter
+- Connors RSI(2)
+- Supertrend
+- Time-Series Momentum (Moskowitz)
+- Gehebelter Trend („Leverage for the Long Run“)
+
+**Fehler behoben (betraf alle Stufen):** Zur Xetra-Eröffnung lieferte Yahoo noch den Vortageskurs (~15 Min. Verzögerung). Wartende Aufträge scheiterten an der Datenprüfung und gingen bis zum nächsten Tag verloren. Jetzt warten sie, bis ein aktueller Kurs da ist.
+
 ### Neu in Version 1.4: deine ausgewählten Zusatzfunktionen
 
 | Funktion | Wo | Kurz erklärt |
@@ -301,6 +342,50 @@ Selbst nachrechnen geht unter *Strategien & Backtest* (Kursquelle Yahoo, Interva
 - Fällt die Kursquelle für ein Symbol aus, handelt TRAID die übrigen Symbole weiter. Nach 5 Gesamt-Ausfällen in Folge pausiert der Lauf.
 - Für Echtgeld sind Broker-Kurse oder ein lizenzierter Echtzeit-Feed besser als Yahoo.
 
+## 2d. Forschung: bekannte Strategien und das Ziel „+20 % in 1–3 Monaten“ (Version 1.5)
+
+Gemessen mit echten Tageskursen bis 30.11.2026, 10.000 € Start, 1 € je Auftrag, Spread/Slippage und Kreditzinsen (7 % p. a.) eingerechnet, vor Steuern. „3M ≥ +20 %“ = Anteil aller 3-Monats-Zeiträume (jeder Starttag), die mit mindestens +20 % endeten. „3M ≤ −20 %“ entsprechend für Verluste.
+
+**Alle Strategien, Durchschnitt über 10 Märkte** (S&P 500, Nasdaq-100, DAX seit 2000; Welt-ETFs 2014; US-Mix 2004; DAX-Aktien 2000; Bitcoin 2014; Krypto+Anleihen 2017; Offensiv-Mix 2014; Stufe „Auch mal Risiko“ 2018):
+
+| Strategie | Rendite p. a. | Ø größter Einbruch | 3M ≥ +20 % | 3M ≤ −20 % |
+|---|---|---|---|---|
+| Halten | 15,2 % | −56 % | 9,8 % | 4,5 % |
+| Autopilot (bisher) | 8,7 % | −43 % | 4,0 % | 1,7 % |
+| Dual Momentum | 20,1 % | −50 % | 12,2 % | 4,1 % |
+| Accelerating Momentum | 11,6 % | −52 % | 11,1 % | 6,1 % |
+| Momentum Top 1 | 16,6 % | −52 % | 12,8 % | 5,3 % |
+| Time-Series Momentum | 8,6 % | −27 % | 2,5 % | 0,2 % |
+| Turtle (Donchian 55/20) | 6,1 % | −20 % | 2,6 % | 0,0 % |
+| MACD + 200-Tage-Filter | 9,7 % | −23 % | 4,0 % | 0,2 % |
+| Supertrend | 15,3 % | −34 % | 7,2 % | 0,8 % |
+| Connors RSI(2) | 1,0 % | −20 % | 0,3 % | 0,3 % |
+| Gehebelter Trend 2x | 19,6 % | −51 % | 12,7 % | 5,1 % |
+| Gehebelter Trend 3x | 13,3 % | −66 % | 14,5 % | 7,2 % |
+| Halten mit 2x Hebel | 8,9 % | −80 % | 16,2 % | 11,6 % |
+
+Die Durchschnitte sind stark von Bitcoin geprägt. Ohne Krypto lagen alle Strategien bei 0–13 % pro Jahr: Turtle, MACD und RSI(2) auf Aktienindizes nur bei 0–3 %. Hebel ohne Trendfilter endete auf Einzelmärkten mehrfach mit −90 % bis −100 %.
+
+**Auf gestreuten Körben mit Krypto/Tech** (6 Körbe) war **Supertrend mit 2x Hebel** am besten:
+- 30,6 % pro Jahr, Ø größter Einbruch −48 %
+- 3M ≥ +20 % in 19 % der Zeiträume, 3M ≤ −20 % in 2,5 %
+
+Zum Vergleich auf denselben Körben:
+
+| Strategie | Rendite p. a. | Ø größter Einbruch |
+|---|---|---|
+| Dual Momentum | 23,1 % | −58 % |
+| Halten | 15,6 % | −48 % |
+| Supertrend ohne Hebel | 16,5 % | −27 % |
+
+**Gegenprobe in zwei Hälften:** Supertrend 2x schlug Halten in **allen** sechs Hälften (Turbo-Korb, Stufe „Auch mal Risiko“, Offensiv-Mix; jeweils frühe und späte Hälfte). Mit Gewinnsicherung 30 % sank der Ø größte Einbruch von −34 % auf −29 % bei gleicher Rendite.
+
+**Gegenprobe ohne Streuung:** Auf einzelnen Aktienindizes war Supertrend schlechter als Halten (S&P 500: 2–4 % statt 6 %). Bitcoin allein mit 2x Hebel hatte −86 % Einbruch. Turbo funktioniert also nur als **gestreuter Korb**.
+
+**Der Autopilot mit Strategiewechsel** schnitt in schwankungsreichen Körben schlecht ab (Turbo-Korb: 3–9 % statt 17 % beim Halten): Das Hin und Her zwischen Strategien kostete dort am meisten. Deshalb nutzt Turbo eine **feste Regel**. Die Stufen „Nur sehr sicher“ bis „Auch mal Risiko“ bleiben beim Autopiloten, weil er dort Einbrüche deutlich verkleinert.
+
+Messwerkzeuge im Ordner `research/` (`turbo.py`, `mc.py` – Monte-Carlo mit Monatsblöcken; Anleitung in `research/README.md`).
+
 ## 3. Betriebsarten
 
 | Modus | Kurse | Ausführung | Geld |
@@ -343,6 +428,15 @@ So rechnet der Simulator:
 | Rückkehr zum Mittel | z-Wert: starke Abweichung nach unten kaufen, nach oben shorten | Seitwärtsmärkte |
 | Ausbruch (Donchian) | Ausbruch über Hoch → Long, unter Tief → Short | Daytrading |
 | RSI | unter 30 Long, über 70 Short, Ausstieg bei 50 | Daytrading |
+| **Supertrend** | ATR-Nachlaufstopp (10 × 3): investiert im Aufwärtstrend, Cash im Abwärtstrend – Kern der Turbo-Stufe | gestreute Körbe, Krypto |
+| Dual Momentum (Antonacci) | monatlich der stärkste Wert der letzten 12 Monate, sonst sicherer Hafen | Rotation zwischen Anlageklassen |
+| Accelerating Momentum | wie Dual Momentum mit 1/3/6 Monaten | schnellere Rotation |
+| Turtle Trading | Ausbruch über 55-Tage-Hoch, Ausstieg unter 20-Tage-Tief, Größe nach ATR | Trendmärkte |
+| MACD + Trendfilter | MACD über Signallinie und Kurs über 200-Tage-Linie | Swing |
+| Connors RSI(2) | Rücksetzer im Aufwärtstrend kaufen, beim Rücklauf verkaufen | kurzfristig (gemessen schwach) |
+| Time-Series Momentum | Richtung der 12-Monats-Rendite, Größe nach Ziel-Schwankung | ruhige Trendfolge |
+| Gehebelter Trend | Hebel nur über der 200-Tage-Linie, sonst Cash | mit Hebel-Häkchen |
+| KI – Gradient Boosting | Wahrscheinlichkeit „in einem Monat höher“, monatlich neu trainiert | Experimente (gemessen schwach) |
 | ML – logistische Regression | Wahrscheinlichkeit eines steigenden Folgebalkens, rollierendes Training ohne Zukunftsdaten | Experimente |
 | Kaufen und Halten / Bargeld | Vergleichsmaßstäbe | Benchmark |
 | Nur manuell | handelt nicht selbst | Handtrading |

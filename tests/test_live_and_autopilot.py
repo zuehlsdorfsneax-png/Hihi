@@ -248,7 +248,11 @@ def test_risk_checkboxes_map_to_symbols_and_permissions():
         eff = effective_config(cfg)
         assert eff.validate() == []
         assert eff.symbols
-    assert risk_level(cfg.autopilot)[0] == 4             # zuletzt: "Auch mal Risiko" (ohne Hebel/Short)
+    assert risk_level(cfg.autopilot)[0] == 5             # zuletzt: "Turbo" (mit Hebel)
+    riskant = RISK_PRESETS["riskant"]
+    for field_name in ("assets", "allow_short", "allow_leverage", "short_term"):
+        setattr(cfg.autopilot, field_name, riskant[field_name])
+    assert risk_level(cfg.autopilot)[0] == 4             # "Auch mal Risiko" (ohne Hebel/Short)
     cfg.autopilot.allow_leverage = True
     assert risk_level(cfg.autopilot)[0] == 5
     cfg.autopilot.assets, cfg.autopilot.allow_short, cfg.autopilot.allow_leverage = ["geldmarkt", "anleihen"], False, False
@@ -256,3 +260,29 @@ def test_risk_checkboxes_map_to_symbols_and_permissions():
     eff = effective_config(cfg)
     assert eff.symbols == ["XEON.DE", "EUNH.DE"] and eff.strategy.params["profile"] == 0
     assert risk_level(cfg.autopilot)[0] <= 2
+
+
+def test_pending_order_waits_for_fresh_price_after_open():
+    """Yahoo liefert Xetra ~15 Min. verzögert: zur Eröffnung ist der Kurs noch vom Vortag. Der Auftrag muss
+    warten statt abgelehnt zu werden und bis zum nächsten Tag verloren zu gehen."""
+    cfg = AppConfig(mode="paper", symbols=["X"], interval="1d", starting_cash=1000.0, fee_profile="zero",
+                    market="XETRA")
+    cfg.autopilot.enabled = False
+    cfg.trading.style = "swing"
+    cal = make_calendar(cfg)
+    feed = Feed()
+    days = [datetime(2026, 11, 23 + i, 8, 0, tzinfo=UTC) for i in range(5)]
+    feed.bars = [Bar("X", d, D(10), D(10), D(10), D(10), D(1)) for d in days[:4]]
+    clock = {"now": datetime(2026, 11, 26, 18, 0, tzinfo=UTC)}
+    eng = TradingEngine(cfg, make_sim_broker(cfg, cal), feed, create_strategy("buy_hold"), store=Store(),
+                        calendar=cal, clock=lambda: clock["now"])
+    eng.start_run()
+    eng.warmup()
+    assert "X" in eng._pending_signals                                   # Startaufstellung wartet
+    clock["now"] = datetime(2026, 11, 27, 8, 5, tzinfo=UTC)              # Börse offen, Kurs noch von gestern
+    eng.live_tick()
+    assert "X" in eng._pending_signals and eng.broker.acct.position_qty("X") == 0
+    clock["now"] = datetime(2026, 11, 27, 8, 25, tzinfo=UTC)             # erster aktueller Kurs ist da
+    feed.bars.append(Bar("X", days[4], D(10), D(10), D(10), D(10), D(1), final=False))
+    eng.live_tick()
+    assert eng.broker.acct.position_qty("X") > 0 and "X" not in eng._pending_signals

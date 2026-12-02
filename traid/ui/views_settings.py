@@ -5,8 +5,8 @@ import copy
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from ..config import (ASSET_CLASSES, FLAG_FACTS, INTERVALS, PRESETS, PROFILE_TEXT, PROTECTION_OPTIONS, RISK_FLAGS,
-                      RISK_PRESETS, STYLES, AppConfig, AutopilotConfig, risk_level)
+from ..config import (ASSET_CLASSES, FLAG_FACTS, INTERVALS, PRESET_FACTS, PRESETS, PROFILE_TEXT, PROTECTION_OPTIONS,
+                      RISK_FLAGS, RISK_PRESETS, STYLES, TURBO_TEXT, AppConfig, AutopilotConfig, risk_level)
 from ..credentials import HAVE_KEYRING, alpaca_keys, mask, set_secret
 from ..fees import FEE_PROFILES
 from ..models import Mode
@@ -314,8 +314,9 @@ class SettingsView(View):
         check(f, fr, "ap_enabled", "Autopilot", "TRAID wählt Werte, Strategie und Zeitpunkt selbst",
               "Aus = Strategie und Symbole unten selbst festlegen (Expertenansicht)")
         quick = ttk.Frame(fr, style="Inner.TFrame")
-        for key, preset in RISK_PRESETS.items():
-            ttk.Button(quick, text=preset["name"], command=lambda k=key: self._risk_preset(k)).pack(side="left", padx=(0, 6))
+        for i, (key, preset) in enumerate(RISK_PRESETS.items()):
+            ttk.Button(quick, text=preset["name"], command=lambda k=key: self._risk_preset(k)).grid(
+                row=i // 3, column=i % 3, sticky="we", padx=(0, 6), pady=(0, 4))
         f.add("Schnellwahl Risiko", quick)
         assets = ttk.Frame(fr, style="Inner.TFrame")
         for i, (key, ac) in enumerate(ASSET_CLASSES.items()):
@@ -331,6 +332,11 @@ class SettingsView(View):
             cb = ttk.Checkbutton(flags, text=label, variable=var, command=self._update_risk)
             cb.pack(anchor="w")
             ToolTip(cb, f"{text}\n{FLAG_FACTS[key]}", lambda: self.app.pal)
+        self.v["ap_turbo"] = tk.BooleanVar()
+        cb = ttk.Checkbutton(flags, text="Turbo-Strategie (Supertrend, für maximale Rendite)", variable=self.v["ap_turbo"],
+                             command=self._update_risk)
+        cb.pack(anchor="w")
+        ToolTip(cb, TURBO_TEXT + "\n" + PRESET_FACTS["turbo"], lambda: self.app.pal)
         f.add("Zusätzlich erlauben", flags)
         self.risk_label = ttk.Label(fr, text="", style="H2.TLabel")
         f.add("Gesamtrisiko", self.risk_label)
@@ -510,6 +516,9 @@ class SettingsView(View):
             self.v[f"asset_{k}"].set(k in preset["assets"])
         for k in RISK_FLAGS:
             self.v[f"flag_{k}"].set(bool(preset[k]))
+        self.v["ap_turbo"].set(preset.get("profile") == 3)
+        if "protection" in preset:
+            self.v["ap_protect"].set(PROTECTION_OPTIONS[preset["protection"]][0])
         self._update_risk()
 
     def _update_risk(self):
@@ -517,6 +526,8 @@ class SettingsView(View):
         for k in RISK_FLAGS:
             setattr(ap, k, bool(self.v[f"flag_{k}"].get()))
         level, word = risk_level(ap)
+        if self.v["ap_turbo"].get():
+            word += " · Turbo"
         self.risk_label.configure(text="★" * level + "☆" * (5 - level) + f"  {word}")
 
     def on_show(self):
@@ -556,6 +567,7 @@ class SettingsView(View):
         for key in RISK_FLAGS:
             v[f"flag_{key}"].set(bool(getattr(c.autopilot, key)))
         v["ap_protect"].set(PROTECTION_OPTIONS.get(round(c.autopilot.protection, 2), PROTECTION_OPTIONS[0.0])[0])
+        v["ap_turbo"].set(int(c.autopilot.profile) == 3)
         self._update_risk()
         v["ap_auto"].set(c.autopilot.auto_start)
         v["ap_notify"].set(c.autopilot.notify)
@@ -641,6 +653,10 @@ class SettingsView(View):
                                       if label == v["ap_protect"].get())
         for key in RISK_FLAGS:
             setattr(c.autopilot, key, bool(v[f"flag_{key}"].get()))
+        if v["ap_turbo"].get():
+            c.autopilot.profile = 3
+        elif int(c.autopilot.profile) == 3:
+            c.autopilot.profile = 1
         c.autopilot.auto_start = bool(v["ap_auto"].get())
         c.autopilot.notify = bool(v["ap_notify"].get())
         c.savings.amount = max(0.0, num("sp_amount"))

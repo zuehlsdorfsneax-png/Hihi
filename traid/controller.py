@@ -207,6 +207,9 @@ class Controller:
         c.autopilot.assets = list(preset["assets"])
         for flag in ("allow_short", "allow_leverage", "short_term"):
             setattr(c.autopilot, flag, bool(preset[flag]))
+        c.autopilot.profile = preset.get("profile", 1)
+        if "protection" in preset:
+            c.autopilot.protection = preset["protection"]
         return effective_config(c)
 
     def _start_compare(self, data) -> None:

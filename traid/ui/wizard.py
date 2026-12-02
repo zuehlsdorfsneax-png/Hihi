@@ -6,7 +6,7 @@ import re
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from ..config import (ASSET_CLASSES, FLAG_FACTS, PRESET_FACTS, PROTECTION_OPTIONS, RISK_FLAGS, RISK_PRESETS,
+from ..config import (ASSET_CLASSES, FLAG_FACTS, PRESET_FACTS, PROTECTION_OPTIONS, RISK_FLAGS, RISK_PRESETS, TURBO_TEXT,
                       AutopilotConfig, risk_level)
 from ..fees import FEE_PROFILES
 from ..money import D, fmt_money
@@ -63,6 +63,7 @@ class SetupWizard(tk.Toplevel):
         self.v_assets = {k: tk.BooleanVar(value=k in ap.assets) for k in ASSET_CLASSES}
         self.v_flags = {k: tk.BooleanVar(value=bool(getattr(ap, k))) for k in RISK_FLAGS}
         self.v_protect = tk.DoubleVar(value=float(ap.protection))
+        self.v_turbo = tk.BooleanVar(value=int(ap.profile) == 3)
         self.v_auto = tk.BooleanVar(value=ap.auto_start)
         self.v_notify = tk.BooleanVar(value=ap.notify)
 
@@ -92,6 +93,10 @@ class SetupWizard(tk.Toplevel):
         for k, v in self.v_flags.items():
             setattr(ap, k, bool(v.get()))
         ap.protection = float(self.v_protect.get())
+        if self.v_turbo.get():
+            ap.profile = 3
+        elif int(ap.profile) == 3:
+            ap.profile = 1
         return ap
 
     def _fee_warning(self) -> str:
@@ -210,9 +215,10 @@ class SetupWizard(tk.Toplevel):
                                  "größere Einbrüche. Keine Auswahl garantiert Gewinn.")
         quick = ttk.Frame(self.body, style="Inner.TFrame")
         quick.pack(anchor="w")
-        ttk.Label(quick, text="Schnellwahl:", style="Panel.TLabel").pack(side="left", padx=(0, 8))
-        for key, preset in RISK_PRESETS.items():
-            ttk.Button(quick, text=preset["name"], command=lambda k=key: self._apply_preset(k)).pack(side="left", padx=(0, 6))
+        ttk.Label(quick, text="Schnellwahl:", style="Panel.TLabel").grid(row=0, column=0, sticky="w", padx=(0, 8))
+        for i, (key, preset) in enumerate(RISK_PRESETS.items()):
+            ttk.Button(quick, text=preset["name"], command=lambda k=key: self._apply_preset(k)).grid(
+                row=i // 3, column=1 + i % 3, sticky="we", padx=(0, 6), pady=(0, 4))
         grid = ttk.Frame(self.body, style="Inner.TFrame")
         grid.pack(fill="x", pady=(12, 0))
         visible = [(k, a) for k, a in ASSET_CLASSES.items() if k != "eigene" or self.cfg.custom_assets]
@@ -225,6 +231,10 @@ class SetupWizard(tk.Toplevel):
             ttk.Checkbutton(self.body, text=label, variable=self.v_flags[key], command=self._update_meter).pack(anchor="w")
             ttk.Label(self.body, text=f"{text} {FLAG_FACTS[key]}", style="Muted.TLabel", wraplength=700,
                       justify="left").pack(anchor="w", padx=(24, 0))
+        ttk.Checkbutton(self.body, text="Turbo-Strategie (Supertrend, für maximale Rendite)", variable=self.v_turbo,
+                        command=self._update_meter).pack(anchor="w")
+        ttk.Label(self.body, text=f"{TURBO_TEXT} {PRESET_FACTS['turbo']}", style="Muted.TLabel", wraplength=700,
+                  justify="left").pack(anchor="w", padx=(24, 0))
         ttk.Separator(self.body).pack(fill="x", pady=8)
         prow = ttk.Frame(self.body, style="Inner.TFrame")
         prow.pack(anchor="w")
@@ -254,12 +264,16 @@ class SetupWizard(tk.Toplevel):
             v.set(k in preset["assets"])
         for k, v in self.v_flags.items():
             v.set(bool(preset[k]))
+        self.v_turbo.set(preset.get("profile") == 3)
+        if "protection" in preset:
+            self.v_protect.set(preset["protection"])
         self._update_meter()
 
     def _matching_preset(self) -> str | None:
         ap = self._ap()
         for key, p in RISK_PRESETS.items():
-            if set(p["assets"]) == set(ap.assets) and all(bool(p[f]) == bool(getattr(ap, f)) for f in RISK_FLAGS):
+            if set(p["assets"]) == set(ap.assets) and all(bool(p[f]) == bool(getattr(ap, f)) for f in RISK_FLAGS) \
+                    and (p.get("profile") == 3) == (int(ap.profile) == 3):
                 return key
         return None
 
@@ -287,6 +301,7 @@ class SetupWizard(tk.Toplevel):
             f"Erlaubt:       {', '.join(ASSET_CLASSES[a]['name'] for a in ap.assets)}",
             f"Zusätzlich:    {', '.join(RISK_FLAGS[k][0] for k in RISK_FLAGS if getattr(ap, k)) or '–'}",
             f"Gewinnsicherung: {PROTECTION_OPTIONS.get(round(ap.protection, 2), ('Aus', ''))[0]}",
+            f"Strategie:     {'Turbo (Supertrend je Wert)' if int(ap.profile) == 3 else 'Autopilot wählt selbst'}",
             f"Gesamtrisiko:  {stars_text(level, word)}",
         ]
         ttk.Label(self.body, text="\n".join(lines), style="Panel.TLabel", justify="left", font=ui_font(11),
