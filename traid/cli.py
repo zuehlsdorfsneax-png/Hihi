@@ -11,6 +11,7 @@ Beispiele
 from __future__ import annotations
 
 import argparse
+import os
 import json
 import signal
 import sys
@@ -141,6 +142,8 @@ def cmd_run(args) -> int:
         if word != LIVE_CONFIRM_WORD:
             print("Nicht bestätigt – Abbruch.")
             return 3
+        if not _pin_ok():
+            return 3
         confirmed = True
     cal = make_calendar(cfg)
     broker = make_broker(cfg, cal)
@@ -153,7 +156,7 @@ def cmd_run(args) -> int:
     kill_file = app_home() / "STOP"
     engine = TradingEngine(cfg, broker, data, create_strategy(cfg.strategy.name, cfg.strategy.params),
                            store=store, calendar=cal, live_confirmed=confirmed, kill_file=kill_file)
-    engine.listener = lambda ev: print(f"{ev.ts.astimezone():%H:%M:%S} [{ev.level:5}] {ev.message}")
+    engine.listener = _with_notifier(cfg, lambda ev: print(f"{ev.ts.astimezone():%H:%M:%S} [{ev.level:5}] {ev.message}"))
 
     def handle_sigint(*_):
         print("\nStopp angefordert (Positionen bleiben bestehen). Not-Aus: Datei", kill_file, "anlegen.")
@@ -163,6 +166,37 @@ def cmd_run(args) -> int:
     engine.run_live()
     broker.close()
     return 0
+
+
+def _with_notifier(cfg, printer):
+    """Konsolenausgabe plus Handy-Benachrichtigung (falls eingerichtet)."""
+    if not cfg.notify.channel:
+        return printer
+    from .notify import Notifier
+    notifier = Notifier(cfg)
+    if notifier.error:
+        print("Benachrichtigung nicht aktiv:", notifier.error)
+
+    def listener(ev):
+        printer(ev)
+        notifier.on_event(ev)
+    return listener
+
+
+def _pin_ok() -> bool:
+    """Echtgeld per Kommandozeile: PIN abfragen, falls gesetzt (unbeaufsichtigt: Umgebungsvariable TRAID_PIN)."""
+    from . import pin as pinlib
+    if not pinlib.has_pin():
+        return True
+    import getpass
+    value = os.environ.get("TRAID_PIN") or getpass.getpass("PIN: ")
+    try:
+        if pinlib.verify(value.strip()):
+            return True
+        print("Falsche PIN – Abbruch.")
+    except pinlib.PinError as exc:
+        print(exc)
+    return False
 
 
 def cmd_autopilot(args) -> int:
@@ -189,6 +223,8 @@ def cmd_autopilot(args) -> int:
         if args.confirm_live != LIVE_CONFIRM_WORD:
             print(f"ECHTGELD-Autopilot nur mit --confirm-live {LIVE_CONFIRM_WORD}.")
             return 3
+        if not _pin_ok():
+            return 3
         confirmed = True
     cal = make_calendar(eff)
     broker = make_broker(eff, cal)
@@ -199,11 +235,12 @@ def cmd_autopilot(args) -> int:
     store = open_store(args.db)
     engine = TradingEngine(eff, broker, make_data(eff, cal), create_strategy(eff.strategy.name, eff.strategy.params),
                            store=store, calendar=cal, live_confirmed=confirmed, kill_file=app_home() / "STOP")
-    engine.listener = lambda ev: print(f"{ev.ts.astimezone():%d.%m. %H:%M:%S} [{ev.level:5}] {ev.message}", flush=True)
+    engine.listener = _with_notifier(cfg, lambda ev: print(f"{ev.ts.astimezone():%d.%m. %H:%M:%S} [{ev.level:5}] "
+                                                          f"{ev.message}", flush=True))
     if eff.mode_enum is Mode.PAPER:
         for run in store.list_runs(10):
             if run["mode"] == Mode.PAPER.value and run["status"] in ("running", "paused") \
-                    and run["config_hash"] == eff.config_hash():
+                    and eff.matches_hash(run["config_hash"]):
                 engine.resume_run(run["id"])
                 engine.state = engine.state.RUNNING  # unbeaufsichtigt: nach geprüftem Kassenbuch weiter
                 store.set_run_status(run["id"], "running")

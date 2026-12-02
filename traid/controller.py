@@ -48,11 +48,26 @@ class Controller:
         self._bt_thread: threading.Thread | None = None
         self._bt_cancel = threading.Event()
         self._starting = False
+        self.compare: dict[str, tuple[TradingEngine, threading.Thread]] = {}
+        self.notifier = None
+        self._make_notifier()
         self._daily_backup()
+
+    def _make_notifier(self) -> None:
+        from .notify import Notifier
+        if self.notifier is not None:
+            self.notifier.close()
+        self.notifier = Notifier(self.cfg) if self.cfg.notify.channel else None
+
+    def _emit(self, ev: Event) -> None:
+        """Ereignis an Oberfläche (Queue) und – gefiltert – ans Handy."""
+        self.events.put(ev)
+        if self.notifier is not None:
+            self.notifier.on_event(ev)
 
     # ------------------------------------------------------------------ Hilfen
     def _push(self, level: str, category: str, message: str) -> None:
-        self.events.put(Event(datetime.now(timezone.utc), level, category, message))
+        self._emit(Event(datetime.now(timezone.utc), level, category, message))
 
     def _daily_backup(self) -> None:
         if self.store.path == ":memory:":
@@ -80,7 +95,10 @@ class Controller:
         if errors:
             return errors
         save_config(cfg, self.config_path)
+        notify_changed = cfg.notify != self.cfg.notify
         self.cfg = cfg
+        if notify_changed:
+            self._make_notifier()
         self._push("info", "system", f"Einstellungen gespeichert (Version {cfg.config_hash()})")
         return []
 
@@ -89,11 +107,11 @@ class Controller:
         """Letzter nicht beendeter Simulationslauf (z. B. nach Absturz), passend zur aktuellen Konfiguration."""
         if self.cfg.mode_enum is not Mode.PAPER:
             return None
-        wanted = effective_config(self.cfg).config_hash()
-        for run in self.store.list_runs(10):
-            if run["mode"] != Mode.PAPER.value:
+        eff = effective_config(self.cfg)
+        for run in self.store.list_runs(20):
+            if run["mode"] != Mode.PAPER.value or self.store.get_checkpoint(run["id"], "compare"):
                 continue
-            if run["status"] in ("running", "paused") and run["config_hash"] == wanted:
+            if run["status"] in ("running", "paused", "interrupted") and eff.matches_hash(run["config_hash"]):
                 return run
             return None
         return None
@@ -123,14 +141,23 @@ class Controller:
                 if mode is Mode.BROKER_PAPER and broker.is_paper_account() is False:
                     raise PermissionError("Broker meldet ein ECHTGELD-Konto, Modus ist Papier – Abbruch.")
                 data = make_data(cfg, cal)
+                shared = None
+                if self.cfg.extras.compare:
+                    from .data.shared import SharedProvider
+                    if cfg.data_provider == "yahoo":
+                        data = shared = SharedProvider(data, ttl=90)
+                    else:
+                        shared = SharedProvider(make_data(cfg, cal, "yahoo"), ttl=90)
                 strategy = create_strategy(cfg.strategy.name, cfg.strategy.params)
                 engine = TradingEngine(cfg, broker, data, strategy, store=self.store, calendar=cal,
-                                       live_confirmed=live_confirmed, listener=self.events.put,
+                                       live_confirmed=live_confirmed, listener=self._emit,
                                        kill_file=app_home() / "STOP")
                 if resume_run_id:
                     engine.resume_run(resume_run_id)
                 self.engine = engine
                 self._starting = False
+                if shared is not None:
+                    self._start_compare(shared)
                 engine.run_live()
             except Exception as exc:
                 log.exception("Start fehlgeschlagen")
@@ -158,10 +185,74 @@ class Controller:
     def stop(self, flatten: bool = False):
         if self.engine:
             self.engine.stop(flatten)
+        self._stop_compare()
 
     def kill(self):
         if self.engine:
             self.engine.kill()
+        self._stop_compare()
+
+    # ------------------------------------------------------------------ Vergleichsdepots
+    def compare_config(self, key: str) -> AppConfig:
+        """Virtuelles Depot mit der Risikostufe ``key`` (gleicher Startbetrag, echte Kurse)."""
+        import copy
+        from .config import RISK_PRESETS
+        preset = RISK_PRESETS[key]
+        c = copy.deepcopy(self.cfg)
+        start = c.starting_cash if c.mode_enum is Mode.PAPER else (c.trading.capital_limit or c.starting_cash)
+        c.mode, c.broker, c.data_provider = Mode.PAPER.value, "simulator", "yahoo"
+        c.starting_cash = float(start) if start and start > 0 else 10000.0
+        c.trading.capital_limit = 0.0
+        c.autopilot.enabled = True
+        c.autopilot.assets = list(preset["assets"])
+        for flag in ("allow_short", "allow_leverage", "short_term"):
+            setattr(c.autopilot, flag, bool(preset[flag]))
+        return effective_config(c)
+
+    def _start_compare(self, data) -> None:
+        from .config import RISK_PRESETS
+        for key in self.cfg.extras.compare:
+            if key not in RISK_PRESETS or key in self.compare:
+                continue
+            try:
+                cfg = self.compare_config(key)
+                cal = make_calendar(cfg)
+                engine = TradingEngine(cfg, make_sim_broker(cfg, cal), data,
+                                       create_strategy(cfg.strategy.name, cfg.strategy.params), store=self.store,
+                                       calendar=cal, kill_file=app_home() / "STOP")
+                engine.reports_enabled = False
+                previous = self.store.get_checkpoint("__compare__", f"run:{key}")
+                run = self.store.get_run(previous) if previous else None
+                if run and run["status"] in ("running", "paused", "interrupted") and \
+                        cfg.matches_hash(run["config_hash"]):
+                    engine.resume_run(previous)
+                    engine.state = engine.state.RUNNING      # unbeaufsichtigt weiter
+                    self.store.set_run_status(previous, "running")
+                else:
+                    run_id = engine.start_run()
+                    self.store.set_checkpoint("__compare__", f"run:{key}", run_id)
+                    self.store.set_checkpoint(run_id, "compare", key)
+            except Exception as exc:
+                log.exception("Vergleichsdepot %s nicht gestartet", key)
+                self._push("warn", "system", f"Vergleichsdepot „{RISK_PRESETS[key]['name']}“ nicht gestartet: {exc}")
+                continue
+            thread = threading.Thread(target=engine.run_live, name=f"traid-compare-{key}", daemon=True)
+            self.compare[key] = (engine, thread)
+            thread.start()
+        if self.compare:
+            names = ", ".join(RISK_PRESETS[k]["name"] for k in self.compare)
+            self._push("info", "system", f"Vergleichsdepots laufen mit: {names}")
+
+    def _stop_compare(self, resumable: bool = False, timeout: float = 0.0) -> None:
+        for engine, thread in list(self.compare.values()):
+            engine.stop(False, resumable=resumable)
+        if timeout:
+            for engine, thread in list(self.compare.values()):
+                thread.join(timeout)
+        self.compare.clear()
+
+    def compare_snapshots(self) -> list[tuple[str, EngineSnapshot | None]]:
+        return [(key, engine.snapshot()) for key, (engine, _) in self.compare.items()]
 
     def reset_risk(self):
         if self.engine:
@@ -208,6 +299,12 @@ class Controller:
 
     def reset_budget(self, mode: str, broker: str) -> None:
         self.store.set_checkpoint("__global__", f"budget:{mode}:{broker}", "0")
+        self.store.set_checkpoint("__global__", f"savings:{mode}:{broker}", "0")   # Sparplan-Erhöhungen auch
+
+    def savings_total(self, mode: str, broker: str):
+        from .money import D
+        value = self.store.get_checkpoint("__global__", f"savings:{mode}:{broker}")
+        return D(value) if value else D(0)
 
     def make_report(self) -> tuple[bool, str]:
         """Bericht für heute schreiben – vom laufenden Lauf oder vom zuletzt gespeicherten."""
@@ -221,6 +318,23 @@ class Controller:
         path, _ = write_report(self.store, runs[0]["id"], date.today(), self.cfg)
         return True, str(path)
 
+    def make_period_report(self, kind: str) -> tuple[bool, str]:
+        """Wochen- oder Monatsbericht (HTML) für den laufenden bzw. letzten Lauf."""
+        from datetime import date
+        from .report_period import write_period_report
+        run_id = self.engine.run_id if self.engine and self.engine.run_id else None
+        if run_id is None:
+            runs = [r for r in self.store.list_runs(20) if r["mode"] != "backtest"]
+            if not runs:
+                return False, "Noch kein Lauf vorhanden."
+            run_id = runs[0]["id"]
+        try:
+            path, _ = write_period_report(self.store, run_id, self.cfg, kind, date.today(), self.snapshot())
+        except Exception as exc:
+            log.exception("Zeitraum-Bericht fehlgeschlagen")
+            return False, f"Bericht fehlgeschlagen: {exc}"
+        return True, str(path)
+
     def diagnostics(self) -> str:
         from .diagnostics import create_bundle
         return str(create_bundle(self.store, self.cfg))
@@ -230,13 +344,41 @@ class Controller:
             return False, "Kein laufender Testlauf – zuerst starten."
         return self.engine.cash_transfer(amount, wait=True)
 
+    def tax_estimate(self, snap: EngineSnapshot | None, max_age: float = 30.0):
+        """Steuer-Schätzung für den laufenden Lauf (zwischengespeichert, höchstens alle 30 s neu)."""
+        import time
+        if snap is None or not snap.run_id or not self.cfg.tax.enabled:
+            return None
+        key = (snap.run_id, len(snap.recent_fills), self.cfg.tax.allowance, self.cfg.tax.church_rate,
+               self.cfg.tax.partial_exemption)
+        cached = getattr(self, "_tax_cache", None)
+        if cached and cached[0] == key and time.monotonic() - cached[1] < max_age:
+            return cached[2]
+        from .tax import tax_for_run
+        prices = {s: p.last_price for s, p in snap.account.positions.items() if p.last_price is not None}
+        try:
+            result = tax_for_run(self.store, snap.run_id, self.cfg, prices)
+        except Exception as exc:  # Schätzung darf nie den Betrieb stören
+            log.warning("Steuer-Schätzung fehlgeschlagen: %s", exc)
+            result = None
+        self._tax_cache = (key, time.monotonic(), result)
+        return result
+
     def snapshot(self) -> EngineSnapshot | None:
         return self.engine.snapshot() if self.engine else None
 
+    def test_notification(self, cfg: AppConfig) -> tuple[bool, str]:
+        from .notify import send_test
+        return send_test(cfg)
+
     def shutdown(self, timeout: float = 5.0) -> None:
         self._bt_cancel.set()
+        if self.notifier is not None:
+            self.notifier.close()
+        # Programm wird geschlossen: Läufe gelten als unterbrochen und werden beim nächsten Start fortgesetzt
+        self._stop_compare(resumable=True, timeout=timeout)
         if self.engine and self.is_running:
-            self.engine.stop(False)
+            self.engine.stop(False, resumable=True)
             if self._thread:
                 self._thread.join(timeout)
 

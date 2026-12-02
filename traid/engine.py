@@ -23,6 +23,7 @@ from decimal import Decimal
 from enum import Enum
 from pathlib import Path
 from typing import Callable
+from zoneinfo import ZoneInfo
 
 from .brokers.base import Broker, BrokerError
 from .brokers.simulator import SimBroker
@@ -38,6 +39,7 @@ from .risk import RiskManager, is_risk_reducing
 from .storage import Store
 from .strategies.base import Signal, Strategy, StrategyContext
 
+BERLIN = ZoneInfo("Europe/Berlin")
 log = logging.getLogger("traid.engine")
 
 LIVE_CONFIRM_WORD = "ECHTGELD"
@@ -152,6 +154,14 @@ class TradingEngine:
                                 max(D(str(cfg.trading.min_order_value)), broker.min_notional),
                                 cfg.trading.sell_fee_reserve, enforce_hours=self.mode is not Mode.BACKTEST,
                                 capital_limit=self._capital_limit(cfg), managed_symbols=list(cfg.symbols))
+        self._savings_month: str | None = None
+        #: Vergleichsdepots schreiben keine eigenen Tages-/Wochenberichte
+        self.reports_enabled = True
+        if self.risk.capital_limit is not None and self.store is not None \
+                and self.mode in (Mode.BROKER_PAPER, Mode.LIVE):
+            extra = self.store.get_checkpoint("__global__", self._savings_key())
+            if extra:
+                self.risk.capital_limit += D(extra)      # bisherige Sparplan-Raten erhöhen das Budget
         if self.mode is Mode.LIVE:
             if not live_confirmed:
                 raise PermissionError("Echtgeld-Modus nicht bestätigt. Start nur mit ausdrücklicher Bestätigung "
@@ -339,8 +349,10 @@ class TradingEngine:
     def resume(self):
         return self._send("resume")
 
-    def stop(self, flatten: bool = False):
-        self._send("stop", flatten)
+    def stop(self, flatten: bool = False, resumable: bool = False):
+        """resumable=True (Programm wird geschlossen): Lauf gilt als unterbrochen und wird beim nächsten Start
+        fortgesetzt statt neu begonnen."""
+        self._send("stop", {"flatten": flatten, "resumable": resumable})
 
     def kill(self):
         """NOT-AUS: alle Aufträge stornieren, alle Positionen schließen, stoppen."""
@@ -375,7 +387,8 @@ class TradingEngine:
                 elif cmd.name == "resume":
                     self._do_resume()
                 elif cmd.name == "stop":
-                    self._do_stop(bool(cmd.payload))
+                    payload = cmd.payload if isinstance(cmd.payload, dict) else {"flatten": bool(cmd.payload)}
+                    self._do_stop(bool(payload.get("flatten")), bool(payload.get("resumable")))
                 elif cmd.name == "kill":
                     self._do_kill("Not-Aus ausgelöst")
                 elif cmd.name == "reset_risk":
@@ -410,18 +423,22 @@ class TradingEngine:
                 self.store.set_run_status(self.run_id, "running")
             self.emit("info", "system", "Fortgesetzt – nächste neue Gelegenheit wird abgewartet")
 
-    def _do_stop(self, flatten: bool) -> None:
+    def _do_stop(self, flatten: bool, resumable: bool = False) -> None:
         for order in self._open_orders():
             self._cancel(order, "Stopp")
         if flatten:
             self._flatten_all("Stopp mit Glattstellung")
+            resumable = False
         self.state = EngineState.STOPPED
         self._stop_event.set()
-        self.emit("info", "system", "Gestoppt" + (" – alle Positionen geschlossen" if flatten else
-                                                 " – Positionen bleiben bestehen"))
+        if resumable:
+            self.emit("info", "system", "Unterbrochen (Programm geschlossen) – wird beim nächsten Start fortgesetzt")
+        else:
+            self.emit("info", "system", "Gestoppt" + (" – alle Positionen geschlossen" if flatten else
+                                                     " – Positionen bleiben bestehen"))
         if self.mode is not Mode.BACKTEST:
             self._do_report()
-        self.finish_run("stopped", self._result_summary())
+        self.finish_run("interrupted" if resumable else "stopped", self._result_summary())
 
     def _do_kill(self, reason: str) -> None:
         self.emit("error", "risk", f"NOT-AUS: {reason} – storniere alle Aufträge und schließe alle Positionen")
@@ -770,7 +787,9 @@ class TradingEngine:
         if target_qty != 0 and current != 0 and sign(target_qty) == sign(current):
             # nur umschichten, wenn die Abweichung groß genug ist (vermeidet Gebühren-Churn)
             if abs(diff) < abs(target_qty) * D(str(self.cfg.trading.rebalance_threshold)):
-                return
+                growing = sign(diff) == sign(target_qty)
+                if not (growing and self._topup_ok(abs(diff) * ref_price)):
+                    return
         if abs(diff) * ref_price < self.risk.min_order_value and target_qty != 0:
             return
         if current != 0 and target_qty != 0 and sign(current) != sign(target_qty):
@@ -1097,6 +1116,7 @@ class TradingEngine:
         """Ein Abfragezyklus im Live-/Paper-Betrieb."""
         now = self.clock()
         self._maybe_daily_report(now)
+        self._maybe_savings(now)
         self._market_open = self._market_status(now)
         new_by_symbol: dict[str, list[Bar]] = {}
         feed_times: dict[str, datetime] = {}
@@ -1416,6 +1436,8 @@ class TradingEngine:
     def _do_report(self, day=None) -> tuple[bool, str]:
         if not self.store or not self.run_id:
             return False, "Kein gespeicherter Lauf"
+        if not self.reports_enabled:
+            return False, "Vergleichsdepot ohne eigene Berichte"
         from .report import write_report
         day = day or self.calendar.session_date(self.clock())
         try:
@@ -1429,7 +1451,11 @@ class TradingEngine:
         problems = [f for f in analysis["findings"] if f.level in ("warn", "error")]
         self.emit("info", "system", f"Tagesbericht {day:%d.%m.%Y} geschrieben – "
                                     + (f"{len(problems)} Auffälligkeit(en)" if problems else "keine Probleme")
-                                    + " (Menü Berichte)", {"path": str(path)})
+                                    + " (Menü Berichte)",
+                  {"path": str(path), "kind": "daily_report", "day": day.isoformat(),
+                   "equity": str(analysis["equity_end"]), "day_pnl": str(analysis["day_pnl"]),
+                   "total_pnl": str(analysis["total_pnl"]), "currency": analysis["currency"],
+                   "problems": [f.title for f in problems][:5]})
         return True, str(path)
 
     def _maybe_daily_report(self, now: datetime) -> None:
@@ -1439,6 +1465,28 @@ class TradingEngine:
         elif day != self._report_day:
             previous, self._report_day = self._report_day, day
             self._do_report(previous)
+            if previous.isocalendar()[:2] != day.isocalendar()[:2]:
+                self._do_period_report("woche", previous)
+            if (previous.year, previous.month) != (day.year, day.month):
+                self._do_period_report("monat", previous)
+
+    def _do_period_report(self, kind: str, day) -> tuple[bool, str]:
+        """Wochen-/Monatsbericht (HTML mit Grafiken)."""
+        if not self.store or not self.run_id or not self.reports_enabled:
+            return False, "Kein gespeicherter Lauf"
+        from .report_period import write_period_report
+        try:
+            self._flush_equity()
+            path, a = write_period_report(self.store, self.run_id, self.cfg, kind, day, self.snapshot(),
+                                          self.calendar.tz)
+        except Exception as exc:
+            log.exception("Zeitraum-Bericht fehlgeschlagen")
+            return False, f"Bericht fehlgeschlagen: {exc}"
+        self.emit("info", "system", f"{a['title']} geschrieben (Menü Berichte)",
+                  {"path": str(path), "kind": "period_report", "title": a["title"], "currency": a["currency"],
+                   "result": str(a["result"]), "return": str(a["return"]) if a["return"] is not None else "",
+                   "equity": str(a["equity_end"]), "trades": len(a["fills"])})
+        return True, str(path)
 
     def _record_start_prices(self) -> None:
         if not self.store or not self.run_id:
@@ -1447,6 +1495,63 @@ class TradingEngine:
             key = f"start_price:{symbol}"
             if self.store.get_checkpoint(self.run_id, key) is None:
                 self.store.set_checkpoint(self.run_id, key, str(price))
+
+    # ================================================================== Sparplan
+    def _savings_key(self) -> str:
+        return f"savings:{self.mode.value}:{self.broker.name}"
+
+    def _maybe_savings(self, now: datetime) -> None:
+        """Sparplan: einmal pro Monat ab dem eingestellten Tag nachlegen.
+
+        Testbetrieb: virtuelle Einzahlung (Kassenbuch, idempotent je Monat). Broker-Konten: TRAID darf ab
+        jetzt um die Rate mehr einsetzen (Budget-Deckel steigt) – überweisen musst du das Geld selbst."""
+        sp = getattr(self.cfg, "savings", None)
+        if sp is None or sp.amount <= 0 or not self.run_id or self.state is not EngineState.RUNNING:
+            return
+        local = now.astimezone(BERLIN).date()
+        due_day = max(1, min(int(sp.day or 1), 28))
+        month = f"{local:%Y-%m}"
+        if local.day < due_day or self._savings_month == month:
+            return
+        self._savings_month = month
+        started = self._run_started.astimezone(BERLIN).date() if self._run_started else local
+        if started > local.replace(day=due_day):
+            return                       # erst nach dem Spartag gestartet: ab dem nächsten Monat
+        amount = cents(D(str(sp.amount)))
+        ccy = self.cfg.currency
+        if self.mode in (Mode.PAPER, Mode.BACKTEST) and isinstance(self.broker, SimBroker):
+            if self.store and not self.store.add_ledger(self.run_id, now, "deposit", amount, f"sparplan:{month}",
+                                                        "Sparplan (virtuell)"):
+                return                   # in diesem Monat schon gebucht (z. B. vor einem Neustart)
+            acct = self.broker.acct
+            acct.deposit(amount)
+            self.risk.adjust_for_cash_flow(amount)
+            self._protect_peaks = deque((d, v + float(amount)) for d, v in self._protect_peaks)
+            self.emit("info", "system", f"Sparplan: {fmt_money(amount, ccy)} virtuell eingezahlt – der Autopilot "
+                                        "verteilt das Geld beim nächsten Handelssignal.", ts=now)
+            self._record_equity(now, force=True)
+            return
+        if self.risk.capital_limit is None or self.store is None:
+            return
+        marker = f"{self._savings_key()}:last"
+        if self.store.get_checkpoint("__global__", marker) == month:
+            return
+        total = D(self.store.get_checkpoint("__global__", self._savings_key()) or "0") + amount
+        self.store.set_checkpoint("__global__", self._savings_key(), str(total))
+        self.store.set_checkpoint("__global__", marker, month)
+        self.risk.capital_limit += amount
+        if self._sub_account is not None:
+            self._sub_account.deposit(amount)
+        self.emit("warn", "system", f"Sparplan: Budget-Deckel um {fmt_money(amount, ccy)} erhöht (jetzt "
+                                    f"{fmt_money(self.risk.capital_limit, ccy)}). Bitte überweise den Betrag selbst "
+                                    "auf dein Broker-Konto – TRAID kann kein Geld bewegen.", ts=now)
+
+    def _topup_ok(self, value: Decimal) -> bool:
+        """Sparplan-Nachkauf nur, wenn die Gebühr höchstens 1 % des Auftrags ausmacht."""
+        sp = getattr(self.cfg, "savings", None)
+        if sp is None or sp.amount <= 0:
+            return False
+        return value >= self.risk.min_order_value and self.fee_profile.fee(value) <= value * D("0.01")
 
     def _do_cash(self, amount) -> tuple[bool, str]:
         if not isinstance(self.broker, SimBroker):

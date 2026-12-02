@@ -7,3 +7,6 @@ scikit-learn>=1.4
 ib_async>=2.0
 # API-Schlüssel sicher in der Windows-Anmeldeinformationsverwaltung
 keyring>=24
+# Symbol im Infobereich (Windows)
+pystray>=0.19; sys_platform == "win32"
+Pillow>=10

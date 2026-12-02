@@ -195,6 +195,14 @@ def analyze_day(store: Store, run_id: str, day: date, cfg: AppConfig, snapshot=N
 
     if not findings:
         findings.append(Finding("ok", "Keine Probleme erkannt"))
+    tax = None
+    if getattr(cfg, "tax", None) is not None and cfg.tax.enabled:
+        try:
+            from .tax import tax_for_run
+            prices = {s: p for s, (p, _) in snapshot.last_prices.items()} if snapshot is not None else None
+            tax = tax_for_run(store, run_id, cfg, prices, end)
+        except Exception:      # Schätzung darf den Bericht nie verhindern
+            tax = None
     return {
         "day": day.isoformat(), "run_id": run_id, "currency": ccy, "mode": run.get("mode", cfg.mode),
         "strategy": run.get("strategy", ""), "equity_start": eq_start, "equity_end": eq_end, "flow": flow,
@@ -202,6 +210,7 @@ def analyze_day(store: Store, run_id: str, day: date, cfg: AppConfig, snapshot=N
         "fills": fills, "orders": len(orders), "rejected": len(rejected), "events": len(events),
         "findings": findings, "good": good, "learning": learning or {}, "tz": tz,
         "slippage_avg": (sum(s for s, _ in slips) / len(slips)) if slips else None,
+        "tax": tax, "tax_year": day.year,
         # nur echte Aufträge: "Ziel 0" ohne Position heißt nur "nicht kaufen"
         "pending": {s: t for s, t in snapshot.pending.items()
                     if t is not None and (t != 0 or s in snapshot.account.positions)} if snapshot is not None else {},
@@ -234,6 +243,7 @@ def render_markdown(a: dict, journal: list[dict] | None = None) -> str:
                  f"{fmt_money(a['deposits'], ccy)} Testbetrag")
     if a["hold_return"] is not None:
         lines.append(f"- Zum Vergleich einfach Halten derselben Werte seit Start: {fmt_pct(a['hold_return'], True)}")
+    lines += render_tax_lines(a.get("tax"), a.get("tax_year"), ccy)
     lines += ["", "## Was ist passiert?"]
     if a["fills"]:
         for f in a["fills"][:25]:
@@ -268,6 +278,31 @@ def render_markdown(a: dict, journal: list[dict] | None = None) -> str:
         lines.append("- Keine wiederkehrenden Probleme in den letzten Berichten.")
     lines += ["", "_Kein Anlageergebnis ist garantiert. Testbetrieb: virtuelles Geld, echte Kurse._", ""]
     return "\n".join(lines)
+
+
+def render_tax_lines(tax, year: int | None, ccy: str) -> list[str]:
+    """Abschnitt 'Steuern (Schätzung)' für Berichte."""
+    if tax is None or year is None:
+        return []
+    y = tax.year(year)
+    lines = ["", f"## Steuern {year} (Schätzung, keine Steuerberatung)",
+             f"- Realisierte Erträge {year}: {fmt_money(y.ertrag_vor_steuer, ccy, True)} "
+             f"(davon Dividenden {fmt_money(y.dividenden, ccy)}, Zinsen {fmt_money(y.zinsen, ccy)}, "
+             f"steuerfrei durch Teilfreistellung {fmt_money(y.teilfreistellung, ccy)})",
+             f"- Sparerpauschbetrag genutzt: {fmt_money(y.pauschbetrag_genutzt, ccy)} · steuerpflichtig: "
+             f"{fmt_money(y.steuerpflichtig, ccy)}",
+             f"- Abgeltungsteuer {fmt_money(y.kapest, ccy)} + Soli {fmt_money(y.soli, ccy)}"
+             + (f" + Kirchensteuer {fmt_money(y.kirchensteuer, ccy)}" if y.kirchensteuer else "")
+             + f" = **{fmt_money(y.steuer, ccy)}**"]
+    if tax.latent:
+        lines.append(f"- Würden heute alle Werte verkauft: zusätzlich ca. {fmt_money(tax.latent, ccy)} Steuer")
+    if y.verlust_aktien_rest or y.verlust_sonst_rest:
+        lines.append(f"- Verlusttöpfe fürs nächste Jahr: Aktien {fmt_money(y.verlust_aktien_rest, ccy)}, "
+                     f"Sonstige {fmt_money(y.verlust_sonst_rest, ccy)}")
+    if y.privat_kurzfristig or y.privat_steuerfrei:
+        lines.append(f"- Krypto/Gold: steuerfrei (> 1 Jahr gehalten) {fmt_money(y.privat_steuerfrei, ccy, True)}, "
+                     f"kurzfristig {fmt_money(y.privat_kurzfristig, ccy, True)} (persönlicher Steuersatz)")
+    return lines
 
 
 def load_journal(run_id: str) -> list[dict]:

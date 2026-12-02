@@ -13,6 +13,8 @@ PALETTES = {
         "warn": "#9a6200", "live": "#b3261e", "paper": "#1d5fa8", "sim": "#0f6e64",
         "chart_bg": "#ffffff", "chart_grid": "#e3e9e8", "line1": "#14262c", "line2": "#2f5cb4",
         "select": "#cfe5e1", "entry": "#ffffff",
+        # Vergleichsdepots: feste Reihenfolge, geprüft auf Farbfehlsichtigkeit (Legende + Tabelle als Entlastung)
+        "cmp1": "#257de0", "cmp2": "#f47230", "cmp3": "#00b894", "cmp4": "#f2a600", "cmp5": "#ee7fac",
     },
     "dark": {
         "bg": "#0f1a1e", "panel": "#16252b", "sidebar": "#0a1316", "sidebar_fg": "#c6d6d3",
@@ -21,6 +23,7 @@ PALETTES = {
         "warn": "#e0a640", "live": "#ff6b61", "paper": "#6aa5ef", "sim": "#2fa896",
         "chart_bg": "#16252b", "chart_grid": "#25373d", "line1": "#e4eeec", "line2": "#6aa5ef",
         "select": "#24474f", "entry": "#1c2e35",
+        "cmp1": "#338ced", "cmp2": "#e76624", "cmp3": "#00a888", "cmp4": "#d28e05", "cmp5": "#e24d8b",
     },
 }
 

@@ -13,6 +13,7 @@ from ..models import Mode
 from ..money import fmt_money, fmt_pct
 from ..strategies import available
 from .views_main import View
+from .pin_dialog import PinManager, require_pin
 from .widgets import EquityChart, Form, ScrollFrame, Table, ToolTip
 
 MODE_LABELS = {
@@ -23,6 +24,10 @@ MODE_LABELS = {
 BROKER_LABELS = {"simulator": "Lokaler Simulator", "alpaca": "Alpaca (US-Aktien)", "ibkr": "Interactive Brokers"}
 DATA_LABELS = {"yahoo": "Yahoo Finance (kostenlos, inoffiziell)", "alpaca": "Alpaca Market Data (Schlüssel)",
                "synthetic": "Synthetische Demo-Kurse (offline)", "csv": "CSV-Datei"}
+
+
+CHURCH = {0.0: "keine", 0.08: "8 % (Bayern, Baden-Württ.)", 0.09: "9 % (andere Länder)"}
+NOTIFY_LABELS = {"": "Aus", "ntfy": "ntfy (App, ohne Konto)", "telegram": "Telegram-Bot"}
 
 
 def _inv(d: dict, label: str) -> str:
@@ -334,6 +339,7 @@ class SettingsView(View):
         btn_row = ttk.Frame(fr, style="Inner.TFrame")
         ttk.Button(btn_row, text="Einrichtungsassistent öffnen …", command=self.app.open_wizard).pack(side="left")
         ttk.Button(btn_row, text="Echtes Geld / Broker verbinden …", command=self.app.open_connect).pack(side="left", padx=8)
+        ttk.Button(btn_row, text="🔍 Wert suchen …", command=self._open_search).pack(side="left")
         btn_row.grid(row=f.row, column=1, sticky="w", pady=(6, 0))
         f.row += 1
 
@@ -409,6 +415,78 @@ class SettingsView(View):
         ttk.Button(fr, text="Schlüssel speichern", command=self._save_keys).grid(row=f.row, column=1, sticky="w")
         f.row += 1
 
+        f, fr = section("Sicherheit", expert=False)
+        pin_row = ttk.Frame(fr, style="Inner.TFrame")
+        self.pin_label = ttk.Label(pin_row, text="", style="Panel.TLabel")
+        self.pin_label.pack(side="left")
+        ttk.Button(pin_row, text="PIN festlegen / ändern …", command=self._manage_pin).pack(side="left", padx=10)
+        f.add("PIN für echtes Geld", pin_row, "Schützt Echtgeld-Start, Broker-Einstellungen und das Aufheben von Sperren")
+
+        f, fr = section("Sparplan und Steuern", expert=False)
+        entry(f, fr, "sp_amount", "Sparplan (€ pro Monat)", "0 = aus. Testbetrieb: virtuelle Einzahlung; Broker: TRAID "
+                                                           "darf um die Rate mehr einsetzen (überweisen musst du selbst)",
+              width=10)
+        entry(f, fr, "sp_day", "Am Tag im Monat", "1–28", width=6)
+        check(f, fr, "tax_on", "Steuer-Schätzung", "Gewinn nach Abgeltungsteuer in Übersicht und Berichten anzeigen")
+        entry(f, fr, "tax_allow", "Sparerpauschbetrag (€)", "1.000 € allein, 2.000 € verheiratet – abzüglich dessen, "
+                                                           "was bei anderen Banken schon genutzt wird", width=10)
+        combo(f, fr, "tax_church", "Kirchensteuer", list(CHURCH.values()), width=22)
+        check(f, fr, "tax_partial", "Teilfreistellung", "30 % der Erträge aus Aktien-ETFs steuerfrei (gesetzlich)")
+
+        f, fr = section("Benachrichtigungen aufs Handy", expert=False)
+        f.full(ttk.Label(fr, style="Muted.TLabel", wraplength=760, justify="left", text=(
+            "ntfy: kostenlose App „ntfy“ installieren, das unten stehende Thema abonnieren – fertig, ohne Konto. Das "
+            "Thema ist wie ein Passwort (wer es kennt, liest mit), deshalb ein zufälliger Name. Telegram: bei "
+            "@BotFather einen Bot anlegen, Token hier speichern, dem Bot „/start“ schreiben, „Chat suchen“.")),
+            pady=(0, 6))
+        combo(f, fr, "nt_channel", "Kanal", list(NOTIFY_LABELS.values()), width=30)
+        entry(f, fr, "nt_server", "ntfy-Server", "Standard: https://ntfy.sh", width=32)
+        topic_row = ttk.Frame(fr, style="Inner.TFrame")
+        self.v["nt_topic"] = tk.StringVar()
+        ttk.Entry(topic_row, textvariable=self.v["nt_topic"], width=24).pack(side="left")
+        ttk.Button(topic_row, text="Zufälliger Name", command=self._random_topic).pack(side="left", padx=8)
+        f.add("ntfy-Thema", topic_row)
+        tg_row = ttk.Frame(fr, style="Inner.TFrame")
+        self.v["TELEGRAM_BOT_TOKEN"] = tk.StringVar()
+        ttk.Entry(tg_row, textvariable=self.v["TELEGRAM_BOT_TOKEN"], width=32, show="•").pack(side="left")
+        ttk.Button(tg_row, text="Token speichern", command=self._save_tg_token).pack(side="left", padx=8)
+        self.tg_info = ttk.Label(tg_row, text="", style="Muted.TLabel")
+        self.tg_info.pack(side="left")
+        f.add("Telegram-Bot-Token", tg_row)
+        chat_row = ttk.Frame(fr, style="Inner.TFrame")
+        self.v["nt_chat"] = tk.StringVar()
+        ttk.Entry(chat_row, textvariable=self.v["nt_chat"], width=16).pack(side="left")
+        ttk.Button(chat_row, text="Chat suchen", command=self._find_chat).pack(side="left", padx=8)
+        f.add("Telegram-Chat-ID", chat_row)
+        what = ttk.Frame(fr, style="Inner.TFrame")
+        for key, label in (("nt_trades", "Käufe/Verkäufe"), ("nt_problems", "Probleme und Warnungen"),
+                           ("nt_daily", "Tages-, Wochen-, Monatsbericht")):
+            self.v[key] = tk.BooleanVar()
+            ttk.Checkbutton(what, text=label, variable=self.v[key]).pack(side="left", padx=(0, 14))
+        f.add("Senden bei", what)
+        test_row = ttk.Frame(fr, style="Inner.TFrame")
+        ttk.Button(test_row, text="Testnachricht senden", command=self._test_notify).pack(side="left")
+        self.nt_msg = ttk.Label(test_row, text="", style="Muted.TLabel")
+        self.nt_msg.pack(side="left", padx=8)
+        f.add("", test_row)
+
+        f, fr = section("Extras", expert=False)
+        upd = ttk.Frame(fr, style="Inner.TFrame")
+        self.v["ex_update"] = tk.BooleanVar()
+        ttk.Checkbutton(upd, text="Beim Start nach neuer Version suchen", variable=self.v["ex_update"]).pack(side="left")
+        ttk.Button(upd, text="Jetzt prüfen", command=lambda: self.app.check_update(manual=True)).pack(side="left", padx=8)
+        f.add("Updates", upd)
+        check(f, fr, "ex_tray", "Symbol neben der Uhr", "Beim Schließen im Infobereich weiterlaufen (Windows; Neustart "
+                                                        "von TRAID nötig)")
+        comp = ttk.Frame(fr, style="Inner.TFrame")
+        for key, preset in RISK_PRESETS.items():
+            self.v[f"cmp_{key}"] = tk.BooleanVar()
+            ttk.Checkbutton(comp, text=preset["name"], variable=self.v[f"cmp_{key}"]).pack(side="left", padx=(0, 12))
+        f.add("Vergleichsdepots", comp)
+        f.full(ttk.Label(fr, style="Muted.TLabel", wraplength=760, justify="left", text=(
+            "Angehakte Risikostufen laufen beim Start zusätzlich als virtuelle Depots mit echten Kursen und gleichem "
+            "Startbetrag mit – ohne Hinweise und ohne Handy-Nachrichten. Vergleich unter „Vergleich“.")))
+
         bar = ttk.Frame(body)
         bar.pack(fill="x", pady=(4, 20))
         self._bar = bar
@@ -457,11 +535,15 @@ class SettingsView(View):
             "nur Sitzung bzw. Umgebungsvariablen ('pip install keyring' für dauerhaft)"
         self.key_info.configure(text=f"Alpaca Paper: {mask(pk)} / {mask(ps)}\nAlpaca LIVE:  {mask(lk)} / {mask(ls)}\n"
                                      f"Speicherort: {store}")
+        from ..credentials import get_secret
+        if hasattr(self, "tg_info"):
+            self.tg_info.configure(text="gespeichert ✔" if get_secret("TELEGRAM_BOT_TOKEN") else "nicht gesetzt")
 
     def load_from_config(self):
         c = self.app.controller.cfg
         v = self.v
         v["ap_enabled"].set(c.autopilot.enabled)
+        self._update_pin_info()
         for key in ASSET_CLASSES:
             v[f"asset_{key}"].set(key in c.autopilot.assets)
         for key in RISK_FLAGS:
@@ -517,6 +599,23 @@ class SettingsView(View):
         v["ib_client"].set(str(c.ibkr.client_id))
         v["ib_primary"].set(c.ibkr.primary_exchange)
         v["ib_ccy"].set(c.ibkr.currency)
+        v["sp_amount"].set(f"{c.savings.amount:g}".replace(".", ","))
+        v["sp_day"].set(str(c.savings.day))
+        v["tax_on"].set(c.tax.enabled)
+        v["tax_allow"].set(f"{c.tax.allowance:g}".replace(".", ","))
+        v["tax_church"].set(CHURCH.get(round(c.tax.church_rate, 2), CHURCH[0.0]))
+        v["tax_partial"].set(c.tax.partial_exemption)
+        v["nt_channel"].set(NOTIFY_LABELS.get(c.notify.channel, NOTIFY_LABELS[""]))
+        v["nt_server"].set(c.notify.ntfy_server)
+        v["nt_topic"].set(c.notify.ntfy_topic)
+        v["nt_chat"].set(c.notify.telegram_chat_id)
+        v["nt_trades"].set(c.notify.trades)
+        v["nt_problems"].set(c.notify.problems)
+        v["nt_daily"].set(c.notify.daily_report)
+        v["ex_update"].set(c.extras.update_check)
+        v["ex_tray"].set(c.extras.tray)
+        for key in RISK_PRESETS:
+            v[f"cmp_{key}"].set(key in c.extras.compare)
         self._update_key_info()
         self.msg.configure(text="")
         if hasattr(self, "_bar"):
@@ -537,6 +636,22 @@ class SettingsView(View):
             setattr(c.autopilot, key, bool(v[f"flag_{key}"].get()))
         c.autopilot.auto_start = bool(v["ap_auto"].get())
         c.autopilot.notify = bool(v["ap_notify"].get())
+        c.savings.amount = max(0.0, num("sp_amount"))
+        c.savings.day = max(1, min(28, num("sp_day", int)))
+        c.tax.enabled = bool(v["tax_on"].get())
+        c.tax.allowance = max(0.0, num("tax_allow"))
+        c.tax.church_rate = next(k for k, label in CHURCH.items() if label == v["tax_church"].get())
+        c.tax.partial_exemption = bool(v["tax_partial"].get())
+        c.notify.channel = _inv(NOTIFY_LABELS, v["nt_channel"].get())
+        c.notify.ntfy_server = v["nt_server"].get().strip() or "https://ntfy.sh"
+        c.notify.ntfy_topic = v["nt_topic"].get().strip()
+        c.notify.telegram_chat_id = v["nt_chat"].get().strip()
+        c.notify.trades = bool(v["nt_trades"].get())
+        c.notify.problems = bool(v["nt_problems"].get())
+        c.notify.daily_report = bool(v["nt_daily"].get())
+        c.extras.update_check = bool(v["ex_update"].get())
+        c.extras.tray = bool(v["ex_tray"].get())
+        c.extras.compare = [k for k in RISK_PRESETS if v[f"cmp_{k}"].get()]
         c.mode = _inv(MODE_LABELS, v["mode"].get())
         c.broker = _inv(BROKER_LABELS, v["broker"].get())
         if c.mode == Mode.PAPER.value:
@@ -586,6 +701,72 @@ class SettingsView(View):
         c.ibkr.currency = v["ib_ccy"].get().strip()
         return c
 
+    def _open_search(self):
+        from .search_dialog import SearchDialog
+        dlg = SearchDialog(self.app)
+        self.wait_window(dlg)
+        if dlg.changed:
+            self.load_from_config()
+
+    def _random_topic(self):
+        from ..notify import random_topic
+        self.v["nt_topic"].set(random_topic())
+
+    def _save_tg_token(self):
+        token = self.v["TELEGRAM_BOT_TOKEN"].get().strip()
+        if not token:
+            return
+        where = set_secret("TELEGRAM_BOT_TOKEN", token)
+        self.v["TELEGRAM_BOT_TOKEN"].set("")
+        self._update_key_info()
+        messagebox.showinfo("Telegram", f"Token gespeichert: {where}")
+
+    def _find_chat(self):
+        from ..credentials import get_secret
+        from ..notify import TELEGRAM_TOKEN, TelegramChannel
+        try:
+            chats = TelegramChannel(get_secret(TELEGRAM_TOKEN), "x").find_chats()
+        except Exception as exc:
+            messagebox.showwarning("Telegram", f"Konnte keine Chats lesen: {exc}")
+            return
+        if not chats:
+            messagebox.showinfo("Telegram", "Keine Nachricht gefunden. Bitte dem Bot in Telegram „/start“ schreiben "
+                                            "und erneut suchen.")
+            return
+        chat_id, name = chats[-1]
+        self.v["nt_chat"].set(chat_id)
+        messagebox.showinfo("Telegram", f"Chat gefunden: {name} ({chat_id}). Jetzt speichern und Test senden.")
+
+    def _test_notify(self):
+        try:
+            cfg = self._collect()
+        except (ValueError, StopIteration) as exc:
+            messagebox.showerror("Benachrichtigung", f"Ungültige Eingabe: {exc}")
+            return
+        self.nt_msg.configure(text="Sende …")
+        import threading
+
+        def work():
+            ok, msg = self.app.controller.test_notification(cfg)
+            self.after(0, lambda: self.nt_msg.configure(text=("✔ " if ok else "✖ ") + msg))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _manage_pin(self):
+        self.wait_window(PinManager(self, self.app.pal))
+        self._update_pin_info()
+
+    def _update_pin_info(self):
+        from .. import pin as pinlib
+        self.pin_label.configure(text="🔒 PIN ist gesetzt" if pinlib.has_pin() else "keine PIN gesetzt")
+
+    @staticmethod
+    def _needs_pin(old: AppConfig, new: AppConfig) -> bool:
+        """Änderungen an Broker-/Echtgeld-Einstellungen brauchen die PIN (zurück zur Simulation nie)."""
+        if new.mode_enum not in (Mode.LIVE, Mode.BROKER_PAPER):
+            return False
+        return (new.mode != old.mode or new.broker != old.broker or new.ibkr != old.ibkr
+                or new.config_hash() != old.config_hash())
+
     def _save(self):
         if self.app.controller.is_running:
             if not messagebox.askyesno("Speichern", "Ein Lauf ist aktiv. Änderungen gelten erst für den nächsten "
@@ -596,12 +777,16 @@ class SettingsView(View):
         except (ValueError, StopIteration) as exc:
             messagebox.showerror("Einstellungen", f"Ungültige Eingabe: {exc}")
             return
+        if self._needs_pin(self.app.controller.cfg, cfg) and not require_pin(
+                self, self.app.pal, "Broker- und Echtgeld-Einstellungen sind mit deiner PIN geschützt."):
+            return
         errors = self.app.controller.save(cfg)
         if errors:
             messagebox.showerror("Einstellungen", "Bitte korrigieren:\n\n- " + "\n- ".join(errors))
             return
         self.msg.configure(text=f"Gespeichert (Version {cfg.config_hash()})")
         self.app.apply_theme(cfg.theme)
+        self.app._build_nav()
         self.app.strategy_view.load_from_config()
 
     def _save_keys(self):

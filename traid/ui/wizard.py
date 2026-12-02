@@ -215,7 +215,8 @@ class SetupWizard(tk.Toplevel):
             ttk.Button(quick, text=preset["name"], command=lambda k=key: self._apply_preset(k)).pack(side="left", padx=(0, 6))
         grid = ttk.Frame(self.body, style="Inner.TFrame")
         grid.pack(fill="x", pady=(12, 0))
-        for i, (key, ac) in enumerate(ASSET_CLASSES.items()):
+        visible = [(k, a) for k, a in ASSET_CLASSES.items() if k != "eigene" or self.cfg.custom_assets]
+        for i, (key, ac) in enumerate(visible):
             ttk.Checkbutton(grid, text=f"{ac['name']}  ({ac['level']})", variable=self.v_assets[key],
                             command=self._update_meter).grid(row=i, column=0, sticky="w", pady=1)
             ttk.Label(grid, text=ac["text"], style="Muted.TLabel", wraplength=430).grid(row=i, column=1, sticky="w", padx=12)

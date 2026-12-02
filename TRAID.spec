@@ -7,8 +7,10 @@ hidden = ["matplotlib.backends.backend_tkagg", "tzdata"]
 hidden += collect_submodules("traid")
 hidden += collect_submodules("keyring.backends")
 hidden += collect_submodules("ib_async")
+hidden += ["pystray", "pystray._win32", "PIL.Image", "PIL.ImageDraw"]   # Symbol im Infobereich
 try:
-    hidden += collect_submodules("sklearn.utils") + ["sklearn.linear_model", "sklearn.preprocessing", "sklearn.pipeline"]
+    hidden += collect_submodules("sklearn.utils") + ["sklearn.linear_model", "sklearn.preprocessing", "sklearn.pipeline",
+                                                     "sklearn.ensemble"]
 except Exception:
     pass
 

@@ -9,6 +9,7 @@ from pathlib import Path
 from tkinter import messagebox, ttk
 
 from ..report import list_reports, reports_dir
+from ..report_period import list_period_reports
 from .theme import ui_font
 from .views_main import View
 
@@ -33,11 +34,15 @@ class ReportsView(View):
         bar = ttk.Frame(self)
         bar.pack(fill="x", pady=(0, 8))
         ttk.Button(bar, text="Bericht für heute erstellen", style="Accent.TButton", command=self._make).pack(side="left")
+        ttk.Button(bar, text="📊 Wochenbericht", command=lambda: self._period("woche")).pack(side="left", padx=(8, 0))
+        ttk.Button(bar, text="📊 Monatsbericht", command=lambda: self._period("monat")).pack(side="left", padx=(8, 0))
         ttk.Button(bar, text="Berichte-Ordner öffnen", command=lambda: open_path(reports_dir())).pack(side="left", padx=8)
         ttk.Button(bar, text="Diagnosepaket erstellen …", command=self._diagnose).pack(side="right")
         ttk.Label(self, style="MutedBg.TLabel", wraplength=1000, justify="left", text=(
             "TRAID schreibt jeden Tag automatisch einen Bericht (nach Mitternacht für den Vortag und beim Stoppen): "
             "was gekauft/verkauft wurde, was schieflief – mit Tipps – und was der Autopilot daraus lernt. "
+            "Wochen- und Monatsberichte (📊, mit Grafik und Monatsrenditen) entstehen automatisch zum Wochen-/"
+            "Monatswechsel und öffnen sich im Browser – dort per Strg+P auch als PDF speicherbar. "
             "Das Diagnosepaket enthält Protokolle und Berichte ohne Schlüssel/Passwörter – zum Weitergeben bei Problemen."
         )).pack(anchor="w", pady=(0, 8))
         body = ttk.Frame(self)
@@ -48,6 +53,7 @@ class ReportsView(View):
                                   font=ui_font(10))
         self.listbox.pack(fill="both", expand=True)
         self.listbox.bind("<<ListboxSelect>>", lambda e: self._show_selected())
+        self.listbox.bind("<Double-Button-1>", lambda e: self._open_selected())
         right = ttk.Frame(body, style="Panel.TFrame", padding=6)
         right.pack(side="left", fill="both", expand=True, padx=(12, 0))
         self.text = tk.Text(right, wrap="word", borderwidth=0, highlightthickness=0, padx=12, pady=10,
@@ -78,14 +84,15 @@ class ReportsView(View):
         pass
 
     def _reload(self, select: Path | None = None):
-        paths = list_reports()
+        paths = sorted(list_reports() + list_period_reports(), key=lambda p: p.stat().st_mtime, reverse=True)
         listing = [str(p) for p in paths]
         if listing != self._listing:
             self._listing = listing
             self._paths = paths
             self.listbox.delete(0, "end")
             for p in paths:
-                self.listbox.insert("end", f"{p.stem}   ({p.parent.name[:6]})")
+                icon = "📊 " if p.suffix == ".html" else ""
+                self.listbox.insert("end", f"{icon}{p.stem}   ({p.parent.name[:6]})")
         if not self._paths:
             self._render("# Noch keine Berichte\n\nBerichte entstehen automatisch täglich und beim Stoppen – "
                          "oder sofort mit „Bericht für heute erstellen“.")
@@ -101,6 +108,11 @@ class ReportsView(View):
             self._show(self._paths[sel[0]])
 
     def _show(self, path: Path):
+        if path.suffix == ".html":
+            self._render(f"# {path.stem}\n\nGrafischer Bericht (HTML) mit Depotwert-Kurve, Monatsrenditen, Käufen/"
+                         "Verkäufen und Steuer-Schätzung.\n\n- Doppelklick auf den Eintrag links öffnet ihn im "
+                         f"Browser.\n- Datei: {path}")
+            return
         try:
             self._render(path.read_text(encoding="utf-8"))
         except OSError as exc:
@@ -128,6 +140,20 @@ class ReportsView(View):
             else:
                 self.text.insert("end", clean + "\n")
         self.text.configure(state="disabled")
+
+    def _open_selected(self):
+        sel = self.listbox.curselection()
+        if sel and self._paths[sel[0]].suffix == ".html":
+            open_path(self._paths[sel[0]])
+
+    def _period(self, kind: str):
+        ok, msg = self.app.controller.make_period_report(kind)
+        if not ok:
+            messagebox.showinfo("Bericht", msg)
+            return
+        self._listing = None
+        self._reload(Path(msg))
+        open_path(Path(msg))
 
     def _make(self):
         ok, msg = self.app.controller.make_report()

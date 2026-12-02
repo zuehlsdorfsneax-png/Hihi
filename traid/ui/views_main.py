@@ -460,6 +460,10 @@ class RiskView(View):
 
     def _reset(self):
         if messagebox.askyesno("Sperre aufheben", "Risikosperre wirklich aufheben? Neue Positionen werden wieder erlaubt."):
+            from .pin_dialog import require_pin
+            if self.app.controller.cfg.mode_enum in (Mode.LIVE, Mode.BROKER_PAPER) and not require_pin(
+                    self, self.app.pal, "Risikosperre bei einem Broker-Konto aufheben."):
+                return
             self.app.controller.reset_risk()
 
     def refresh(self, snap):

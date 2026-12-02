@@ -221,6 +221,13 @@ class ConnectDialog(tk.Toplevel):
         if errors:
             messagebox.showerror("Broker", "Bitte korrigieren:\n\n- " + "\n- ".join(errors), parent=self)
             return
+        from .. import pin as pinlib
+        if cfg.mode == "live" and not pinlib.has_pin() and messagebox.askyesno(
+                "PIN empfohlen", "Für echtes Geld empfehlen wir eine PIN: Dann kann niemand ohne sie den Echtgeld-"
+                                 "Handel starten oder Broker-Einstellungen ändern.\n\nJetzt eine PIN festlegen?",
+                parent=self):
+            from .pin_dialog import PinManager
+            self.wait_window(PinManager(self, self.app.pal))
         self.result = True
         messagebox.showinfo("Broker", ("Gespeichert. Modus: " + ("ECHTES GELD" if cfg.mode == "live" else "Demokonto")
                                        + ". Starten über „Autopilot starten“ – bei echtem Geld mit Bestätigung.\n"

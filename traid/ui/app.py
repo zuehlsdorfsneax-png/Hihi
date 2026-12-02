@@ -22,7 +22,9 @@ from .theme import apply_theme
 from .views_main import (ActivityView, DashboardView, PositionsView, RiskView, TradeView, TransactionsView, local)
 from .views_settings import SettingsView, StrategyView
 from .views_reports import ReportsView
+from .views_compare import CompareView
 from .views_simple import ChartView, OverviewView
+from .pin_dialog import require_pin
 from .widgets import Toast
 from .wizard import SetupWizard
 
@@ -66,6 +68,14 @@ class LiveConfirmDialog(tk.Toplevel):
         self.word = tk.StringVar()
         entry = ttk.Entry(row, textvariable=self.word, width=14)
         entry.pack(side="left", padx=8)
+        from .. import pin as pinlib
+        self.pin = tk.StringVar()
+        self.need_pin = pinlib.has_pin()
+        if self.need_pin:
+            prow = ttk.Frame(frame, style="Inner.TFrame")
+            prow.pack(anchor="w", pady=(8, 0))
+            ttk.Label(prow, text="PIN:", style="Panel.TLabel").pack(side="left")
+            ttk.Entry(prow, textvariable=self.pin, show="•", width=10).pack(side="left", padx=8)
         btns = ttk.Frame(frame, style="Inner.TFrame")
         btns.pack(anchor="e", pady=(16, 0))
         ttk.Button(btns, text="Abbrechen", command=self.destroy).pack(side="right")
@@ -79,16 +89,28 @@ class LiveConfirmDialog(tk.Toplevel):
             messagebox.showwarning("Bestätigung", f"Bitte Häkchen setzen und „{LIVE_CONFIRM_WORD}“ eintippen.",
                                    parent=self)
             return
+        if self.need_pin:
+            from .. import pin as pinlib
+            try:
+                ok = pinlib.verify(self.pin.get().strip())
+            except pinlib.PinError as exc:
+                messagebox.showwarning("PIN", str(exc), parent=self)
+                return
+            if not ok:
+                self.pin.set("")
+                messagebox.showwarning("PIN", "Falsche PIN.", parent=self)
+                return
         self.result = True
         self.destroy()
 
 
 class TraidApp(tk.Tk):
-    NAV_SIMPLE = [("overview", "Übersicht"), ("charts", "Charts"), ("reports", "Berichte"), ("activity", "Verlauf"),
-                  ("settings", "Einstellungen")]
+    NAV_SIMPLE = [("overview", "Übersicht"), ("charts", "Charts"), ("compare", "Vergleich"), ("reports", "Berichte"),
+                  ("activity", "Verlauf"), ("settings", "Einstellungen")]
     NAV_EXPERT = [("overview", "Übersicht"), ("dashboard", "Dashboard"), ("charts", "Charts"), ("trade", "Handel"),
                   ("positions", "Positionen"), ("transactions", "Transaktionen"),
-                  ("strategies", "Strategien & Backtest"), ("risk", "Risiko"), ("reports", "Berichte"),
+                  ("strategies", "Strategien & Backtest"), ("risk", "Risiko"), ("compare", "Vergleich"),
+                  ("reports", "Berichte"),
                   ("activity", "Aktivität"), ("settings", "Einstellungen")]
 
     def __init__(self, controller: Controller | None = None):
@@ -105,6 +127,16 @@ class TraidApp(tk.Tk):
         self.bind_all("<F5>", lambda e: self.start_run())
         self.after(300, self._poll)
         cfg = self.controller.cfg
+        self._tray_cmds: "queue.Queue[str]" = queue.Queue()
+        self.tray = None
+        self._tray_hint_shown = False
+        if cfg.extras.tray and sys.platform.startswith("win") and controller is None:
+            from .tray import Tray
+            tray = Tray(self._tray_cmds)
+            if tray.start():
+                self.tray = tray
+        if cfg.extras.update_check and controller is None:
+            self.after(5000, lambda: self.check_update(manual=False))
         if first_start and controller is None:
             self.after(600, self.open_wizard)
         elif cfg.autopilot.enabled and cfg.autopilot.auto_start and cfg.mode_enum is not Mode.LIVE:
@@ -140,6 +172,7 @@ class TraidApp(tk.Tk):
             "overview": OverviewView(self.content, self),
             "charts": ChartView(self.content, self),
             "reports": ReportsView(self.content, self),
+            "compare": CompareView(self.content, self),
             "dashboard": DashboardView(self.content, self),
             "trade": TradeView(self.content, self),
             "positions": PositionsView(self.content, self),
@@ -164,6 +197,8 @@ class TraidApp(tk.Tk):
         self.nav_buttons = {}
         expert = self.controller.cfg.ui_expert
         for key, label in (self.NAV_EXPERT if expert else self.NAV_SIMPLE):
+            if key == "compare" and not self.controller.cfg.extras.compare and not expert:
+                continue                     # einfache Ansicht: nur wenn Vergleichsdepots eingerichtet sind
             b = ttk.Button(self.nav_frame, text=label, style="Nav.TButton", command=lambda k=key: self.show(k))
             b.pack(fill="x", pady=1)
             self.nav_buttons[key] = b
@@ -197,6 +232,8 @@ class TraidApp(tk.Tk):
         if self.controller.is_running:
             messagebox.showinfo("Broker verbinden", "Bitte zuerst den laufenden Autopiloten stoppen.")
             return
+        if not require_pin(self, self.pal, "Broker-Zugang und echtes Geld sind mit deiner PIN geschützt."):
+            return
         from .connect import ConnectDialog
         dlg = ConnectDialog(self)
         self.wait_window(dlg)
@@ -229,6 +266,16 @@ class TraidApp(tk.Tk):
         if cfg.mode_enum is Mode.BACKTEST:
             self.show("strategies")
             return
+        stop_file = app_home() / "STOP"
+        if stop_file.exists():
+            if auto or not messagebox.askyesno(
+                    "Not-Aus aktiv", f"Die Not-Aus-Datei {stop_file} ist vorhanden – jeder Lauf würde sofort wieder "
+                                     "beendet.\n\nNot-Aus aufheben (Datei löschen) und starten?", icon="warning"):
+                return
+            if cfg.mode_enum in (Mode.LIVE, Mode.BROKER_PAPER) and not require_pin(
+                    self, self.pal, "Not-Aus aufheben bei einem Broker-Konto."):
+                return
+            stop_file.unlink(missing_ok=True)
         confirmed = False
         if cfg.mode_enum is Mode.LIVE:
             dlg = LiveConfirmDialog(self)
@@ -240,11 +287,13 @@ class TraidApp(tk.Tk):
         if previous and auto:
             resume = previous["id"]          # Auto-Start: geprüft fortsetzen, ohne Rückfrage
         elif previous and not confirmed:
+            when = previous['created_at'][:16].replace('T', ' ')
+            reason = ("wurde beim Schließen von TRAID unterbrochen" if previous["status"] == "interrupted"
+                      else "wurde nicht ordentlich beendet")
             answer = messagebox.askyesnocancel(
                 "Lauf fortsetzen?",
-                f"Der Simulationslauf {previous['id']} vom {previous['created_at'][:16].replace('T', ' ')} wurde nicht "
-                "ordentlich beendet.\n\nJa = fortsetzen (Kassenbuch wird geprüft, Start pausiert)\n"
-                "Nein = neuen Lauf mit Startkapital beginnen")
+                f"Der Testlauf {previous['id']} vom {when} {reason}.\n\nJa = fortsetzen (empfohlen; Kassenbuch wird "
+                "geprüft, danach geht es automatisch weiter)\nNein = neuen Lauf mit Startkapital beginnen")
             if answer is None:
                 return
             if answer:
@@ -254,7 +303,7 @@ class TraidApp(tk.Tk):
         err = self.controller.start(live_confirmed=confirmed, resume_run_id=resume)
         if err:
             messagebox.showerror("Start", err)
-        elif auto and resume:
+        elif resume:
             # nach geprüftem Wiederanlauf automatisch weiterhandeln
             self.after(4000, self.controller.resume)
 
@@ -273,8 +322,63 @@ class TraidApp(tk.Tk):
                                           "und den Lauf beenden?", icon="warning"):
             self.controller.kill()
 
+    # ------------------------------------------------------------------ Updates und Infobereich
+    def check_update(self, manual: bool = False):
+        import threading
+        from ..updates import check
+
+        def work():
+            info, msg = check(app_home(), force=manual)
+            self.after(0, lambda: self._update_result(info, msg, manual))
+        threading.Thread(target=work, name="traid-update", daemon=True).start()
+
+    def _update_result(self, info, msg, manual):
+        if info is None:
+            if manual:
+                messagebox.showinfo("Updates", msg)
+            return
+        notes = info.notes.strip()
+        if messagebox.askyesno("Neue Version", f"{msg}\n\n{notes[:600]}\n\nDownload-Seite öffnen? Deine Daten und "
+                                               "Einstellungen bleiben beim Installieren erhalten."):
+            import webbrowser
+            webbrowser.open(info.url)
+
+    def _handle_tray(self):
+        try:
+            while True:
+                cmd = self._tray_cmds.get_nowait()
+                if cmd in ("show", "kill", "quit"):
+                    self.deiconify()
+                    self.lift()
+                    self.focus_force()
+                if cmd == "toggle_pause":
+                    snap = self.controller.snapshot()
+                    if snap and snap.state is EngineState.PAUSED:
+                        self.controller.resume()
+                    else:
+                        self.controller.pause()
+                elif cmd == "kill":
+                    self.kill_switch()
+                elif cmd == "quit":
+                    self._quit()
+        except queue.Empty:
+            pass
+        if self.tray is not None:
+            now = getattr(self, "_tray_status_at", 0)
+            import time
+            if time.monotonic() - now > 5:
+                self._tray_status_at = time.monotonic()
+                snap = self.controller.snapshot()
+                if snap:
+                    a = snap.account
+                    self.tray.set_status(f"TRAID – {snap.state.label} – Depot {fmt_money(a.equity, a.currency)} "
+                                         f"({fmt_money(a.net_pnl, a.currency, True)})")
+                else:
+                    self.tray.set_status("TRAID – bereit")
+
     # ------------------------------------------------------------------ Aktualisierung
     def _poll(self):
+        self._handle_tray()
         try:
             while True:
                 ev = self.controller.events.get_nowait()
@@ -313,11 +417,27 @@ class TraidApp(tk.Tk):
                 for sym, name in snap.names.items():
                     if f" {sym} " in text and name != sym:
                         text = text.replace(f" {sym} ", f" {name} ({sym}) ")
-            Toast(self, "Ausgeführt", text, self.pal, "pos" if "Kauf" in ev.message else "neg")
+            self._toast("Ausgeführt", text, "pos" if "Kauf" in ev.message else "neg")
         elif ev.level == "error" or (ev.level == "warn" and ev.category == "risk"):
-            Toast(self, "Achtung", ev.message, self.pal, "warn", seconds=12)
+            self._toast("Achtung", ev.message, "warn", seconds=12)
+
+    def _toast(self, title, text, tone, seconds=8):
+        if self.tray is not None and self.state() == "withdrawn":
+            self.tray.notify(title, text)        # Fenster ist im Infobereich: Windows-Hinweis statt Fenster
+            return
+        Toast(self, title, text, self.pal, tone, seconds=seconds)
 
     def _on_close(self):
+        if self.tray is not None and self.controller.is_running:
+            self.withdraw()                  # läuft im Infobereich weiter
+            if not self._tray_hint_shown:
+                self._tray_hint_shown = True
+                self.tray.notify("TRAID läuft weiter", "Der Autopilot arbeitet im Hintergrund. Öffnen oder beenden "
+                                                       "über das Symbol neben der Uhr.")
+            return
+        self._quit()
+
+    def _quit(self):
         if self.controller.is_running:
             live = self.controller.cfg.mode_enum is Mode.LIVE
             if not messagebox.askyesno(
@@ -325,6 +445,8 @@ class TraidApp(tk.Tk):
                     + (", beim Broker weiterhin offen!" if live else "") + "). Wirklich beenden?"):
                 return
         self.controller.shutdown()
+        if self.tray is not None:
+            self.tray.stop()
         self.destroy()
 
 

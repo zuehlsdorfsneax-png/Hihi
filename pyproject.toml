@@ -12,6 +12,8 @@ dependencies = [
     "scikit-learn>=1.4",
     "ib_async>=2.0",
     "keyring>=24",
+    "pystray>=0.19; sys_platform == 'win32'",
+    "Pillow>=10",
 ]
 
 [project.optional-dependencies]

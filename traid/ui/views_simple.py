@@ -37,6 +37,10 @@ class OverviewView(View):
         self.today = self._mini(top, "Heute", "Veränderung seit Handelsbeginn heute")
         self.invested = self._mini(top, "Investiert", "Anteil des Depots, der gerade in Wertpapieren steckt")
         self.costs = self._mini(top, "Kosten bisher", "Gebühren, Zinsen und Leihgebühren seit Start")
+        self.tax = self._mini(top, "Steuer (Schätzung)", "Abgeltungsteuer + Soli (+ Kirchensteuer) auf realisierte "
+                                                       "Gewinne in diesem Jahr nach Sparerpauschbetrag, plus Steuer, "
+                                                       "die beim Verkauf aller Werte heute anfiele. Keine "
+                                                       "Steuerberatung – einstellbar unter Einstellungen.")
 
         # unten fest: Knopfleiste und Werte (zuerst packen, damit sie nie abgeschnitten werden)
         bar = ttk.Frame(self)
@@ -145,7 +149,7 @@ class OverviewView(View):
 
     def on_palette(self, pal):
         self.chart.set_palette(pal)
-        for w in (self.value, self.gain, self.today, self.invested, self.costs):
+        for w in (self.value, self.gain, self.today, self.invested, self.costs, self.tax):
             w.configure(bg=pal["panel"], fg=pal["fg"])
         self.trades.configure(bg=pal["panel"])
         self.explain.configure(bg=pal["panel"], fg=pal["fg"])
@@ -182,7 +186,7 @@ class OverviewView(View):
             self.value.configure(text="–")
             self.gain.configure(text="Noch nicht gestartet", fg=pal["muted"])
             self.sub.configure(text="")
-            for w in (self.today, self.invested, self.costs):
+            for w in (self.today, self.invested, self.costs, self.tax):
                 w.configure(text="–", fg=pal["fg"])
             self.chart.plot([])
             self._render_holdings(None)
@@ -203,9 +207,25 @@ class OverviewView(View):
         inv = (a.long_value + a.short_value) / a.equity if a.equity > 0 else 0
         self.invested.configure(text=fmt_pct(inv, digits=0), fg=pal["fg"])
         self.costs.configure(text=fmt_money(a.fees_paid + a.financing_paid, ccy), fg=pal["fg"])
+        self._render_tax(snap)
         self.chart.plot([("Depotwert", snap.equity_curve, "line1")])
         self._render_holdings(snap)
         self._render_trades(snap)
+
+    def _render_tax(self, snap):
+        pal = self.app.pal
+        result = self.app.controller.tax_estimate(snap)
+        if result is None:
+            self.tax.configure(text="aus" if not self.app.controller.cfg.tax.enabled else "–", fg=pal["muted"])
+            return
+        year = snap.ts.astimezone().year
+        due = result.year(year).steuer
+        total = due + result.latent
+        self.tax.configure(text=fmt_money(total, snap.account.currency), fg=pal["fg"] if total else pal["muted"])
+        a = snap.account
+        if a.net_pnl > 0:
+            after = a.net_pnl - total
+            self.sub.configure(text=self.sub.cget("text") + f" · nach Steuern ≈ {fmt_money(after, a.currency, True)}")
 
     def _render_holdings(self, snap):
         pal = self.app.pal
@@ -224,8 +244,10 @@ class OverviewView(View):
         for i, r in enumerate(rows):
             card = tk.Frame(self.holdings, bg=pal["bg"], highlightbackground=pal["border"], highlightthickness=1,
                             padx=10, pady=8)
-            card.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 8, 0))
-            self.holdings.columnconfigure(i, weight=1)
+            per_row = 6
+            card.grid(row=i // per_row, column=i % per_row, sticky="nsew",
+                      padx=(0 if i % per_row == 0 else 8, 0), pady=(0 if i < per_row else 8, 0))
+            self.holdings.columnconfigure(i % per_row, weight=1)
             tk.Label(card, text=r["name"], bg=pal["bg"], fg=pal["fg"], font=ui_font(10, True),
                      anchor="w", wraplength=230, justify="left").pack(anchor="w")
             tk.Label(card, text=f"{r['symbol']} · Kurs {r['price'] if r['price'] is not None else '–'}",

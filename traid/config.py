@@ -124,6 +124,42 @@ class AutopilotConfig:
     protection: float = 0.0              # Gewinnsicherung: 0 = aus, 0,3 / 0,2 = max. Verlust vom Jahreshoch
 
 
+@dataclass
+class TaxConfig:
+    """Deutsche Abgeltungsteuer (Schätzung, keine Steuerberatung)."""
+    enabled: bool = True
+    allowance: float = 1000.0            # Sparerpauschbetrag (Verheiratete 2.000 €), bereits genutzt -> kleiner
+    church_rate: float = 0.0             # Kirchensteuer: 0, 0,08 (BY/BW) oder 0,09
+    partial_exemption: bool = True       # Teilfreistellung Aktien-ETFs 30 %
+
+
+@dataclass
+class SavingsConfig:
+    """Sparplan: jeden Monat automatisch nachlegen."""
+    amount: float = 0.0                  # 0 = aus
+    day: int = 1                         # Ausführungstag im Monat (1–28)
+
+
+@dataclass
+class NotifyConfig:
+    """Benachrichtigungen aufs Handy (Token/Topics bleiben außerhalb dieser Datei, wo geheim)."""
+    channel: str = ""                    # "" aus | ntfy | telegram
+    ntfy_server: str = "https://ntfy.sh"
+    ntfy_topic: str = ""                 # wie ein Passwort behandeln: zufälliger Name
+    telegram_chat_id: str = ""
+    trades: bool = True
+    problems: bool = True
+    daily_report: bool = True
+
+
+@dataclass
+class ExtrasConfig:
+    update_check: bool = True            # beim Start nach neuer Version fragen (GitHub-Releases)
+    tray: bool = True                    # Symbol im Infobereich (Windows)
+    compare: list = field(default_factory=list)   # zusätzliche Testdepots: Schlüssel aus RISK_PRESETS
+    kraken_pair_quote: str = "EUR"
+
+
 #: Anlageklassen zum Ankreuzen – von sehr sicher bis sehr riskant (Yahoo-Symbole, Xetra/EUR)
 ASSET_CLASSES: dict[str, dict] = {
     "geldmarkt": {"name": "Geldmarkt-ETF", "level": "sehr sicher", "stars": 1,
@@ -135,12 +171,26 @@ ASSET_CLASSES: dict[str, dict] = {
     "aktien_etf": {"name": "Aktien weltweit (ETFs)", "level": "mittel", "stars": 3,
                    "text": "Tausende Firmen in einem Fonds – langfristig der Ertragsmotor.",
                    "symbols": ["EUNL.DE", "IS3N.DE"]},
+    "dividenden": {"name": "Dividenden-ETF", "level": "mittel", "stars": 3,
+                   "text": "Weltweit Firmen mit hoher Ausschüttung – etwas ruhiger als der Gesamtmarkt.",
+                   "symbols": ["VGWD.DE"]},
+    "esg": {"name": "Nachhaltig (ESG-ETF)", "level": "mittel", "stars": 3,
+            "text": "Weltweite Aktien mit Nachhaltigkeitsfilter.", "symbols": ["XZW0.DE"]},
+    "immobilien": {"name": "Immobilien (REIT-ETF)", "level": "mittel–hoch", "stars": 3,
+                   "text": "Börsennotierte Immobilienfirmen weltweit; zinsempfindlich.", "symbols": ["IQQ6.DE"]},
+    "rohstoffe": {"name": "Rohstoffe (breit)", "level": "riskant", "stars": 4,
+                  "text": "Energie, Metalle, Agrar – starke Schwankungen, Inflationsschutz.", "symbols": ["EXXY.DE"]},
+    "tech": {"name": "Nasdaq-100 / Technologie", "level": "riskant", "stars": 4,
+             "text": "US-Technologie (Apple, Microsoft, Nvidia …) – hohe Rendite möglich, tiefe Einbrüche.",
+             "symbols": ["SXRV.DE"]},
     "einzelaktien": {"name": "Einzelaktien (DAX-Schwergewichte)", "level": "riskant", "stars": 4,
                      "text": "SAP, Siemens, Allianz, Telekom, Munich Re – einzelne Firmen können stark fallen.",
                      "symbols": ["SAP.DE", "SIE.DE", "ALV.DE", "DTE.DE", "MUV2.DE"]},
     "krypto": {"name": "Krypto (Bitcoin, Ether)", "level": "sehr riskant", "stars": 5,
                "text": "Extreme Schwankungen (−70 % kamen vor). Gehandelt zu Xetra-Zeiten.",
                "symbols": ["BTC-EUR", "ETH-EUR"]},
+    "eigene": {"name": "Eigene Werte (aus der Suche)", "level": "riskant", "stars": 4,
+               "text": "Selbst gesuchte Aktien/ETFs – Einstellungen → „Wert suchen …“.", "symbols": []},
 }
 
 RISK_FLAGS = {
@@ -207,11 +257,12 @@ def autopilot_profile(ap: "AutopilotConfig") -> int:
     return 1
 
 
-def autopilot_symbols(ap: "AutopilotConfig") -> list[str]:
+def autopilot_symbols(ap: "AutopilotConfig", custom: list | None = None) -> list[str]:
     out: list[str] = []
     for key in ASSET_CLASSES:              # feste Reihenfolge: sicher -> riskant
         if key in ap.assets:
-            out += [s for s in ASSET_CLASSES[key]["symbols"] if s not in out]
+            symbols = [a["symbol"] for a in custom or []] if key == "eigene" else ASSET_CLASSES[key]["symbols"]
+            out += [s for s in symbols if s not in out]
     return out
 
 
@@ -254,6 +305,15 @@ PROFILE_TEXT = {
 }
 
 
+NEW_IN_14 = ("tax", "savings", "notify", "extras", "custom_assets")
+NON_TRADING_KEYS = ("theme", "ui_expert", "tax", "notify", "extras", "savings", "custom_assets")
+
+
+def _hash_dict(data: dict) -> str:
+    payload = json.dumps(data, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+
+
 @dataclass
 class AppConfig:
     mode: str = Mode.PAPER.value
@@ -277,6 +337,13 @@ class AppConfig:
     ibkr: IBKRConfig = field(default_factory=IBKRConfig)
     autopilot: AutopilotConfig = field(default_factory=AutopilotConfig)
     ui_expert: bool = False              # Oberfläche: False = einfach, True = alle Expertenansichten
+    # --- ab 1.4 (eigene Abschnitte, damit alte Läufe fortgesetzt werden können) ---
+    tax: TaxConfig = field(default_factory=TaxConfig)
+    savings: SavingsConfig = field(default_factory=SavingsConfig)
+    notify: NotifyConfig = field(default_factory=NotifyConfig)
+    extras: ExtrasConfig = field(default_factory=ExtrasConfig)
+    #: eigene Werte aus der Suche: [{"symbol": "AAPL", "name": "Apple", "exchange": "NMS"}]
+    custom_assets: list = field(default_factory=list)
 
     # ----------------------------------------------------------- Hilfsfunktionen
     @property
@@ -287,8 +354,17 @@ class AppConfig:
         return asdict(self)
 
     def config_hash(self) -> str:
-        payload = json.dumps(self.to_dict(), sort_keys=True, ensure_ascii=False)
-        return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+        """Hash der handelsrelevanten Einstellungen (Anzeige, Steuer, Benachrichtigung zählen nicht)."""
+        data = {k: v for k, v in self.to_dict().items() if k not in NON_TRADING_KEYS}
+        return _hash_dict(data)
+
+    def legacy_hash(self) -> str:
+        """Hash wie bis Version 1.3 – damit vor dem Update begonnene Läufe fortgesetzt werden können."""
+        data = {k: v for k, v in self.to_dict().items() if k not in NEW_IN_14}
+        return _hash_dict(data)
+
+    def matches_hash(self, value: str) -> bool:
+        return value in (self.config_hash(), self.legacy_hash())
 
     def validate(self) -> list[str]:
         """Liefert eine Liste von Fehlern (leer = gültig)."""
@@ -352,14 +428,14 @@ def effective_config(cfg: AppConfig) -> AppConfig:
     if cfg.broker == "alpaca":
         preset = PRESETS["usa"]          # Alpaca handelt nur US-Werte
         eff.symbols, eff.market, eff.currency = list(preset["symbols"]), "NYSE", "USD"
-    elif ap.assets and autopilot_symbols(ap):
-        eff.symbols = autopilot_symbols(ap)
+    elif ap.assets and autopilot_symbols(ap, cfg.custom_assets):
+        eff.symbols = autopilot_symbols(ap, cfg.custom_assets)
         eff.market, eff.currency = "XETRA", "EUR"
     elif preset["symbols"]:
         eff.symbols = list(preset["symbols"])
         eff.market = preset["market"]
         eff.currency = preset["currency"]
-    risky = any(a in ("einzelaktien", "krypto") for a in ap.assets)
+    risky = any(a in ("einzelaktien", "krypto", "eigene") for a in ap.assets)
     params = {"profile": autopilot_profile(ap)}
     if risky and ap.assets:
         params["aggressive"] = 1              # wer Risiko ankreuzt, will Rendite – Schwankung bewusst in Kauf
