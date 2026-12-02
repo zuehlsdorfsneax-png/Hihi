@@ -1,0 +1,71 @@
+# TRAID – Plan: mehr Gewinn, sicher zu echtem Geld
+
+Ziel: **so viel Gewinn wie möglich bei einem Risiko, das du bewusst wählst** – nicht eine feste Prozentzahl.
+Grundregel für jeden Schritt: Eine Änderung kommt nur ins Programm, wenn sie
+1. im Backtest über viele Märkte besser ist,
+2. auch im Zeitraum **ab 2022** (ohne Boom-Jahre) besser ist und
+3. in der Live-Simulation (`research/replay.py`) über den echten Programmablauf genauso funktioniert.
+
+Kein Schritt kann Gewinn garantieren. Vergangene Ergebnisse sind keine Vorhersage.
+
+---
+
+## Phase 0 – Jetzt (2–4 Wochen): Testbetrieb auf deinem PC
+
+- [ ] **Download:** GitHub → Releases → Release `v1.5.1` veröffentlichen (Anleitung README). Alternativ über *Actions → letzter Lauf → „TRAID-Windows“*.
+- [ ] **TRAID im Testbetrieb laufen lassen** mit der Stufe deiner Wahl. Dazu unter *Einstellungen → Extras* Vergleichsdepots „Ausgewogen“, „Auch mal Risiko“ und „Turbo“ ankreuzen. So siehst du alle Stufen nebeneinander mit echten Kursen.
+- [ ] PC: Energiesparmodus aus, „Symbol neben der Uhr“ an, Handy-Benachrichtigung (ntfy) einrichten.
+- [ ] Wöchentlich den 📊 Wochenbericht ansehen. Auffälligkeiten mit dem Diagnosepaket melden.
+
+**Ergebnis:** Gewissheit, dass Programm, PC und Internet stabil laufen, plus erste echte Vergleichswerte.
+
+## Phase 1 – Echtgeld-Technik prüfen (4–8 Wochen, parallel)
+
+- [ ] **IBKR-Papierkonto** verbinden (*Echtes Geld / Broker verbinden → Demokonto*), mindestens 30 Börsentage laufen lassen. Jede Ausführung mit der TWS vergleichen: Stückzahl, Kurs, Gebühr, Positionen nach einem Neustart.
+- [ ] Optional **IBKR-Echtzeitkurse** (Marktdaten-Abo Xetra) testen.
+- [ ] Optional **Kraken** mit sehr kleinem Budget-Deckel (z. B. 20 €): ein Kauf, ein Verkauf, Not-Aus.
+- [ ] Erst danach: **echtes Geld mit kleinem Budget-Deckel** (z. B. 100–500 €), PIN setzen, max. Orderwert setzen.
+
+**Ergebnis:** Die Echtgeld-Anbindungen sind mit echten Konten geprüft. Bisher sind sie nur mit nachgebildeten Antworten getestet.
+
+## Phase 2 – Mehr Rendite: Ideen, die gemessen werden (je 1–2 Tage Arbeit)
+
+Sortiert nach erwartetem Nutzen. Jede Idee wird gemessen und nur übernommen, wenn die Grundregel oben erfüllt ist.
+
+| # | Idee | Warum sie helfen kann | Risiko |
+|---|---|---|---|
+| 1 | **Krypto rund um die Uhr handeln** (je Wert eigene Handelszeiten statt Xetra-Zeiten) | Heute reagiert TRAID auf einen Krypto-Absturz am Wochenende erst Montag 9 Uhr | gering |
+| 2 | **Steuer-bewusst handeln**: Krypto/Gold möglichst > 1 Jahr halten (dann steuerfrei), Verluste gezielt verrechnen, Pauschbetrag nutzen | Nach Steuern oft mehr Gewinn als jede Strategie-Verbesserung | gering |
+| 3 | **Risiko-Gewichtung** statt gleicher Anteile (ruhige Werte größer, Krypto kleiner) | Gleichmäßigeres Risiko, Hebel wird sinnvoller | mittel |
+| 4 | **„Auch mal Risiko“ überarbeiten**: lag ab 2022 hinter einfachem Halten (5,5 % statt 12,4 % pro Jahr). Supertrend-Regel wie bei Turbo, aber ohne Hebel testen | Klarer Schwachpunkt | gering |
+| 5 | **Short nur im gestreuten Korb und nur im klaren Abwärtstrend** (Supertrend abwärts) | Bisher kein Vorteil gemessen; im Bärenmarkt 2022 könnte es helfen | hoch |
+| 6 | **Hebel an echte Kreditzinsen anpassen**: Die Simulation rechnet vorsichtig mit 7 % p. a. | Beim Broker meist günstiger, dann lohnt Hebel eher | mittel |
+| 7 | **Kosten senken**: Gebührenprofil des echten Brokers, weniger Kleinstaufträge, Sparplan bündeln | Jeder gesparte Euro ist sicherer Gewinn | gering |
+| 8 | **Weitere Körbe für Turbo** (z. B. ohne Krypto für IBKR-Echtgeld, mit Krypto-ETNs auf Xetra) | Turbo ist heute mit echtem Geld nur eingeschränkt möglich | mittel |
+
+Bewusst **nicht** weiterverfolgt (gemessen schlechter): Daytrading und kurzfristige Regeln nach Kosten, KI-Modelle (logistische Regression, Gradient Boosting), Hebel ohne Trendfilter, Halten mit 2-fachem Hebel.
+
+## Phase 3 – Vorwärtstest: der einzige ehrliche Beweis (ab sofort, mindestens 6–12 Monate)
+
+- [ ] Alle Einstellungen einfrieren und **neue, ungesehene Monate** im Testbetrieb und Vergleich laufen lassen.
+- [ ] Monatlich festhalten: Rendite je Stufe gegen Halten, größter Rückgang, Anzahl Aufträge und Kosten.
+- [ ] Erst wenn die Vorwärtsergebnisse ungefähr zur Simulation passen: Echtgeld-Budget schrittweise erhöhen.
+
+## Phase 4 – Echtgeld ausbauen (frühestens nach 3–6 Monaten Phase 1 + 3)
+
+- [ ] Budget-Deckel stufenweise erhöhen, nie mehr als du verlieren kannst.
+- [ ] Hebel nur mit Gewinnsicherung und nur, wenn er im Vorwärtstest gehalten hat, was er verspricht.
+- [ ] Jährlich: Steuerunterlagen (Jahressteuerbescheinigung bzw. Anlage KAP bei ausländischen Brokern) mit der Steuer-Schätzung vergleichen.
+
+---
+
+### Realistische Erwartungen (aus den Messungen, vor Steuern)
+
+| Stufe | 2018–2026 | 2022–2026 | größter Einbruch |
+|---|---|---|---|
+| Nur sehr sicher | 4,9 % p. a. | – | ca. −6 % |
+| Ausgewogen | 9,3 % p. a. | 12,9 % p. a. | ca. −13 bis −14 % |
+| Auch mal Risiko | 12,5 % p. a. | 5,5 % p. a. | ca. −25 bis −28 % |
+| Turbo (Hebel 2x, Krypto) | 32,8 % p. a. | 11,7 % p. a. | ca. −27 bis −30 % |
+
++20 % in 3 Monaten: Turbo erreichte das 2018–2026 in rund jedem fünften Quartal (am Ende), 2022–2026 nur in rund jedem achten. Etwa jedes dritte Quartal endete mit Verlust.
