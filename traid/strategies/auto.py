@@ -23,7 +23,7 @@ from .base import Param, Signal, Strategy, StrategyContext, period_key
 PROFILES = {0: "Vorsichtig", 1: "Ausgewogen", 2: "Offensiv"}
 
 
-def _candidates(profile: int, n_symbols: int) -> list[tuple[str, str, dict]]:
+def _candidates(profile: int, n_symbols: int, ml: bool = False) -> list[tuple[str, str, dict]]:
     """(Kurzname, Strategie-Schlüssel, Parameter) je Risikoprofil."""
     base = [("Halten", "buy_hold", {}),
             ("Trendfilter", "trend_filter", {}),
@@ -39,6 +39,9 @@ def _candidates(profile: int, n_symbols: int) -> list[tuple[str, str, dict]]:
                  ("Ausbruch", "breakout", {"lookback": 55, "exit_lookback": 20})]
         if n_symbols >= 2:
             base.append(("Rotation Top 1", "momentum_rotation", {"top": 1}))
+    if ml:
+        # KI-Kandidat: nur auf Wunsch – im 12-Märkte-Test schwächer als Halten (siehe README)
+        base.append(("KI (Boosting)", "gbm_trend", {}))
     return base
 
 
@@ -55,6 +58,7 @@ class AutoPilot(Strategy):
         Param("margin", 0.25, "Nötiger Vorsprung (Punkte Rendite/Risiko)", 0.0, 3.0),
         Param("cost_bps", 10.0, "Geschätzte Kosten je Umschichtung (Basispunkte)", 0.0, 200.0),
         Param("aggressive", 0, "Bewertung: 0 = Einbrüche vermeiden, 1 = Rendite betonen", 0, 1),
+        Param("ml", 0, "KI-Kandidat (Gradient Boosting) mitbewerten: 0 = nein, 1 = ja", 0, 1),
     )
 
     def __init__(self, **params):
@@ -72,7 +76,8 @@ class AutoPilot(Strategy):
         from . import create_strategy
         self._n_symbols = n_symbols
         self._cands = [(label, create_strategy(key, params))
-                       for label, key, params in _candidates(int(self.params["profile"]), n_symbols)]
+                       for label, key, params in _candidates(int(self.params["profile"]), n_symbols,
+                                                             bool(int(self.params.get("ml", 0))))]
         self._expo = [dict() for _ in self._cands]       # je Kandidat: Symbol -> Exposure
         self._ret = [dict() for _ in self._cands]        # je Kandidat: Zeitstempel -> Rendite
         self._last_close: dict[str, float] = {}

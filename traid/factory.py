@@ -51,6 +51,13 @@ def make_broker(cfg: AppConfig, calendar: MarketCalendar) -> Broker:
         c = cfg.ibkr
         return IBKRBroker(c.host, c.port, c.client_id, live=live, exchange=c.exchange,
                           primary_exchange=c.primary_exchange, currency=c.currency)
+    if cfg.broker == "kraken":
+        if not live:
+            raise BrokerError("Kraken hat kein Demokonto – Kraken nur im Modus 'Echtes Geld'")
+        from .brokers.kraken import KrakenBroker
+        from .credentials import get_secret
+        return KrakenBroker(get_secret("KRAKEN_KEY"), get_secret("KRAKEN_SECRET"), quote=cfg.currency,
+                            managed=list(cfg.symbols))
     raise BrokerError(f"Broker '{cfg.broker}' passt nicht zu Modus {mode.label}")
 
 
@@ -68,6 +75,14 @@ def make_data(cfg: AppConfig, calendar: MarketCalendar, source: str | None = Non
         if not key:
             key, secret = alpaca_keys(False)
         return AlpacaDataProvider(key or "", secret or "", cfg.alpaca.feed)
+    if source == "ibkr":
+        from .data.ibkr_data import IBKRDataProvider
+        c = cfg.ibkr
+        return IBKRDataProvider(c.host, c.port, c.client_id + 50, calendar, c.exchange, c.primary_exchange,
+                                c.currency)
+    if source == "kraken":
+        from .data.kraken_data import KrakenDataProvider
+        return KrakenDataProvider(quote=cfg.currency)
     if source == "csv":
         from .data.csv_provider import CSVProvider
         if not cfg.backtest.csv_path:

@@ -22,6 +22,7 @@ from datetime import datetime, timedelta, timezone
 from ..models import AccountSnapshot, Fill, Order, OrderStatus, OrderType, Position, Side, TimeInForce
 from ..money import ZERO, D, cents
 from .base import Broker, BrokerError
+from .symbols import from_ibkr, to_ibkr
 
 STATUS_MAP = {
     "PendingSubmit": OrderStatus.OPEN, "ApiPending": OrderStatus.OPEN, "PreSubmitted": OrderStatus.OPEN,
@@ -32,6 +33,26 @@ STATUS_MAP = {
 
 def is_paper_account_id(account_id: str) -> bool:
     return account_id.upper().startswith("DU")
+
+
+def qualify_stock(ib, mod, symbol: str, exchange: str, primary_exchange: str, currency: str):
+    """Sucht den passenden IBKR-Kontrakt; probiert bei Xetra auch das ETF-Segment (IBIS2)."""
+    try:
+        target = to_ibkr(symbol, primary_exchange, currency)
+    except ValueError as exc:
+        raise BrokerError(f"IBKR: {exc}") from exc
+    tried = []
+    for primary in target.exchanges:
+        contract = mod.Stock(target.symbol, exchange or "SMART", target.currency, primaryExchange=primary)
+        tried.append(primary)
+        try:
+            qualified = ib.qualifyContracts(contract)
+        except Exception:
+            qualified = []
+        if qualified:
+            return qualified[0]
+    raise BrokerError(f"IBKR: Wertpapier {symbol} nicht gefunden (als {target.symbol} an {', '.join(tried)} in "
+                      f"{target.currency}). Handelsberechtigung/Marktdaten prüfen.")
 
 
 class IBKRBroker(Broker):
@@ -51,6 +72,7 @@ class IBKRBroker(Broker):
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.account_id = ""
         self._contracts: dict = {}
+        self._by_conid: dict[int, str] = {}     # IBKR-Kontrakt -> TRAID-Symbol (z. B. EUNL -> EUNL.DE)
         self._trades: dict[str, object] = {}
         self._seen_exec: set[str] = set()
         self._since: datetime | None = None
@@ -129,7 +151,7 @@ class IBKRBroker(Broker):
             qty = D(str(item.position))
             if qty == 0:
                 continue
-            symbol = item.contract.symbol
+            symbol = self._traid_symbol(item.contract)
             last = D(str(item.marketPrice)) if item.marketPrice else None
             avg = D(str(item.averageCost))
             positions[symbol] = Position(symbol, qty, avg, last)
@@ -150,14 +172,19 @@ class IBKRBroker(Broker):
 
     # ------------------------------------------------------------------ Aufträge
     def _contract(self, symbol: str):
+        """TRAID-Symbol (Yahoo-Schreibweise, z. B. EUNL.DE) -> qualifizierter IBKR-Kontrakt."""
         if symbol not in self._contracts:
-            mod = self._load()
-            contract = mod.Stock(symbol, self.exchange, self.currency, primaryExchange=self.primary_exchange)
-            qualified = self.ib.qualifyContracts(contract)
-            if not qualified:
-                raise BrokerError(f"IBKR: Wertpapier {symbol} ({self.primary_exchange}/{self.currency}) nicht gefunden")
-            self._contracts[symbol] = qualified[0]
+            self._contracts[symbol] = qualify_stock(self.ib, self._load(), symbol, self.exchange,
+                                                    self.primary_exchange, self.currency)
+            self._by_conid[getattr(self._contracts[symbol], "conId", 0)] = symbol
         return self._contracts[symbol]
+
+    def _traid_symbol(self, contract) -> str:
+        known = self._by_conid.get(getattr(contract, "conId", 0))
+        if known:
+            return known
+        return from_ibkr(contract.symbol, getattr(contract, "primaryExchange", "") or
+                         getattr(contract, "exchange", ""), getattr(contract, "currency", ""))
 
     def submit_order(self, order: Order) -> Order:
         mod = self._load()
@@ -217,7 +244,7 @@ class IBKRBroker(Broker):
             if entry:
                 out.append(entry[1])
             else:
-                o = Order(id=ref, symbol=trade.contract.symbol,
+                o = Order(id=ref, symbol=self._traid_symbol(trade.contract),
                           side=Side.BUY if trade.order.action == "BUY" else Side.SELL,
                           qty=D(str(trade.order.totalQuantity)), tag="extern")
                 self._apply(o, trade)
@@ -255,7 +282,7 @@ class IBKRBroker(Broker):
             self._seen_exec.add(ex.execId)
             fee = D(str(report.commission)) if has_commission and report.commission < 1e8 else ZERO
             out.append(Fill(fill_id=f"ibkr-{ex.execId}", order_id=ex.orderRef or str(ex.orderId),
-                            symbol=f.contract.symbol, side=Side.BUY if ex.side == "BOT" else Side.SELL,
+                            symbol=self._traid_symbol(f.contract), side=Side.BUY if ex.side == "BOT" else Side.SELL,
                             qty=D(str(ex.shares)), price=D(str(ex.price)), fee=cents(abs(fee)), ts=ts))
         return out
 

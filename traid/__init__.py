@@ -1,2 +1,2 @@
 """TRAID – automatischer Handel mit Simulator, Backtest, Broker-Paper und Echtgeld."""
-__version__ = "1.3.1"
+__version__ = "1.4.0"

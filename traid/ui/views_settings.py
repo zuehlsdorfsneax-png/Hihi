@@ -21,8 +21,10 @@ MODE_LABELS = {
     "broker_paper": "Broker-Papierkonto (Alpaca/IBKR Demo)",
     "live": "ECHTGELD (Alpaca/IBKR)",
 }
-BROKER_LABELS = {"simulator": "Lokaler Simulator", "alpaca": "Alpaca (US-Aktien)", "ibkr": "Interactive Brokers"}
+BROKER_LABELS = {"simulator": "Lokaler Simulator", "alpaca": "Alpaca (US-Aktien)", "ibkr": "Interactive Brokers",
+                 "kraken": "Kraken (Krypto, nur echtes Geld)"}
 DATA_LABELS = {"yahoo": "Yahoo Finance (kostenlos, inoffiziell)", "alpaca": "Alpaca Market Data (Schlüssel)",
+               "ibkr": "Interactive Brokers (Echtzeit, Marktdaten-Abo)", "kraken": "Kraken (Krypto, Echtzeit)",
                "synthetic": "Synthetische Demo-Kurse (offline)", "csv": "CSV-Datei"}
 
 
@@ -350,7 +352,9 @@ class SettingsView(View):
         combo(f, fr, "mode", "Modus", list(MODE_LABELS.values()),
               "Simulation handelt virtuell mit echten Kursen. Echtgeld nur nach Bestätigung beim Start.")
         combo(f, fr, "broker", "Broker", list(BROKER_LABELS.values()), "Simulation nutzt immer den lokalen Simulator")
-        combo(f, fr, "data", "Kursquelle (live)", [DATA_LABELS[k] for k in ("yahoo", "alpaca", "synthetic")])
+        combo(f, fr, "data", "Kursquelle (live)", [DATA_LABELS[k] for k in ("yahoo", "ibkr", "kraken", "alpaca",
+                                                                            "synthetic")],
+              "IBKR: Xetra in Echtzeit statt ~15 Min. verzögert (TWS/Gateway + Marktdaten-Abo nötig)")
         combo(f, fr, "market", "Markt / Handelszeiten", ["XETRA", "NYSE", "24/7"], width=12)
         entry(f, fr, "symbols", "Symbole", "z. B. SAP.DE, BMW.DE (Yahoo) oder AAPL, MSFT (USA)", width=40)
         combo(f, fr, "interval", "Kursintervall", INTERVALS, "Daytrading: 1m–15m", width=8)
@@ -408,7 +412,8 @@ class SettingsView(View):
         self.key_info = ttk.Label(fr, text="", style="Muted.TLabel", justify="left")
         f.full(self.key_info)
         for key, label in [("ALPACA_PAPER_KEY_ID", "Alpaca Paper Key-ID"), ("ALPACA_PAPER_SECRET", "Alpaca Paper Secret"),
-                           ("ALPACA_LIVE_KEY_ID", "Alpaca LIVE Key-ID"), ("ALPACA_LIVE_SECRET", "Alpaca LIVE Secret")]:
+                           ("ALPACA_LIVE_KEY_ID", "Alpaca LIVE Key-ID"), ("ALPACA_LIVE_SECRET", "Alpaca LIVE Secret"),
+                           ("KRAKEN_KEY", "Kraken API-Key"), ("KRAKEN_SECRET", "Kraken Private Key")]:
             var = tk.StringVar()
             self.v[key] = var
             f.add(label, ttk.Entry(fr, textvariable=var, width=40, show="•"))
@@ -533,7 +538,9 @@ class SettingsView(View):
         lk, ls = alpaca_keys(True)
         store = "Windows-Anmeldeinformationsverwaltung" if HAVE_KEYRING else \
             "nur Sitzung bzw. Umgebungsvariablen ('pip install keyring' für dauerhaft)"
+        from ..credentials import get_secret as _gs
         self.key_info.configure(text=f"Alpaca Paper: {mask(pk)} / {mask(ps)}\nAlpaca LIVE:  {mask(lk)} / {mask(ls)}\n"
+                                     f"Kraken:       {mask(_gs('KRAKEN_KEY'))} / {mask(_gs('KRAKEN_SECRET'))}\n"
                                      f"Speicherort: {store}")
         from ..credentials import get_secret
         if hasattr(self, "tg_info"):
@@ -791,7 +798,8 @@ class SettingsView(View):
 
     def _save_keys(self):
         where = None
-        for key in ("ALPACA_PAPER_KEY_ID", "ALPACA_PAPER_SECRET", "ALPACA_LIVE_KEY_ID", "ALPACA_LIVE_SECRET"):
+        for key in ("ALPACA_PAPER_KEY_ID", "ALPACA_PAPER_SECRET", "ALPACA_LIVE_KEY_ID", "ALPACA_LIVE_SECRET",
+                    "KRAKEN_KEY", "KRAKEN_SECRET"):
             value = self.v[key].get().strip()
             if value:
                 where = set_secret(key, value)

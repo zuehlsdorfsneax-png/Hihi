@@ -373,9 +373,9 @@ class AppConfig:
             mode = Mode(self.mode)
         except ValueError:
             return [f"Unbekannter Modus: {self.mode}"]
-        if self.broker not in ("simulator", "alpaca", "ibkr"):
+        if self.broker not in ("simulator", "alpaca", "ibkr", "kraken"):
             errors.append(f"Unbekannter Broker: {self.broker}")
-        if self.data_provider not in ("yahoo", "alpaca", "synthetic", "csv", "ibkr"):
+        if self.data_provider not in ("yahoo", "alpaca", "synthetic", "csv", "ibkr", "kraken"):
             errors.append(f"Unbekannte Datenquelle: {self.data_provider}")
         if self.market not in ("XETRA", "NYSE", "24/7"):
             errors.append(f"Unbekannter Markt: {self.market}")
@@ -402,7 +402,7 @@ class AppConfig:
         if not 0 < self.risk.max_drawdown_pct <= 1:
             errors.append("Drawdown-Grenze muss zwischen 0 und 100 % liegen")
         if mode in (Mode.BROKER_PAPER, Mode.LIVE) and self.broker == "simulator":
-            errors.append("Broker-Papier und Echtgeld brauchen einen echten Broker (Alpaca oder IBKR)")
+            errors.append("Broker-Papier und Echtgeld brauchen einen echten Broker (Alpaca, IBKR oder Kraken)")
         if mode in (Mode.BACKTEST, Mode.PAPER) and self.broker != "simulator":
             errors.append("Backtest und Simulation laufen mit dem lokalen Simulator (broker = simulator)")
         if mode is Mode.LIVE:
@@ -414,6 +414,15 @@ class AppConfig:
                 errors.append("Echtgeld: Tagesverlustgrenze höchstens 20 %")
         if self.broker == "alpaca" and self.market != "NYSE":
             errors.append("Alpaca handelt US-Aktien – Markt 'NYSE' wählen")
+        if self.broker == "kraken":
+            if mode is Mode.BROKER_PAPER:
+                errors.append("Kraken hat kein Demokonto – zum Üben den Testbetrieb mit virtuellem Geld nutzen")
+            if self.market != "24/7":
+                errors.append("Kraken handelt rund um die Uhr – Markt '24/7' wählen")
+            if any("-" not in s for s in self.symbols):
+                errors.append("Kraken handelt nur Krypto (z. B. BTC-EUR, ETH-EUR)")
+            if self.trading.allow_short or self.trading.leverage > 1:
+                errors.append("Kraken: TRAID handelt dort nur ohne Short und ohne Hebel")
         return errors
 
 
@@ -428,6 +437,11 @@ def effective_config(cfg: AppConfig) -> AppConfig:
     if cfg.broker == "alpaca":
         preset = PRESETS["usa"]          # Alpaca handelt nur US-Werte
         eff.symbols, eff.market, eff.currency = list(preset["symbols"]), "NYSE", "USD"
+    elif cfg.broker == "kraken":
+        # Kraken: nur Krypto, rund um die Uhr, ohne Short/Hebel
+        crypto = [s for s in autopilot_symbols(ap, cfg.custom_assets) if "-" in s] or \
+            list(ASSET_CLASSES["krypto"]["symbols"])
+        eff.symbols, eff.market, eff.currency = crypto, "24/7", "EUR"
     elif ap.assets and autopilot_symbols(ap, cfg.custom_assets):
         eff.symbols = autopilot_symbols(ap, cfg.custom_assets)
         eff.market, eff.currency = "XETRA", "EUR"
@@ -446,8 +460,8 @@ def effective_config(cfg: AppConfig) -> AppConfig:
         eff.trading.protection_multiplier = round((2 - p) / p, 2)   # erst ab halbem Weg zur Grenze umschichten
         eff.trading.protection_window_days = 365
         eff.trading.safe_symbol = ""                               # geschützter Teil bleibt Cash (s. README)
-    eff.trading.allow_short = bool(ap.allow_short)
-    if ap.allow_leverage:
+    eff.trading.allow_short = bool(ap.allow_short) and cfg.broker != "kraken"
+    if ap.allow_leverage and cfg.broker != "kraken":
         eff.trading.leverage = 2.0
         eff.risk.max_leverage = max(eff.risk.max_leverage, 2.0)
         eff.risk.max_position_pct = max(eff.risk.max_position_pct, 2.0)

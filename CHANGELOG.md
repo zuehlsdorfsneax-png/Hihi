@@ -1,5 +1,26 @@
 # Änderungen
 
+## 1.4.0 – 02.12.2026
+Die ausgewählten Zusatzfunktionen (docs/ZUSATZFUNKTIONEN.md):
+- **PIN für echtes Geld** (Echtgeld-Start, Broker verbinden/ändern, Sperren und Not-Aus aufheben; auch Kommandozeile).
+- **Steuer-Rechner:** Abgeltungsteuer, Soli, Kirchensteuer, Sparerpauschbetrag, FIFO, Verlusttöpfe, Teilfreistellung, Verlustvortrag, Krypto-/Gold-Haltefrist. Anzeige in Übersicht und Berichten.
+- **Sparplan:** monatlich virtuell einzahlen bzw. Broker-Budget erhöhen; gebührenbewusstes Nachkaufen.
+- **Mehr Anlageklassen:** Dividenden-ETF, ESG, Immobilien/REITs, Rohstoffe, Nasdaq-100.
+- **Eigene Werte per Suche** (Name → Symbol, Euro-Börsen bevorzugt).
+- **KI-Kandidat Gradient Boosting** (`gbm_trend`, Autopilot-Parameter `ml`). Gemessen schwächer als Halten, daher nicht voreingestellt.
+- **Handy-Benachrichtigung** über ntfy oder Telegram.
+- **Wochen- und Monatsberichte** als HTML mit Grafik und Monatsrenditen (druckbar als PDF).
+- **Symbol im Infobereich** (Windows) mit Pause/Not-Aus.
+- **Vergleichsdepots:** mehrere Risikostufen parallel mit echten Kursen, Ansicht „Vergleich“.
+- **Xetra-Echtzeitkurse über IBKR** (eigene Kursquelle).
+- **Kraken** für Krypto mit echtem Geld (offizielle REST-API).
+- **Update-Prüfung** über GitHub-Releases; Release-Workflow hängt Setup/ZIP/Prüfsummen an veröffentlichte Releases.
+
+Außerdem:
+- Testläufe werden nach dem Schließen von TRAID fortgesetzt statt neu begonnen (auch Läufe aus 1.3).
+- Fehler behoben: IBKR bekam Yahoo-Symbole (`EUNL.DE`) statt IBKR-Symbolen (`EUNL` an `IBIS`/`IBIS2`).
+- Selbsttest der EXE prüft die Zusatzfunktionen mit.
+
 ## 1.3.1 – 01.12.2026
 - Dividenden (Ex-Tag) und Aktiensplits im Testbetrieb.
   - Split: Stückzahl und Einstand anpassen, Kurshistorie neu laden – kein Panikverkauf.

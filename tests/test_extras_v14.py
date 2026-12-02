@@ -436,3 +436,194 @@ def test_compare_depots_start_and_resume(tmp_path, monkeypatch):
     ctl._start_compare(data)                                            # nächster Programmstart: fortsetzen
     assert {k: e.run_id for k, (e, _) in ctl.compare.items()} == runs
     ctl._stop_compare(timeout=30)
+
+
+# ---------------------------------------------------------------------------------------------- Kraken, IBKR-Daten
+import urllib.parse as _up  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+
+from traid.brokers.kraken import KrakenBroker, asset_to_symbol, sign, userref_for  # noqa: E402
+from traid.brokers.symbols import from_ibkr, from_kraken, to_ibkr, to_kraken  # noqa: E402
+from traid.data.kraken_data import KrakenDataProvider  # noqa: E402
+from traid.models import Order, OrderStatus  # noqa: E402
+
+SECRET = "kQH5HW/8p1uGOVjbgWA7FunAmGO8lsSUXNsu3eow76sz84Q18fWxnyRzBHCd3pd5nE9qa99HAZtuZuj6F1huXg=="
+
+
+def test_kraken_signature_matches_documentation_example():
+    data = {"nonce": "1616492376594", "ordertype": "limit", "pair": "XBTUSD", "price": 37500, "type": "buy",
+            "volume": 1.25}
+    assert sign("/0/private/AddOrder", data, SECRET) == \
+        "4/dpxb3iT4tp/ZCVEwSnEsLxx0bqyhLpdfOpc6fn7OR8+UClSV5n9E6aSS8MPtnRfp32bAb0nmbRn6H8ndwLUQ=="
+
+
+def test_symbol_mappings():
+    assert to_ibkr("EUNL.DE") == to_ibkr("eunl.de") and to_ibkr("EUNL.DE").exchanges == ("IBIS", "IBIS2")
+    assert to_ibkr("AAPL", "NASDAQ", "USD").currency == "USD"
+    assert from_ibkr("EUNL", "IBIS2", "EUR") == "EUNL.DE" and from_ibkr("SPY", "ARCA", "USD") == "SPY"
+    with pytest.raises(ValueError):
+        to_ibkr("BTC-EUR")
+    assert to_kraken("BTC-EUR") == "XBTEUR" and to_kraken("ETH-EUR") == "ETHEUR"
+    assert from_kraken("XXBTZEUR") == "BTC-EUR" and from_kraken("XBTEUR") == "BTC-EUR"
+    assert from_kraken("SOLEUR") == "SOL-EUR"
+    assert asset_to_symbol("XXBT", "EUR") == "BTC-EUR" and asset_to_symbol("ZEUR", "EUR") is None
+    assert asset_to_symbol("ETH2.S", "EUR") is None
+
+
+class FakeKraken:
+    """Antworten im Format der Kraken-REST-Doku."""
+
+    def __init__(self):
+        self.calls = []
+        self.fail_addorder = False
+        self.orders = {}
+
+    def __call__(self, method, url, headers, body, timeout):
+        path = url.split("api.kraken.com")[1].split("?")[0]
+        form = dict(_up.parse_qsl(body.decode())) if body else {}
+        self.calls.append((path, form, headers))
+        if path.startswith("/0/private/"):
+            assert headers["API-Key"] == "KEY" and headers["API-Sign"] == sign(path, form, SECRET)
+        def ok(result):
+            return HttpResponse(200, _json.dumps({"error": [], "result": result}).encode(), {})
+        if path == "/0/private/Balance":
+            return ok({"ZEUR": "100.5000", "XXBT": "0.0100000000", "XETH": "0.5", "ETH2.S": "1.0"})
+        if path == "/0/public/Ticker":
+            return ok({"XXBTZEUR": {"c": ["50000.0", "0.1"], "b": ["49990", "1", "1"], "a": ["50010", "1", "1"]},
+                       "XETHZEUR": {"c": ["2000.0", "1"], "b": ["1999", "1", "1"], "a": ["2001", "1", "1"]}})
+        if path == "/0/public/AssetPairs":
+            return ok({"XXBTZEUR": {"lot_decimals": 8, "pair_decimals": 1, "ordermin": "0.00005"}})
+        if path == "/0/private/AddOrder":
+            if self.fail_addorder:
+                self.orders[int(form["userref"])] = "OAAAAA-BBBBB-CCCCCC"
+                raise ConnectionError("Verbindung abgebrochen")
+            self.orders[int(form["userref"])] = "OQCLML-BW3P3-BUCMWZ"
+            return ok({"descr": {"order": "buy"}, "txid": ["OQCLML-BW3P3-BUCMWZ"]})
+        if path == "/0/private/OpenOrders":
+            ref = int(form.get("userref", -1))
+            return ok({"open": {self.orders[ref]: {}} if ref in self.orders else {}})
+        if path == "/0/private/ClosedOrders":
+            return ok({"closed": {}})
+        if path == "/0/private/QueryOrders":
+            return ok({"OQCLML-BW3P3-BUCMWZ": {"status": "closed", "vol": "0.00100000", "vol_exec": "0.00100000",
+                                               "price": "50005.0", "fee": "0.13"}})
+        if path == "/0/private/TradesHistory":
+            return ok({"trades": {"THVRQM-33VKH-UCI7BS": {"ordertxid": "OQCLML-BW3P3-BUCMWZ", "pair": "XXBTZEUR",
+                                                          "time": 1764590000.1, "type": "buy", "price": "50005.0",
+                                                          "fee": "0.13", "vol": "0.00100000"}}, "count": 1})
+        if path in ("/0/private/CancelAll", "/0/private/CancelOrder"):
+            return ok({"count": 0})
+        return HttpResponse(404, b"{}", {})
+
+
+def test_kraken_broker_account_orders_fills():
+    fake = FakeKraken()
+    br = KrakenBroker("KEY", SECRET, managed=["BTC-EUR"], http=HttpClient(fake))
+    br.connect()
+    snap = br.account()
+    assert snap.cash == D("100.50") and set(snap.positions) == {"BTC-EUR", "ETH-EUR"}
+    assert snap.equity == D("100.50") + D("500") + D("1000") and br.is_paper_account() is False
+    o = br.submit_order(Order("o1", "BTC-EUR", Side.BUY, D("0.001234567891")))
+    assert o.status is OrderStatus.OPEN and o.broker_order_id == "OQCLML-BW3P3-BUCMWZ"
+    add = [c for c in fake.calls if c[0] == "/0/private/AddOrder"][-1][1]
+    assert add["volume"] == "0.00123456" and add["pair"] == "XBTEUR" and int(add["userref"]) == userref_for("o1")
+    tiny = br.submit_order(Order("o2", "BTC-EUR", Side.BUY, D("0.00001")))
+    assert tiny.status is OrderStatus.REJECTED and "Mindestmenge" in tiny.reason      # nichts gesendet
+    assert [o.status for o in br.poll_order_updates()] == [OrderStatus.FILLED]
+    fills = br.poll_fills()
+    assert len(fills) == 1 and fills[0].order_id == "o1" and fills[0].symbol == "BTC-EUR" and fills[0].fee == D("0.13")
+    assert br.poll_fills() == []                                                     # nicht doppelt
+
+
+def test_kraken_no_duplicate_after_network_error_and_safe_kill():
+    fake = FakeKraken()
+    fake.fail_addorder = True
+    br = KrakenBroker("KEY", SECRET, managed=["BTC-EUR"], http=HttpClient(fake))
+    o = br.submit_order(Order("o9", "BTC-EUR", Side.BUY, D("0.001")))
+    assert o.status is OrderStatus.OPEN and o.broker_order_id == "OAAAAA-BBBBB-CCCCCC"   # angekommen, nicht neu
+    assert sum(1 for c in fake.calls if c[0] == "/0/private/AddOrder") == 1
+    fake.fail_addorder = False
+    br.close_all_positions()
+    sells = [c[1] for c in fake.calls if c[0] == "/0/private/AddOrder"][1:]
+    assert [s["pair"] for s in sells] == ["XBTEUR"]                                 # ETH gehört nicht TRAID
+
+
+def test_kraken_config_rules():
+    cfg = AppConfig(mode="broker_paper", broker="kraken", market="24/7", symbols=["BTC-EUR"])
+    cfg.autopilot.enabled = False
+    assert any("kein Demokonto" in e for e in cfg.validate())
+    cfg.mode = "live"
+    cfg.trading.capital_limit, cfg.risk.max_order_value = 50, 25
+    assert cfg.validate() == []
+    cfg.autopilot.enabled = True
+    cfg.autopilot.assets = ["aktien_etf", "krypto"]
+    cfg.autopilot.allow_leverage = True
+    eff = effective_config(cfg)
+    assert eff.symbols == ["BTC-EUR", "ETH-EUR"] and eff.market == "24/7" and eff.trading.leverage == 1.0
+    assert eff.validate() == []
+
+
+def test_kraken_data_with_yahoo_fallback():
+    now = datetime(2026, 12, 1, 12, tzinfo=UTC)
+    day = 86400
+    t0 = int(datetime(2026, 11, 28, tzinfo=UTC).timestamp())
+    rows = [[t0 + i * day, "100", "110", "90", str(100 + i), "100", "5.5", 10] for i in range(4)]
+
+    def transport(method, url, headers, body, timeout):
+        if "OHLC" in url:
+            return HttpResponse(200, _json.dumps({"error": [], "result": {"XXBTZEUR": rows, "last": 1}}).encode(), {})
+        return HttpResponse(200, _json.dumps({"error": [], "result": {"XXBTZEUR": {
+            "c": ["103.5", "1"], "b": ["103", "1", "1"], "a": ["104", "1", "1"]}}}).encode(), {})
+
+    class Older:
+        def history(self, symbol, interval, start, end):
+            return [Bar(symbol, datetime(2026, 11, d, tzinfo=UTC), D(1), D(1), D(1), D(99), 0, True)
+                    for d in range(20, 28)]
+    k = KrakenDataProvider(http=HttpClient(transport), fallback=Older(), clock=lambda: now)
+    bars = k.history("BTC-EUR", "1d", datetime(2026, 11, 20, tzinfo=UTC), now)
+    assert len(bars) == 12 and bars[7].close == D(99) and bars[8].close == D(100)
+    assert bars[-1].final is False and bars[-2].final is True                       # heutige Kerze läuft noch
+    assert k.latest_quote("BTC-EUR").last == D("103.5")
+
+
+class FakeIB:
+    def __init__(self, known):
+        self.known = known
+        self.connected = False
+        self.requests = []
+
+    def isConnected(self):
+        return self.connected
+
+    def connect(self, host, port, clientId, timeout, readonly=False):
+        self.connected = True
+        self.client = clientId
+
+    def reqMarketDataType(self, t):
+        self.mdt = t
+
+    def qualifyContracts(self, c):
+        return [c] if (c.symbol, c.primaryExchange) in self.known else []
+
+    def reqHistoricalData(self, contract, **kw):
+        self.requests.append((contract, kw))
+        return [SimpleNamespace(date=datetime(2026, 12, 1, 9, 0, tzinfo=UTC) + timedelta(minutes=5 * i),
+                                open=10, high=11, low=9, close=10 + i, volume=100) for i in range(3)]
+
+
+def test_ibkr_data_provider_maps_xetra_etf_and_marks_final():
+    from traid.data.ibkr_data import IBKRDataProvider, duration_for
+    mod = SimpleNamespace(Stock=lambda s, ex, ccy, primaryExchange="": SimpleNamespace(
+        symbol=s, exchange=ex, currency=ccy, primaryExchange=primaryExchange, conId=1))
+    ib = FakeIB({("EUNL", "IBIS2")})                                          # ETF nur im ETF-Segment
+    cfg = AppConfig()
+    now = datetime(2026, 12, 1, 9, 12, tzinfo=UTC)
+    p = IBKRDataProvider("127.0.0.1", 7497, 67, make_calendar(cfg), ib=ib, ib_module=mod, clock=lambda: now)
+    bars = p.history("EUNL.DE", "5m", now - timedelta(hours=1), now)
+    contract, kw = ib.requests[0]
+    assert contract.symbol == "EUNL" and contract.primaryExchange == "IBIS2" and kw["barSizeSetting"] == "5 mins"
+    assert [b.final for b in bars] == [True, True, False] and p.feed_time("EUNL.DE") == now
+    assert duration_for(now - timedelta(hours=1), now, "5m") == "3600 S"
+    assert duration_for(now - timedelta(days=800), now, "1d") == "3 Y"
+    with pytest.raises(Exception):
+        p.history("XXXX.DE", "5m", now - timedelta(hours=1), now)

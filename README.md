@@ -5,7 +5,7 @@ TRAID ist ein Windows-Programm, das selbstständig Kurse einliest, nach einer St
 - **Simulation mit echten Live-Kursen** (virtuelles Geld, kein Konto nötig)
 - **Backtest** mit historischen Kursen (Yahoo, CSV, Alpaca oder synthetische Demo-Kurse)
 - **Broker-Papierkonto** (Alpaca Paper, Interactive Brokers Paper)
-- **Echtgeld** über die offizielle Broker-API (Alpaca, Interactive Brokers), nur nach ausdrücklicher Bestätigung
+- **Echtgeld** über die offizielle Broker-API (Alpaca, Interactive Brokers, Kraken für Krypto), nur nach ausdrücklicher Bestätigung und optional mit PIN
 
 Handelsarten: **Long**, **Short (Leerverkauf)**, **Hebel (Margin)**, **Daytrading** (Glattstellen vor Handelsschluss), **Swing** und **langfristig Halten**. Market-, Limit-, Stop- und Stop-Limit-Orders, automatisch oder manuell.
 
@@ -139,6 +139,32 @@ Was geändert wurde:
 - **Aktiensplits:** Stückzahl × Verhältnis, Einstandskurs ÷ Verhältnis, der Wert bleibt gleich. Danach lädt TRAID die bereinigte Kurshistorie neu, damit ein Split nicht wie ein Kurssturz aussieht und keinen Panikverkauf auslöst.
 - Beides steht im Kassenbuch. Auch das Fortsetzen nach einem Absturz rechnet es korrekt nach.
 - **Budget-Deckel bei Broker-Konten:** Das bisherige Ergebnis von TRAID wird dauerhaft gespeichert (je Broker und Konto-Art). Ein Neustart „vergisst“ also keine Verluste. Anzeigen und zurücksetzen: *Einstellungen → Echtes Geld / Broker verbinden*.
+
+### Neu in Version 1.4: deine ausgewählten Zusatzfunktionen
+
+| Funktion | Wo | Kurz erklärt |
+|---|---|---|
+| **PIN für echtes Geld** | Einstellungen → Sicherheit | Echtgeld-Start, Broker verbinden/ändern und das Aufheben von Sperren bzw. Not-Aus fragen nach der PIN. Gespeichert wird nur ein verschlüsselter Prüfwert (PBKDF2), nach 5 Fehlversuchen 5 Minuten Pause. Kommandozeile: PIN-Abfrage bzw. `TRAID_PIN`. Schützt vor Fremdzugriff am eigenen PC – nicht vor jemandem mit vollem Zugriff auf Windows. |
+| **Steuer-Rechner** | Übersicht („Steuer (Schätzung)“), Tages-/Monatsbericht | Abgeltungsteuer 25 % + Soli 5,5 % (+ Kirchensteuer 8/9 %), Sparerpauschbetrag (einstellbar), **FIFO** wie vom Finanzamt verlangt, getrennte Verlusttöpfe (Aktienverluste nur mit Aktiengewinnen), Teilfreistellung 30 % für Aktien-ETFs, Verlustvortrag ins nächste Jahr. Krypto und Xetra-Gold: nach 1 Jahr steuerfrei, sonst persönlicher Steuersatz – getrennt ausgewiesen. Zusätzlich: Steuer, die beim Verkauf aller Werte heute anfiele. *Schätzung, keine Steuerberatung* (nicht berücksichtigt: Vorabpauschale, Quellensteuer, andere Depots). |
+| **Sparplan** | Einstellungen → Sparplan und Steuern | Jeden Monat ab dem gewählten Tag einen Betrag nachlegen. Testbetrieb: virtuelle Einzahlung (zählt nie als Gewinn, kein Doppelbuchen nach Neustart). Broker: TRAID darf um die Rate mehr einsetzen und erinnert dich, das Geld selbst zu überweisen. Der Autopilot kauft gezielt nach – aber nur, wenn die Gebühr höchstens 1 % des Auftrags ausmacht (bei 1 € Gebühr also ab 100 €). |
+| **Mehr Anlageklassen** | Assistent und Einstellungen | Neu ankreuzbar: Dividenden-ETF (VGWD), Nachhaltig/ESG (XZW0), Immobilien/REITs (IQQ6), Rohstoffe breit (EXXY), Nasdaq-100 (SXRV) – alle auf Xetra in Euro, Kurse bei Yahoo geprüft. |
+| **Eigene Aktien per Suche** | Einstellungen → „Wert suchen …“ | Namen eintippen (z. B. „Apple“), TRAID zeigt Treffer mit Börse und bevorzugt Euro-Handelsplätze (Xetra `APC.DE`). Übernommen werden nur Werte mit Euro-Kursen und mindestens 60 Handelstagen Historie; Haken „Eigene Werte“ setzt der Dialog selbst. |
+| **KI-Kandidat (Gradient Boosting)** | Strategie `gbm_trend`, Autopilot-Parameter `ml` | Lernendes Modell schätzt, ob der Kurs in einem Monat höher steht (monatlich neu trainiert, nur Vergangenheitsdaten). **Gemessen schwächer als Halten** – deshalb nicht im Autopiloten voreingestellt (Zahlen in Abschnitt 2b). |
+| **Handy-Benachrichtigung** | Einstellungen → Benachrichtigungen | **ntfy** (App, ohne Konto; zufälliger Themenname wie ein Passwort) oder **Telegram-Bot** (Token in der Windows-Anmeldeinformationsverwaltung, „Chat suchen“ findet die Chat-ID). Wählbar: Käufe/Verkäufe, Probleme, Tages-/Wochen-/Monatsbericht. Höchstens 30 Nachrichten pro Stunde, Doppeltes wird unterdrückt; Netzprobleme stören den Handel nie. |
+| **Wochen-/Monatsbericht** | Berichte → 📊 | HTML mit Depotwert-Kurve (Maus zeigt Werte), Monatsrenditen-Tabelle (bereinigt um Ein-/Auszahlungen), Käufen/Verkäufen, Auffälligkeiten und Steuern. Entsteht automatisch zum Wochen-/Monatswechsel; im Browser per Strg+P als PDF speicherbar. |
+| **Symbol neben der Uhr** | Einstellungen → Extras | Schließen des Fensters lässt den Autopiloten im Infobereich weiterlaufen. Menü: Öffnen, Pause/Fortsetzen, NOT-AUS, Beenden. Hinweise erscheinen dann als Windows-Benachrichtigung. |
+| **Mehrere Testdepots** | Einstellungen → Extras, Ansicht „Vergleich“ | Weitere Risikostufen („Nur sehr sicher“ … „Auch mal Risiko“) laufen virtuell mit gleichem Startbetrag und denselben echten Kursen mit. Kurse werden geteilt abgefragt (schont Yahoo). Vergleichstabelle und gemeinsame Kurve. |
+| **Xetra-Echtzeit über IBKR** | Einstellungen → Kursquelle „Interactive Brokers“ | Kurse direkt aus TWS/IB Gateway (eigene, nur lesende API-Verbindung) statt ~15 Min. verzögert – auch im Testbetrieb mit virtuellem Geld. Braucht das IBKR-Marktdaten-Abo für Xetra. |
+| **Krypto echt mit Kraken** | Einstellungen → „Echtes Geld / Broker verbinden“ | Offizielle Kraken-API, rund um die Uhr, nur Long, kein Hebel. Kraken hat **kein Demokonto** – üben im Testbetrieb. Schlüssel **ohne** Auszahlungsrecht anlegen. Not-Aus verkauft nur die Werte, die TRAID verwaltet. Ältere Kurse (über 720 Kerzen) ergänzt TRAID aus Yahoo. |
+| **Update-Prüfung** | Einstellungen → Extras | Einmal am Tag Blick auf die GitHub-Releases (ohne persönliche Daten). Bei neuer Version öffnet TRAID auf Wunsch die Download-Seite; Datenbank und Einstellungen bleiben beim Installieren erhalten. |
+| **Dauerhafter Download** | GitHub → Releases | Siehe „Dauerhafter Download“ unten. |
+
+**Weitere Verbesserungen in 1.4**
+- **Testlauf läuft nach dem Schließen weiter:** Wird TRAID beendet, gilt der Lauf als *unterbrochen* und wird beim nächsten Start fortgesetzt (Kassenbuch geprüft) – statt mit neuem Startkapital von vorn zu beginnen. Auch vor dem Update begonnene Testläufe lassen sich fortsetzen.
+- **Fehler behoben (IBKR):** TRAID übergab Yahoo-Symbole wie `EUNL.DE` unverändert an Interactive Brokers, die den Wert als `EUNL` an `IBIS`/`IBIS2` führen – Autopilot-Aufträge über IBKR wären abgelehnt worden. Jetzt übersetzt TRAID in beide Richtungen (auch Positionen und Ausführungen).
+- Einstellungen zu Anzeige, Steuern, Benachrichtigungen und Sparplan verändern nicht mehr die „Version“ des Handels – ein laufender Test bleibt fortsetzbar.
+
+**Dauerhafter Download (GitHub-Release):** Diese Arbeitsumgebung darf selbst keine Releases anlegen. So geht es mit wenigen Klicks: Auf GitHub im Repository **Releases → Draft a new release** öffnen, bei *Choose a tag* `v1.4.0` eintippen („Create new tag“), als *Target* den Branch `claude/loving-cray-dh3bmn` wählen und **Publish release** drücken. Der Windows-Build startet dann automatisch und hängt nach rund 10 Minuten Setup, portable ZIP und `SHA256SUMS.txt` an das Release – ohne Ablaufdatum. Ab dann findet auch die Update-Prüfung neue Versionen.
 
 ### Was TRAID protokolliert und wie es „lernt“
 
@@ -333,7 +359,13 @@ Voraussetzungen: eigenes Depot bei einem Broker mit offizieller Handels-API, in 
 4. Mehrere Tage im Papierkonto laufen lassen und Buchungen mit der TWS vergleichen.
 5. Für Echtgeld: TWS mit dem Live-Konto, Port **7496** (TWS) bzw. **4001** (Gateway), Modus *ECHTGELD*. Max. Orderwert, Tagesverlust- und Drawdown-Grenze setzen.
 
-Hinweis: Der IBKR-Adapter folgt der dokumentierten `ib_async`-API. Er konnte ohne IBKR-Zugang nur mit Testattrappen geprüft werden. **Unbedingt zuerst mit dem Papierkonto testen.** Kurse im Live-Betrieb kommen standardmäßig von Yahoo; für Echtgeld sind Broker-Kurse oder ein lizenzierter Datenfeed zuverlässiger.
+Hinweis: Der IBKR-Adapter folgt der dokumentierten `ib_async`-API. Er konnte ohne IBKR-Zugang nur mit Testattrappen geprüft werden. **Unbedingt zuerst mit dem Papierkonto testen.** Kurse kommen standardmäßig von Yahoo (~15 Min. verzögert). Ab 1.4 kann TRAID die Kurse direkt von IBKR beziehen (*Kursquelle: Interactive Brokers*, Marktdaten-Abo für Xetra nötig). TRAID übersetzt Symbole automatisch: `EUNL.DE` → `EUNL` an Xetra (`IBIS`, bei ETFs auch `IBIS2`).
+
+### Kraken (Krypto, echtes Geld)
+1. Kraken-Konto mit verifizierter Identität. Unter *Einstellungen → API* einen Schlüssel erzeugen: Guthaben abfragen, Aufträge und Trades abfragen, Aufträge erstellen/ändern, Aufträge stornieren. **Kein** Auszahlungsrecht.
+2. In TRAID *Echtes Geld / Broker verbinden → Kraken*, Schlüssel eintragen, Budget-Deckel und max. Orderwert setzen, „Verbindung testen“ (liest nur Guthaben).
+3. Kraken hat kein Demokonto: vorher im Testbetrieb mit Krypto-Häkchen üben. TRAID handelt dort nur Krypto in Euro (BTC-EUR, ETH-EUR …), long, ohne Hebel, rund um die Uhr. Mindestmengen von Kraken (z. B. 0,00005 BTC) werden vor dem Senden geprüft.
+4. Hinweis: Die Kraken-Anbindung folgt der offiziellen REST-Dokumentation (Signatur gegen das Beispiel der Doku geprüft). Ohne Kraken-Konto konnte sie nur mit nachgebildeten Antworten getestet werden – **erst mit einem kleinen Budget-Deckel beginnen.**
 
 ### Alpaca (US-Aktien)
 1. Konto bei alpaca.markets anlegen. Das Paper-Konto ist sofort verfügbar, mit eigenen API-Schlüsseln.
@@ -418,14 +450,20 @@ traid/
   fees.py                  Gebührenprofile, Spread/Slippage, Zinsen
   storage.py               SQLite (Läufe, Orders, Fills, Kassenbuch, Equity, Ereignisse, Kurse)
   market_calendar.py       Xetra/NYSE-Feiertage und Handelszeiten, 24/7
-  brokers/                 simulator.py, alpaca.py, ibkr.py
-  data/                    yahoo.py, alpaca_data.py, csv_provider.py, synthetic.py
-  strategies/              rules.py (Trend, Mean Reversion, Ausbruch, RSI, …), ml.py
+  brokers/                 simulator.py, alpaca.py, ibkr.py, kraken.py, symbols.py (Symbol-Übersetzung)
+  data/                    yahoo.py, ibkr_data.py, kraken_data.py, alpaca_data.py, csv_provider.py, synthetic.py,
+                           search.py (Wertsuche), shared.py (geteilte Kurse für Vergleichsdepots)
+  strategies/              rules.py (Trend, Mean Reversion, Ausbruch, RSI, …), ml.py, gbm.py (KI-Kandidat)
   strategies/auto.py       Autopilot (Schatten-Depots, walk-forward-Auswahl)
   strategies/robust.py     Trendfilter mit Risikosteuerung, Momentum-Rotation
   report.py                Tagesberichte, Auffälligkeiten mit Tipps, Lernjournal
+  report_period.py         Wochen-/Monatsberichte (HTML mit Grafik und Monatsrenditen)
+  tax.py                   Steuer-Schätzung (Abgeltungsteuer, FIFO, Verlusttöpfe, Teilfreistellung)
+  notify.py                Handy-Benachrichtigung (ntfy, Telegram)
+  pin.py, updates.py       PIN-Schutz, Update-Prüfung
   diagnostics.py           Diagnosepaket (ZIP ohne Schlüssel)
-  ui/                      Tkinter-Oberfläche: Übersicht, Charts, Berichte, Assistent, Broker verbinden, Expertenansichten
+  ui/                      Tkinter-Oberfläche: Übersicht, Charts, Vergleich, Berichte, Assistent, Broker verbinden,
+                           Wertsuche, PIN, Symbol im Infobereich, Expertenansichten
 .github/workflows/         Windows-Build mit Selbsttest der EXE
 tests/                     pytest
 TRAID.spec, installer/     PyInstaller und Inno Setup

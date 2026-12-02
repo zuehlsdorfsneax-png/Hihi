@@ -394,8 +394,51 @@ def cmd_selftest(args) -> int:
             raise RuntimeError("Live-Simulation ohne Position oder Kassenbuch abweichend")
         return f"0,10 € Testbetrag investiert: {snap.positions['A'].qty} Stück"
 
+    def extras():
+        from datetime import date
+        from decimal import Decimal
+        from . import pin as pinlib
+        from .report_period import write_period_report
+        from .storage import Store
+        from .tax import TaxCalculator
+        t0 = datetime(2026, 1, 5, 12, tzinfo=timezone.utc)
+        fills = [{"ts": t0.isoformat(), "symbol": "SAP.DE", "side": "buy", "qty": "10", "price": "100", "fee": "1"},
+                 {"ts": (t0 + timedelta(days=90)).isoformat(), "symbol": "SAP.DE", "side": "sell", "qty": "10",
+                  "price": "150", "fee": "1"}]
+        tax = TaxCalculator(allowance=0).compute(fills, []).year(2026)
+        if tax.steuer != Decimal("131.35"):
+            raise RuntimeError(f"Steuer-Rechner: {tax.steuer}")
+        with tempfile.TemporaryDirectory() as tmp:
+            pinlib.set_pin("4826", home=Path(tmp))
+            if not pinlib.verify("4826", Path(tmp)) or pinlib.verify("1111", Path(tmp)):
+                raise RuntimeError("PIN-Prüfung")
+            store = Store()
+            run = store.create_run(mode="paper", broker="simulator", data_provider="-", strategy="test", config={},
+                                   config_hash="x", starting_cash=Decimal(100), currency="EUR", ts=t0)
+            for i in range(10):
+                store.add_equity(run, t0 + timedelta(days=i), Decimal(100 + i), Decimal(100), 0, 0, 0)
+            old = os.environ.get("TRAID_HOME")
+            os.environ["TRAID_HOME"] = tmp
+            try:
+                path, _ = write_period_report(store, run, AppConfig(), "monat", date(2026, 1, 10))
+            finally:
+                if old is None:
+                    os.environ.pop("TRAID_HOME", None)
+                else:
+                    os.environ["TRAID_HOME"] = old
+            if "<svg" not in path.read_text(encoding="utf-8"):
+                raise RuntimeError("Monatsbericht ohne Grafik")
+        from .strategies import create_strategy as cs
+        cs("gbm_trend")
+        detail = "Steuer, PIN, Monatsbericht, KI-Modell ok"
+        if sys.platform.startswith("win"):
+            import pystray  # noqa: F401
+            detail += ", Infobereich ok"
+        return detail
+
     check("Bibliotheken", libs)
     check("Oberfläche", gui)
+    check("Zusatzfunktionen", extras)
     check("Backtest mit Autopilot", backtest)
     check("Live-Simulation mit Kleinstbetrag", live_loop)
     results["ok"] = all(c["ok"] for c in results["checks"].values())

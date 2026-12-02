@@ -6,7 +6,7 @@ import threading
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from ..credentials import alpaca_keys, mask, set_secret
+from ..credentials import alpaca_keys, get_secret, mask, set_secret
 from ..money import fmt_money
 from .theme import ui_font
 from .wizard import parse_amount
@@ -25,7 +25,7 @@ class ConnectDialog(tk.Toplevel):
         self.transient(app)
         self.geometry(f"820x{min(720, self.winfo_screenheight() - 80)}")
         c = self.cfg
-        self.v_broker = tk.StringVar(value=c.broker if c.broker in ("ibkr", "alpaca") else "ibkr")
+        self.v_broker = tk.StringVar(value=c.broker if c.broker in ("ibkr", "alpaca", "kraken") else "ibkr")
         self.v_kind = tk.StringVar(value="live" if c.mode == "live" else "paper")
         self.v_app = tk.StringVar(value="gateway" if c.ibkr.port in (4001, 4002) else "tws")
         self.v_host = tk.StringVar(value=c.ibkr.host)
@@ -53,7 +53,8 @@ class ConnectDialog(tk.Toplevel):
         row = ttk.Frame(body, style="Inner.TFrame")
         row.pack(anchor="w")
         ttk.Label(row, text="Broker:", style="Panel.TLabel", width=16).pack(side="left")
-        for key, label in (("ibkr", "Interactive Brokers (Xetra + USA)"), ("alpaca", "Alpaca (nur USA)")):
+        for key, label in (("ibkr", "Interactive Brokers (Xetra + USA)"), ("alpaca", "Alpaca (nur USA)"),
+                           ("kraken", "Kraken (Krypto)")):
             ttk.Radiobutton(row, text=label, value=key, variable=self.v_broker, command=self._render).pack(side="left", padx=(0, 14))
         row = ttk.Frame(body, style="Inner.TFrame")
         row.pack(anchor="w", pady=(6, 0))
@@ -123,6 +124,17 @@ class ConnectDialog(tk.Toplevel):
                 "„ActiveX- und Socket-Clients aktivieren“ anhaken und „Nur-Lesen-API“ ausschalten. TRAID prüft, dass "
                 "ein Demokonto (beginnt mit DU) nur im Demo-Modus und ein echtes Konto nur im Echtgeld-Modus genutzt "
                 "wird.")).pack(anchor="w", pady=(6, 0))
+        elif self.v_broker.get() == "kraken":
+            self.v_kind.set("live")                    # Kraken-Spot hat kein Demokonto
+            ttk.Label(self.specific, text=f"Gespeicherter Kraken-Schlüssel: {mask(get_secret('KRAKEN_KEY'))} / "
+                                          f"{mask(get_secret('KRAKEN_SECRET'))}", style="Panel.TLabel").pack(anchor="w")
+            self._field(self.specific, "API-Key:", self.v_key, width=42, show="•")
+            self._field(self.specific, "Private Key:", self.v_secret, width=42, show="•")
+            ttk.Label(self.specific, style="Muted.TLabel", wraplength=740, justify="left", text=(
+                "Kraken hat KEIN Demokonto – zum Üben den Testbetrieb mit virtuellem Geld nutzen. Schlüssel unter "
+                "Kraken → Einstellungen → API erzeugen mit: Guthaben abfragen, Aufträge/Trades abfragen, Aufträge "
+                "erstellen und stornieren. NIEMALS „Auszahlen“ erlauben. TRAID handelt dort nur Krypto (BTC-EUR, "
+                "ETH-EUR …), ohne Hebel und Short, rund um die Uhr.")).pack(anchor="w", pady=(6, 0))
         else:
             live = self.v_kind.get() == "live"
             key, secret = alpaca_keys(live)
@@ -176,6 +188,14 @@ class ConnectDialog(tk.Toplevel):
         if c.broker == "alpaca":
             c.market, c.currency = "NYSE", "USD"
             c.data_provider = "alpaca"
+        if c.broker == "kraken":
+            c.mode, c.market, c.currency, c.data_provider = "live", "24/7", "EUR", "kraken"
+            if self.v_key.get().strip() and self.v_secret.get().strip():
+                set_secret("KRAKEN_KEY", self.v_key.get())
+                set_secret("KRAKEN_SECRET", self.v_secret.get())
+                self.v_key.set("")
+                self.v_secret.set("")
+            return c
         if self.v_key.get().strip() and self.v_secret.get().strip():
             prefix = "ALPACA_LIVE" if self.v_kind.get() == "live" else "ALPACA_PAPER"
             set_secret(f"{prefix}_KEY_ID", self.v_key.get())
