@@ -18,11 +18,13 @@ Gefundene und behobene Fehler:
 - Vergleichsdepots: thread-sicher; ein nicht fortsetzbares Vergleichsdepot beginnt neu statt dauerhaft zu fehlen.
 - Kommandozeile/Autostart setzt unterbrochene Testläufe fort; Strg+C unterbricht statt zu beenden.
 - Steuer-Schätzung berücksichtigt Verlustvorträge auch im Januar; Dividenden werden nicht mehr als „Verkauf“ gemeldet.
+- Doku: Turbo-Gegenprobe ohne Boom-Jahr ergänzt (2022–2026: 11,7 % gegenüber 8,1 % beim Halten); falsch beschriftete
+  Teilzeiträume der Messung korrigiert („2022–26“ begann tatsächlich 2021).
 
 ## 1.5.0 – 02.12.2026
 - **Neue Risikostufe „Turbo (max. Rendite)“:** gestreuter Korb (Welt, Schwellenländer, Nasdaq-100, Gold, Anleihen, Bitcoin, Ether), Supertrend je Wert, Hebel 2x nur im Aufwärtstrend, Gewinnsicherung 30 %. Gemessen 2018–2026: 32,8 % pro Jahr bei −30 % größtem Einbruch (Halten desselben Korbs: 16,7 %, −40 %); +20 % innerhalb von 3 Monaten in rund einem Drittel der Zeiträume erreicht. Keine Garantie.
 - **Bekannte Strategien:** Dual Momentum, Accelerating Momentum, Turtle, MACD+Trendfilter, Connors RSI(2), Supertrend, Time-Series Momentum, gehebelter Trend.
-- Messung über 10–17 Märkte und Zeiträume inkl. Gegenproben in zwei Hälften und Monte-Carlo-Simulation (README Abschnitt 2d).
+- Messung über 10–17 Märkte und Zeiträume inkl. Gegenproben in Teilzeiträumen und Monte-Carlo-Simulation (README Abschnitt 2d).
 - **Fehler behoben:** Wartende Aufträge zur Xetra-Eröffnung gingen verloren, solange Yahoo noch den Vortageskurs lieferte – sie warten jetzt auf einen aktuellen Kurs.
 - IBKR/Alpaca: klare Meldung, wenn Krypto-Werte ausgewählt sind (dort nicht handelbar).
 

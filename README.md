@@ -161,7 +161,7 @@ Was geändert wurde:
 
 **Gegenprobe nur 2022–2026** (mit dem Krypto-Crash 2022, gleiche Bedingungen): Turbo 11,7 % pro Jahr bei −27 % größtem Einbruch, Halten desselben Korbs 8,1 % bei −30 %; +20 % nach 3 Monaten nur noch in 13 % der Zeiträume (Halten 4 %). In der Live-Simulation über den echten Programmablauf (`research/replay.py`, Tag für Tag mit Verzögerung, Gebühren und Zinsen) wurden aus 10.000 € von Januar 2022 bis November 2026 rund 20.000 €. Die hohen Zahlen der ganzen Periode stammen also stark aus dem Boom 2020/21.
 
-Über 2018–2026 erreichte Turbo das 20-%-Ziel in gut **jedem dritten Quartal** zwischendurch und in gut **jedem fünften Quartal** am Ende – in **jedem dritten Quartal steht ein Verlust**. Beide Hälften des Zeitraums waren besser als Halten (2018–21: 56 % gegenüber 28 % pro Jahr, 2022–26: 23 % gegenüber 15 % pro Jahr). Die Monte-Carlo-Simulation (10.000 zufällig zusammengesetzte 3-Monats-Verläufe aus echten Tagesrenditen) bestätigt die Größenordnung.
+Über 2018–2026 erreichte Turbo das 20-%-Ziel in gut **jedem dritten Quartal** zwischendurch und in gut **jedem fünften Quartal** am Ende – in **jedem dritten Quartal steht ein Verlust**. Beide Teilzeiträume waren besser als Halten (2018–2021: 56 % gegenüber 28 % pro Jahr; 2021–2026: 23 % gegenüber 15 %; ganz ohne 2021, also 2022–2026: 11,7 % gegenüber 8,1 %). Die Monte-Carlo-Simulation (10.000 zufällig zusammengesetzte 3-Monats-Verläufe aus echten Tagesrenditen) bestätigt die Größenordnung.
 
 **Wichtige Einschränkungen:**
 - Der Zeitraum enthält den Krypto-Boom 2020/21; ohne Krypto wäre Turbo deutlich schwächer.
@@ -380,7 +380,7 @@ Zum Vergleich auf denselben Körben:
 | Halten | 15,6 % | −48 % |
 | Supertrend ohne Hebel | 16,5 % | −27 % |
 
-**Gegenprobe in zwei Hälften:** Supertrend 2x schlug Halten in **allen** sechs Hälften (Turbo-Korb, Stufe „Auch mal Risiko“, Offensiv-Mix; jeweils frühe und späte Hälfte). Mit Gewinnsicherung 30 % sank der Ø größte Einbruch von −34 % auf −29 % bei gleicher Rendite.
+**Gegenprobe in Teilzeiträumen:** Supertrend 2x schlug Halten in **allen** sechs Teilzeiträumen (Turbo-Korb und Stufe „Auch mal Risiko“ jeweils 2018–2021 und 2021–2026, Offensiv-Mix 2014–2019 und 2019–2026; die Teilzeiträume überlappen um ein Jahr, damit die Trendlinie Vorlauf hat). Ohne jede Überlappung, nur 2022–2026, lag Turbo bei 11,7 % gegenüber 8,1 % beim Halten. Mit Gewinnsicherung 30 % sank der Ø größte Einbruch von −34 % auf −29 % bei gleicher Rendite.
 
 **Gegenprobe ohne Streuung:** Auf einzelnen Aktienindizes war Supertrend schlechter als Halten (S&P 500: 2–4 % statt 6 %). Bitcoin allein mit 2x Hebel hatte −86 % Einbruch. Turbo funktioniert also nur als **gestreuter Korb**.
 
