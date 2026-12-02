@@ -13,6 +13,7 @@ Mit diesen Skripten entstehen alle Zahlen in der Haupt-README (Abschnitte 2b und
 | `turbo.py` | Ziel „+20 % in 1–3 Monaten“: Anteil der 1-/3-Monats-Zeiträume ≥ +20 % bzw. ≤ −20 % | `python research\turbo.py research\data "preset;buy_hold" "P:turbo"` |
 | `mc.py` | Turbo vs. Halten: +20 % irgendwann erreicht, Monte-Carlo mit Monatsblöcken | `python research\mc.py research\data` |
 | `replay.py` | **Live-Simulation** über den echten Live-Ablauf: Tag für Tag mit Yahoo-Verzögerung, Wochenenden, Sparplan, Berichten, optional Neustart; prüft Kassenbuch, Fehler, hängende Aufträge | `python research\replay.py research\data turbo 2022-01-03 2026-11-30 --neustart --sparplan 100` |
+| `hebel_woche.py` | **Hebel bis 100x für eine Woche**: Totalverlust-Anteil, Median, Gewinnchance, beste Woche; immer long, Supertrend-Richtung oder „Hellseher“ (kennt die Richtung, obere Schranke); dazu Jahr für Jahr „jede Woche 10 € setzen“ | `python research\hebel_woche.py research\data 2018-01-01` |
 
 Schreibweise: `strategie:param=wert|lev=2,protection=0.3` (Hebel/Gewinnsicherung), `preset` = genau die Einstellung einer Risikostufe (`P:turbo`, `P:riskant` …).
 `turbo_lib.py` ist `turbo.py` ohne Hauptprogramm (für `mc.py`). Alle Ergebnisse sind Vergangenheit – keine Vorhersage.
