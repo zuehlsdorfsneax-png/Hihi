@@ -59,6 +59,8 @@ FEE_PROFILES: dict[str, FeeProfile] = {
                    pct=D("0.0005"), minimum=D("3.00")),
         FeeProfile("kraken", "Kraken Pro – 0,40 % je Auftrag (Krypto)", pct=D("0.004"),
                    note="Taker-Gebühr der untersten Stufe; Maker 0,25 %, bei mehr Monatsvolumen günstiger."),
+        FeeProfile("kraken_maker", "Kraken Pro – Limit (Maker) 0,25 % je Auftrag", pct=D("0.0025"),
+                   note="Nur wenn der Limit-Auftrag als Maker ausgeführt wird; sonst gilt 0,40 %."),
         FeeProfile("alpaca", "Alpaca – US-Aktien provisionsfrei",
                    note="Regulatorische Gebühren beim Verkauf nicht modelliert."),
     ]

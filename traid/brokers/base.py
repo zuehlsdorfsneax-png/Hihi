@@ -70,6 +70,15 @@ class Broker(ABC):
         """Kleinste handelbare Stückzahl für ``symbol`` (None = keine bekannte Grenze)."""
         return None
 
+    def financing_costs(self, since: datetime) -> Decimal | None:
+        """Tatsächlich berechnete Leih-/Margin-Gebühren seit ``since`` in der Kontowährung (None = unbekannt,
+        dann schätzt TRAID)."""
+        return None
+
+    def can_withdraw(self) -> bool | None:
+        """Darf der API-Schlüssel Geld auszahlen? (None = nicht prüfbar)"""
+        return None
+
     def short_positions(self) -> dict[str, Decimal] | None:
         """Short-Positionen getrennt von Spot-Beständen (Symbol -> Menge, positiv). None = der Broker meldet nur
         Netto-Positionen (Short = negative Menge), z. B. IBKR, Alpaca, Simulator."""

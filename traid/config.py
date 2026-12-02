@@ -133,6 +133,8 @@ class TaxConfig:
     partial_exemption: bool = True       # Teilfreistellung Aktien-ETFs 30 %
     #: Krypto/Gold: Verkauf mit Gewinn kurz vor Ablauf der 1-Jahres-Frist aufschieben (danach steuerfrei)
     hold_for_tax_free: bool = False
+    #: Persönlicher Steuersatz (inkl. Soli) für Krypto/Gold-Gewinne unter 1 Jahr Haltedauer – Freigrenze 1.000 €/Jahr
+    personal_rate: float = 0.30
 
 
 @dataclass
@@ -160,6 +162,11 @@ class ExtrasConfig:
     tray: bool = True                    # Symbol im Infobereich (Windows)
     compare: list = field(default_factory=list)   # zusätzliche Testdepots: Schlüssel aus RISK_PRESETS
     kraken_pair_quote: str = "EUR"
+    #: Kraken: Strategie-Aufträge erst als Limit zum besten Kurs (Maker 0,25 % statt 0,40 %), Rest nach Wartezeit Market
+    kraken_maker_first: bool = True
+    kraken_maker_wait_s: int = 300
+    #: Windows-Ruhezustand verhindern, solange ein Lauf aktiv ist (Bildschirm darf ausgehen)
+    keep_awake: bool = True
 
 
 #: Anlageklassen zum Ankreuzen – von sehr sicher bis sehr riskant (Yahoo-Symbole, Xetra/EUR)

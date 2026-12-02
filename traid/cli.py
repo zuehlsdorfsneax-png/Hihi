@@ -347,6 +347,8 @@ def cmd_selftest(args) -> int:
         return f"numpy {numpy.__version__}, matplotlib {matplotlib.__version__}, sklearn {sklearn.__version__}"
 
     def gui():
+        if not sys.platform.startswith("win") and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+            return "übersprungen – kein Bildschirm (Serverbetrieb, docs/SERVER.md)"
         import tkinter as tk
         from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg  # noqa: F401
         root = tk.Tk()

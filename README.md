@@ -153,6 +153,39 @@ Was geändert wurde:
 - Beides steht im Kassenbuch. Auch das Fortsetzen nach einem Absturz rechnet es korrekt nach.
 - **Budget-Deckel bei Broker-Konten:** Das bisherige Ergebnis von TRAID wird dauerhaft gespeichert (je Broker und Konto-Art). Ein Neustart „vergisst“ also keine Verluste. Anzeigen und zurücksetzen: *Einstellungen → Echtes Geld / Broker verbinden*.
 
+### Neu in Version 1.8: günstiger handeln, Probehandel, Abgleich, Dauerbetrieb
+
+**Download:** [TRAID-Setup.exe](https://github.com/zuehlsdorfsneax-png/Hihi/releases/latest/download/TRAID-Setup.exe) – der Link zeigt immer auf die neueste Version (Abschnitt „Download“ ganz oben).
+
+**Für echtes Geld (Kraken):**
+- **Limit zuerst – geringere Gebühr:** TRAID stellt Strategie-Aufträge erst als Limit zum besten Kurs ins Orderbuch. Das kostet 0,25 % Gebühr („Maker“) statt 0,40 %. Ist nach 5 Minuten nicht alles ausgeführt, geht der Rest als normaler Market-Auftrag. Not-Aus, Glattstellen und Stop gehen immer sofort.
+  - Gemessen (Krypto 2014–2026): bestenfalls 59,3 % statt 57,0 % pro Jahr, wenn alles als Maker ausgeführt wird.
+  - In der Praxis wird es etwas weniger, weil nicht jedes Limit zum Zug kommt.
+  - Abschaltbar unter *Einstellungen → Extras*.
+- **Probehandel per Knopf** (*Echtes Geld / Broker verbinden*): TRAID kauft die kleinste erlaubte Menge (ca. 3–4 €), verkauft sie sofort wieder und zeigt Kurse, Gebühren und Ergebnis an. Damit prüfst du die ganze Kette mit deinem Konto für wenige Cent. Vorher musst du „ECHTGELD“ eintippen und deine PIN eingeben.
+- **Schlüssel-Check:** „Verbindung testen“ warnt deutlich, wenn dein Kraken-Schlüssel **Geld auszahlen** darf. Das prüft TRAID mit einer reinen Leseabfrage; es wird nichts ausgezahlt.
+- **Echte Leihgebühren:** Für Shorts holt TRAID die tatsächlichen Rollover-Gebühren aus dem Kraken-Kontobuch statt sie zu schätzen. Dafür braucht der Schlüssel zusätzlich das Recht „Ledger-Einträge abfragen“; ohne dieses Recht schätzt TRAID weiter.
+- **Täglicher Abgleich:** Wurde eine TRAID-Position außerhalb von TRAID geschlossen (von Hand oder durch eine Zwangsschließung bei Kraken), übernimmt TRAID den Kontostand. Du bekommst eine Warnung, und TRAID versucht nicht, einen Short „einzudecken“, den es nicht mehr gibt.
+
+**Dauerbetrieb:**
+- TRAID verhindert den Windows-Ruhezustand, solange ein Lauf aktiv ist (abschaltbar).
+- Nach einem Internet-Ausfall pausiert TRAID wie bisher nach 5 Fehlern. Jetzt **macht es von selbst weiter**, sobald Kurse und Broker wieder antworten. Eine Pause von Hand bleibt bestehen.
+- Neue Anleitung [docs/SERVER.md](docs/SERVER.md): TRAID auf einem kleinen Linux-Server (ca. 4–6 € im Monat) als Dienst betreiben, mit Not-Aus und IP-Sperre für den Kraken-Schlüssel. Der Selbsttest läuft dort ohne Bildschirm.
+
+**Steuern:** Krypto- und Gold-Gewinne mit weniger als 1 Jahr Haltedauer rechnet TRAID jetzt mit deinem **persönlichen Steuersatz** ein (Standard 30 %, einstellbar unter *Einstellungen → Sparplan und Steuern*, Freigrenze 1.000 € im Jahr). Vorher fehlten sie in der Schätzung. „Nach Steuern ≈ …“ steht jetzt direkt in der großen Gewinnzeile der Übersicht.
+
+**Vorwärtstest im Monatsbericht:** Jeder Monatsbericht rechnet dieselbe Strategie mit denselben Kursen als Simulation nach und zeigt die Abweichung. Kleine Abweichungen sind normal. Weicht es über Monate deutlich ab, stimmt etwas nicht. Erst wenn es über Monate passt, lohnt mehr Echtgeld. Gegenprobe in der Live-Simulation, Januar–Juli 2025:
+- Krypto: höchstens 0,6 Prozentpunkte Abweichung im Monat.
+- Turbo: höchstens 2 Prozentpunkte (Xetra-Kurse kommen verzögert).
+
+**Gemessen und nicht übernommen:**
+
+| Idee | Ergebnis (Ø pro Jahr) | Entscheidung |
+|---|---|---|
+| Mehrere Trendlinien kombinieren | Krypto 43–50 % statt 57 %, Turbo 25–29 % statt 30,5 %, Riskant 11–12 % statt 14,3 % | verworfen |
+| Positionsgröße nach Marktunruhe | weniger Einbruch, aber z. B. Krypto 43–52 % statt 57 % | verworfen |
+| Zinsen auf ungenutztes Geld (2 %) | +1,1 bis +1,5 Punkte | kein Automatismus: Kraken zahlt keinen Euro-Zins; IBKR zahlt auf größere Guthaben (ab ca. 10.000 €) automatisch; kleinere Beträge parken kostet mehr Gebühr als es bringt. Im Testbetrieb einstellbar („Guthabenzins“). |
+
 ### Neu in Version 1.7: Short (auf fallende Kurse) – auch mit echtem Geld über Kraken
 
 **Einschalten:** *Einstellungen → Risiko* bzw. im Assistenten „Auf fallende Kurse setzen (Short)“ ankreuzen.
@@ -568,8 +601,8 @@ Voraussetzungen: eigenes Depot bei einem Broker mit offizieller Handels-API, in 
 Hinweis: Der IBKR-Adapter folgt der dokumentierten `ib_async`-API. Er konnte ohne IBKR-Zugang nur mit Testattrappen geprüft werden. **Unbedingt zuerst mit dem Papierkonto testen.** Kurse kommen standardmäßig von Yahoo (~15 Min. verzögert). Ab 1.4 kann TRAID die Kurse direkt von IBKR beziehen (*Kursquelle: Interactive Brokers*, Marktdaten-Abo für Xetra nötig). TRAID übersetzt Symbole automatisch: `EUNL.DE` → `EUNL` an Xetra (`IBIS`, bei ETFs auch `IBIS2`).
 
 ### Kraken (Krypto, echtes Geld)
-1. Kraken-Konto mit verifizierter Identität. Unter *Einstellungen → API* einen Schlüssel erzeugen: Guthaben abfragen, Aufträge und Trades abfragen, Aufträge erstellen/ändern, Aufträge stornieren. **Kein** Auszahlungsrecht.
-2. In TRAID *Echtes Geld / Broker verbinden → Kraken*, Schlüssel eintragen, Budget-Deckel und max. Orderwert setzen, „Verbindung testen“ (liest nur Guthaben).
+1. Kraken-Konto mit verifizierter Identität und 2-Faktor-Anmeldung. Unter *Einstellungen → API* einen Schlüssel erzeugen: Guthaben abfragen, Aufträge und Trades abfragen, Aufträge erstellen/ändern, Aufträge stornieren, optional Ledger-Einträge abfragen (echte Short-Leihgebühren). **Kein** Auszahlungsrecht. Mehr Schutz: eine IP-Sperre (nur deine Adresse, ideal mit Server, `docs/SERVER.md`) und ein Ablaufdatum für den Schlüssel.
+2. In TRAID *Echtes Geld / Broker verbinden → Kraken*, Schlüssel eintragen, Budget-Deckel und max. Orderwert setzen, „Verbindung testen“ (liest nur Guthaben und warnt, falls der Schlüssel auszahlen darf), dann „Testauftrag prüfen“ und als ersten echten Test „Probehandel“ (ca. 4 € kaufen und sofort verkaufen).
 3. Kraken hat kein Demokonto: vorher im Testbetrieb mit Krypto-Häkchen üben. TRAID handelt dort nur Krypto in Euro (BTC-EUR, ETH-EUR …), ohne Hebel, rund um die Uhr; mit „Auf fallende Kurse setzen“ auch Short über Kraken-Margin (Konto muss dafür freigeschaltet sein, s. „Neu in Version 1.7“). Mindestmengen von Kraken (z. B. 0,00005 BTC) werden vor dem Senden geprüft.
 4. Hinweis: Die Kraken-Anbindung folgt der offiziellen REST-Dokumentation (Signatur gegen das Beispiel der Doku geprüft). Ohne Kraken-Konto konnte sie nur mit nachgebildeten Antworten getestet werden – **erst mit einem kleinen Budget-Deckel beginnen.**
 

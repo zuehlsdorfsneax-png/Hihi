@@ -443,6 +443,9 @@ class SettingsView(View):
                                                            "was bei anderen Banken schon genutzt wird", width=10)
         combo(f, fr, "tax_church", "Kirchensteuer", list(CHURCH.values()), width=22)
         check(f, fr, "tax_partial", "Teilfreistellung", "30 % der Erträge aus Aktien-ETFs steuerfrei (gesetzlich)")
+        entry(f, fr, "tax_personal", "Persönlicher Steuersatz (%)", "für Krypto/Gold-Gewinne unter 1 Jahr Haltedauer "
+                                                                   "(Grenzsteuersatz inkl. Soli, meist 25–45 %); "
+                                                                   "Freigrenze 1.000 € im Jahr", width=6)
         check(f, fr, "tax_hold", "Haltefrist abwarten", "Krypto/Gold mit Gewinn erst nach 1 Jahr verkaufen (dann "
                                                         "steuerfrei), außer der Kurs fällt unter den Einstand")
 
@@ -491,6 +494,10 @@ class SettingsView(View):
         f.add("Updates", upd)
         check(f, fr, "ex_tray", "Symbol neben der Uhr", "Beim Schließen im Infobereich weiterlaufen (Windows; Neustart "
                                                         "von TRAID nötig)")
+        check(f, fr, "ex_awake", "Ruhezustand verhindern", "Solange TRAID handelt, schläft der PC nicht ein "
+                                                           "(Bildschirm darf ausgehen) – wichtig für Krypto rund um die Uhr")
+        check(f, fr, "ex_maker", "Kraken: Limit zuerst", "Erst Limit zum besten Kurs (Gebühr 0,25 % statt 0,40 %), "
+                                                         "Rest nach 5 Minuten als Market; Not-Aus immer sofort")
         comp = ttk.Frame(fr, style="Inner.TFrame")
         for key, preset in RISK_PRESETS.items():
             self.v[f"cmp_{key}"] = tk.BooleanVar()
@@ -627,6 +634,7 @@ class SettingsView(View):
         v["tax_church"].set(CHURCH.get(round(c.tax.church_rate, 2), CHURCH[0.0]))
         v["tax_partial"].set(c.tax.partial_exemption)
         v["tax_hold"].set(c.tax.hold_for_tax_free)
+        v["tax_personal"].set(f"{c.tax.personal_rate * 100:g}".replace(".", ","))
         v["nt_channel"].set(NOTIFY_LABELS.get(c.notify.channel, NOTIFY_LABELS[""]))
         v["nt_server"].set(c.notify.ntfy_server)
         v["nt_topic"].set(c.notify.ntfy_topic)
@@ -636,6 +644,8 @@ class SettingsView(View):
         v["nt_daily"].set(c.notify.daily_report)
         v["ex_update"].set(c.extras.update_check)
         v["ex_tray"].set(c.extras.tray)
+        v["ex_awake"].set(c.extras.keep_awake)
+        v["ex_maker"].set(c.extras.kraken_maker_first)
         for key in RISK_PRESETS:
             v[f"cmp_{key}"].set(key in c.extras.compare)
         self._update_key_info()
@@ -669,6 +679,7 @@ class SettingsView(View):
         c.tax.church_rate = next(k for k, label in CHURCH.items() if label == v["tax_church"].get())
         c.tax.partial_exemption = bool(v["tax_partial"].get())
         c.tax.hold_for_tax_free = bool(v["tax_hold"].get())
+        c.tax.personal_rate = min(max(num("tax_personal"), 0.0), 60.0) / 100
         c.notify.channel = _inv(NOTIFY_LABELS, v["nt_channel"].get())
         c.notify.ntfy_server = v["nt_server"].get().strip() or "https://ntfy.sh"
         c.notify.ntfy_topic = v["nt_topic"].get().strip()
@@ -678,6 +689,8 @@ class SettingsView(View):
         c.notify.daily_report = bool(v["nt_daily"].get())
         c.extras.update_check = bool(v["ex_update"].get())
         c.extras.tray = bool(v["ex_tray"].get())
+        c.extras.keep_awake = bool(v["ex_awake"].get())
+        c.extras.kraken_maker_first = bool(v["ex_maker"].get())
         c.extras.compare = [k for k in RISK_PRESETS if v[f"cmp_{k}"].get()]
         c.mode = _inv(MODE_LABELS, v["mode"].get())
         c.broker = _inv(BROKER_LABELS, v["broker"].get())

@@ -253,10 +253,14 @@ def render_html(a: dict) -> str:
                     f"{fmt_money(y.pauschbetrag_genutzt, ccy)} · steuerpflichtig: {fmt_money(y.steuerpflichtig, ccy)}"
                     f"</li><li>Abgeltungsteuer + Soli{' + Kirchensteuer' if y.kirchensteuer else ''}: "
                     f"<b>{fmt_money(y.steuer, ccy)}</b></li>"
+                    + (f"<li>Krypto/Gold unter 1 Jahr: {fmt_money(y.privat_kurzfristig, ccy, True)} → persönliche Steuer "
+                       f"ca. <b>{fmt_money(y.privat_steuer, ccy)}</b> (Freigrenze 1.000 €)</li>"
+                       if y.privat_kurzfristig else "")
                     + (f"<li>Bei Verkauf aller Werte zusätzlich ca. {fmt_money(a['tax'].latent, ccy)}</li>"
                        if a["tax"].latent else "")
                     + "</ul><p class='muted small'>Keine Steuerberatung. Maßgeblich ist die Jahressteuerbescheinigung "
                       "des Brokers.</p>")
+    tax_html = forward_html(a) + tax_html
     table_rows = "".join(f"<tr><td>{ts.astimezone(ZoneInfo(tz)):%d.%m.%Y %H:%M}</td>"
                          f"<td class='num'>{fmt_money(v, ccy)}</td></tr>" for ts, v in a["curve"][-400:])
     return TEMPLATE.format(
@@ -266,11 +270,40 @@ def render_html(a: dict) -> str:
         written=f"{datetime.now():%d.%m.%Y %H:%M}", run=e(a["run_id"]))
 
 
+def forward_verdict(live: float, sim: float) -> tuple[float, str]:
+    """Abweichung echt gegen Simulation in Prozentpunkten und kurze Bewertung."""
+    diff = (live - sim) * 100
+    if abs(diff) <= 1.0:
+        return diff, "passt gut"
+    if abs(diff) <= 3.0:
+        return diff, "kleine Abweichung (normal)"
+    return diff, "deutliche Abweichung – bitte prüfen"
+
+
+def forward_html(a: dict) -> str:
+    """Abschnitt „Vorwärtstest“ im Monatsbericht: echter Lauf gegen Simulation derselben Strategie im selben Monat."""
+    fw = a.get("forward")
+    if not fw or a.get("return") is None:
+        return ""
+    live, sim = float(a["return"]), float(fw["sim_return"])
+    diff, verdict = forward_verdict(live, sim)
+    icon = "✅" if abs(diff) <= 3 else "⚠️"
+    return ("<h2>Vorwärtstest: echt gegen Simulation</h2><ul>"
+            f"<li>Dieser Lauf im Monat: <b>{fmt_pct(live, True)}</b></li>"
+            f"<li>Simulation derselben Strategie mit denselben Kursen: <b>{fmt_pct(sim, True)}</b></li>"
+            f"<li>{icon} Abweichung {diff:+.1f} Prozentpunkte – {html.escape(verdict)}</li></ul>"
+            "<p class='muted small'>Kleine Abweichungen sind normal: Ausführungszeitpunkt und -kurs, Gebühren "
+            "(Limit/Maker statt Market), Kursverzögerung, Neustarts, Mindestmengen. Weicht es über mehrere Monate "
+            "deutlich ab, stimmt etwas nicht (Diagnosepaket senden). Erst wenn es über Monate passt, das "
+            "Echtgeld-Budget erhöhen.</p>")
+
+
 def write_period_report(store, run_id: str, cfg, kind: str, day: date, snapshot=None,
-                        tz: str = "Europe/Berlin") -> tuple[Path, dict]:
+                        tz: str = "Europe/Berlin", forward: dict | None = None) -> tuple[Path, dict]:
     if kind not in ("woche", "monat"):
         raise ValueError("kind muss 'woche' oder 'monat' sein")
     a = analyze_period(store, run_id, cfg, kind, day, snapshot, tz)
+    a["forward"] = forward
     path = reports_dir(run_id) / f"{a['name']}.html"
     path.write_text(render_html(a), encoding="utf-8")
     return path, a

@@ -57,6 +57,21 @@ Sortiert nach erwartetem Nutzen. Jede Idee wird gemessen und nur übernommen, we
 | 8 | ✅ IBKR: Krypto über Xetra-ETNs (VBTC.DE, ZETH.DE) |
 | + | ✅ Echtgeld ab 10 € über Kraken, nur eigene Bestände, Testauftrag ohne Ausführung |
 
+**Stand Version 1.8.0 (03.12.2026)** – Liste „Was kann man noch verbessern“ abgearbeitet:
+
+| Punkt | Ergebnis |
+|---|---|
+| A Kraken Limit zuerst (Maker 0,25 %) | ✅ eingebaut – bis +2,3 Punkte p. a. bei Krypto |
+| B Mehrere Trendlinien kombinieren | ❌ verworfen – überall schlechter |
+| C Positionsgröße nach Marktunruhe | ❌ verworfen – weniger Einbruch, deutlich weniger Rendite |
+| D Zinsen auf ungenutztes Geld | ℹ️ +1,1–1,5 Punkte bei 2 % Zins; kein Automatismus (Kraken ohne Euro-Zins, IBKR zahlt ab ca. 10.000 € selbst) |
+| E Probehandel per Knopf | ✅ eingebaut – **dein erster Echtgeld-Test (Phase 1)** |
+| F Echte Kraken-Kosten, täglicher Abgleich | ✅ eingebaut |
+| G Dauerbetrieb (Ruhezustand, automatisch weiter, Server) | ✅ eingebaut, `docs/SERVER.md` |
+| H Schlüssel-Sicherheit | ✅ Auszahlrecht-Warnung, Hinweise IP-Sperre/Ablaufdatum/2FA |
+| I Vorwärtstest-Bericht | ✅ jeder Monatsbericht – **Phase 3 läuft damit automatisch** |
+| J Ergebnis nach Steuern | ✅ inkl. Krypto/Gold unter 1 Jahr zum persönlichen Satz |
+
 Hebel 100x für eine Woche (`research/hebel_woche.py`): Bitcoin in 9 von 10 Wochen Totalverlust, auch mit perfekter Richtungsvorhersage in 78 %. Nicht eingebaut.
 
 Bewusst **nicht** weiterverfolgt (gemessen schlechter): Daytrading und kurzfristige Regeln nach Kosten, KI-Modelle (logistische Regression, Gradient Boosting), Hebel ohne Trendfilter, Halten mit 2-fachem Hebel.

@@ -85,6 +85,10 @@ def run(setname, symbols, market, start, spec):
     cfg.risk.max_drawdown_pct = 1.0; cfg.risk.max_daily_loss_pct = 1.0; cfg.risk.max_orders_per_day = 1000
     if ov.pop("kraken", 0):
         cfg.fee_profile = "kraken"
+    if ov.pop("maker", 0):
+        cfg.fee_profile = "kraken_maker"
+    if "cash" in ov:
+        cfg.financing.cash_rate_pa = ov.pop("cash")
     if "margin" in ov:
         cfg.financing.margin_rate_pa = ov.pop("margin")
     if "borrow" in ov:

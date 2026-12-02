@@ -88,7 +88,11 @@ class ConnectDialog(tk.Toplevel):
         self.test_btn.pack(side="left")
         self.order_btn = ttk.Button(btns, text="Testauftrag prüfen (wird NICHT ausgeführt)", command=self._test_order)
         self.order_btn.pack(side="left", padx=(8, 0))
-        ttk.Button(btns, text="Ergebnis zurücksetzen", command=self._reset_budget).pack(side="left", padx=8)
+        btns2 = ttk.Frame(body, style="Inner.TFrame")
+        btns2.pack(anchor="w", pady=(0, 6))
+        self.trial_btn = ttk.Button(btns2, text="Probehandel (echtes Geld, ca. 4 €)", command=self._trial)
+        self.trial_btn.pack(side="left")
+        ttk.Button(btns2, text="Ergebnis zurücksetzen", command=self._reset_budget).pack(side="left", padx=8)
         self.result_box = tk.Text(body, height=6, wrap="word", borderwidth=0, highlightthickness=0, padx=10, pady=8,
                                   bg=app.pal["bg"], fg=app.pal["fg"], font=ui_font(10))
         self.result_box.pack(fill="both", expand=True)
@@ -138,7 +142,9 @@ class ConnectDialog(tk.Toplevel):
             ttk.Label(self.specific, style="Muted.TLabel", wraplength=740, justify="left", text=(
                 "Kraken hat KEIN Demokonto – zum Üben den Testbetrieb mit virtuellem Geld nutzen. Schlüssel unter "
                 "Kraken → Einstellungen → API erzeugen mit: Guthaben abfragen, Aufträge/Trades abfragen, Aufträge "
-                "erstellen und stornieren. NIEMALS „Auszahlen“ erlauben. TRAID handelt dort nur Krypto (BTC-EUR, "
+                "erstellen und stornieren, optional „Ledger-Einträge abfragen“ (echte Short-Leihgebühren). NIEMALS "
+                "„Auszahlen“ erlauben – „Verbindung testen“ prüft das. Mehr Schutz: beim Schlüssel eine IP-Sperre "
+                "(nur deine Adresse) und ein Ablaufdatum setzen, das Kraken-Konto mit 2-Faktor-Anmeldung sichern. TRAID handelt dort nur Krypto (BTC-EUR, "
                 "ETH-EUR …), ohne Hebel, rund um die Uhr, mit der Supertrend-Regel (gemessen deutlich besser als "
                 "Halten). Start mit 10 €: Kraken verlangt je Auftrag ca. 3–4 € Mindestmenge – 10 € reichen für "
                 "Bitcoin und Ether. Gebühr 0,40 % je Auftrag.\n"
@@ -243,6 +249,12 @@ class ConnectDialog(tk.Toplevel):
             if r.get("too_small"):
                 mins += (f"\n⚠ Budget zu klein für {', '.join(r['too_small'])} (je Wert {fmt_money(r['per_symbol'], ccy)}) – "
                          "Budget erhöhen oder weniger Werte ankreuzen.")
+        if r.get("can_withdraw") is True:
+            mins += ("\n\n⚠ ACHTUNG: Dieser API-Schlüssel darf GELD AUSZAHLEN. Bitte bei Kraken unter Einstellungen → API "
+                     "das Recht „Auszahlen/Withdraw“ entfernen oder einen neuen Schlüssel ohne dieses Recht anlegen. "
+                     "TRAID braucht es nie – gestohlen könnte damit jemand dein Guthaben abziehen.")
+        elif r.get("can_withdraw") is False:
+            mins += "\n✔ Schlüssel ohne Auszahlungsrecht (gut so)."
         self._say(f"✔ Verbunden mit {r['broker'].upper()} – Konto {r['account']} – {kind}{mins}\n\n"
                   f"Depotwert:  {fmt_money(r['equity'], ccy)}\nCash:       {fmt_money(r['cash'], ccy)}\n"
                   f"Kaufkraft:  {fmt_money(r['buying_power'], ccy)}\nPositionen: {r['positions']}\n\n"
@@ -262,6 +274,39 @@ class ConnectDialog(tk.Toplevel):
         def work():
             ok, msg = self.app.controller.test_order(cfg)
             self.after(0, lambda: self._order_result(ok, msg))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _trial(self):
+        if self.v_broker.get() != "kraken":
+            self._say("Probehandel gibt es nur für Kraken (dort ab ca. 3 € möglich). Für IBKR das Demokonto nutzen.",
+                      "muted")
+            return
+        try:
+            cfg = self._collect()
+        except ValueError as exc:
+            self._say(f"Ungültige Eingabe: {exc}", "neg")
+            return
+        from tkinter import simpledialog
+        from ..engine import LIVE_CONFIRM_WORD
+        from .pin_dialog import require_pin
+        word = simpledialog.askstring(
+            "Probehandel mit ECHTEM Geld",
+            "TRAID kauft bei Kraken die kleinste erlaubte Menge (ca. 3–4 €) und verkauft sie sofort wieder.\n"
+            "Kosten: ca. 0,03 € Gebühren plus die kleine Kursdifferenz.\n\n"
+            f"Zum Bestätigen {LIVE_CONFIRM_WORD} eintippen:", parent=self)
+        if (word or "").strip() != LIVE_CONFIRM_WORD:
+            self._say("Probehandel abgebrochen – nichts gekauft.", "muted")
+            return
+        if not require_pin(self, self.app.pal, "Probehandel mit echtem Geld"):
+            self._say("Probehandel abgebrochen – PIN nicht bestätigt.", "muted")
+            return
+        self.trial_btn.state(["disabled"])
+        self._say("Probehandel läuft … (Kauf, warten auf Ausführung, Verkauf – bis zu 3 Minuten)", "muted")
+
+        def work():
+            ok, msg = self.app.controller.trial_trade(cfg)
+            self.after(0, lambda: (self.trial_btn.state(["!disabled"]), self._say(("✔ " if ok else "✖ ") + msg,
+                                                                                    "pos" if ok else "neg")))
         threading.Thread(target=work, daemon=True).start()
 
     def _order_result(self, ok: bool, msg: str):

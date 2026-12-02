@@ -276,6 +276,11 @@ def _close_days_ago(bars, days: int) -> float | None:
     return float(bars[lo].close)
 
 
+#: Linien-Sätze für ``ens`` (ATR-Länge, ATR-Vielfaches)
+ENSEMBLES = {1: ((10, 2.0), (10, 3.0), (10, 4.0)), 2: ((5, 3.0), (10, 3.0), (20, 3.0)),
+             3: ((10, 3.0), (20, 3.0), (40, 3.0))}
+
+
 class Supertrend(Strategy):
     key = "supertrend"
     title = "Supertrend (ATR-Nachlaufstopp)"
@@ -290,6 +295,9 @@ class Supertrend(Strategy):
         Param("short_size", 1.0, "Short: Anteil der vollen Position", 0.1, 1.0),
         Param("short_mom", 0, "Short nur, wenn der Kurs unter dem von vor N Tagen liegt (0 = immer)", 0, 730),
         Param("short_crypto", 0, "Short nur bei Krypto (1 = Aktien/ETFs nie short)", 0, 1),
+        Param("ens", 0, "Mehrere Linien kombinieren (0 = aus, 1 = ATR×2/3/4, 2 = Länge 5/10/20, 3 = Länge 10/20/40)",
+              0, 3),
+        Param("vol_target", 0.0, "Ziel-Schwankung p. a. (0 = aus; z. B. 0,6 = Position kleiner, wenn wilder)", 0.0, 3.0),
     )
 
     def _two_lines(self) -> bool:
@@ -298,7 +306,8 @@ class Supertrend(Strategy):
     @property
     def warmup_bars(self) -> int:
         # Die Nachlauf-Linie hängt vom Verlauf ab: genug Vorlauf, damit sie nach einem Neustart gleich aussieht
-        n = max(int(self.params["atr"]), int(self.params["short_atr"]))
+        n = max(int(self.params["atr"]), int(self.params["short_atr"]),
+                *(en for en, _ in ENSEMBLES.get(int(self.params["ens"]), ())))
         mom_bars = int(int(self.params["short_mom"]) * 1.0) + 10 if int(self.params["short_mom"]) else 0
         return max(n * 12, 120, int(self.params["short_regime"]) + 10, mom_bars)
 
@@ -319,11 +328,25 @@ class Supertrend(Strategy):
                 short_trend, _, _ = _st_step(st, "s_", b, s_atr, sm)
             else:
                 short_trend = 1
+        ens = ENSEMBLES.get(int(self.params["ens"]))
+        ups = 0
+        for i, (en, em) in enumerate(ens or ()):
+            # alle Linien laufen ab dem ersten Balken mit (pfadabhängig, auch in der Aufwärmphase)
+            e_atr = _atr(bars, en) if len(bars) >= en + 2 else None
+            if e_atr is not None:
+                t_i, _, _ = _st_step(st, f"e{i}_", b, e_atr, em)
+                ups += t_i > 0
         st["count"] = st.get("count", 0) + 1
         if st["count"] < max(3 * n, 30):
             # Startwert „aufwärts“ ist willkürlich: erst nach genug Verlauf ist die Linie eindeutig
             # (gefunden: mit nur 15 Tagen Vorgeschichte meldete Bitcoin am 02.12.2026 „aufwärts“, mit 40+ „abwärts“)
             return Signal(None, "Aufwärmphase (Supertrend-Linie bildet sich)")
+        if ens:
+            if ups:
+                frac = ups / len(ens)
+                target, why = frac, f"Supertrend: {ups} von {len(ens)} Linien aufwärts"
+                return self._scaled(ctx, bars, target, why)
+            trend = -1                                   # alle Linien abwärts
         if trend > 0:
             target, why = 1.0, f"Supertrend aufwärts, Stopp {fl:.2f}"
         else:
@@ -340,6 +363,15 @@ class Supertrend(Strategy):
                     why += f", kein Short: Kurs nicht unter dem von vor {mom} Tagen"
                 else:
                     target = -float(self.params["short_size"])
+        return self._scaled(ctx, bars, target, why)
+
+    def _scaled(self, ctx: StrategyContext, bars, target: float, why: str) -> Signal:
+        vt = float(self.params["vol_target"])
+        if vt > 0 and target != 0:
+            vol = realized_vol(list(bars), 60, ctx.bars_per_year)
+            if vol and vol > vt:
+                target *= vt / vol
+                why += f", Größe {abs(target) * 100:.0f} % (Schwankung {vol * 100:.0f} % p. a.)"
         weight = None
         if int(self.params["inverse_vol"]) and ctx.universe and len(ctx.universe) > 1:
             inv = {}

@@ -301,7 +301,11 @@ def render_tax_lines(tax, year: int | None, ccy: str) -> list[str]:
                      f"Sonstige {fmt_money(y.verlust_sonst_rest, ccy)}")
     if y.privat_kurzfristig or y.privat_steuerfrei:
         lines.append(f"- Krypto/Gold: steuerfrei (> 1 Jahr gehalten) {fmt_money(y.privat_steuerfrei, ccy, True)}, "
-                     f"kurzfristig {fmt_money(y.privat_kurzfristig, ccy, True)} (persönlicher Steuersatz)")
+                     f"kurzfristig {fmt_money(y.privat_kurzfristig, ccy, True)} → persönliche Steuer ca. "
+                     f"**{fmt_money(y.privat_steuer, ccy)}**"
+                     + (" (unter 1.000 € Freigrenze: steuerfrei)" if 0 < y.privat_kurzfristig < 1000 else ""))
+    if y.privat_steuer:
+        lines.append(f"- Steuern gesamt {year}: **{fmt_money(y.gesamt, ccy)}**")
     return lines
 
 

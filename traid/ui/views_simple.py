@@ -37,7 +37,8 @@ class OverviewView(View):
         self.today = self._mini(top, "Heute", "Veränderung seit Handelsbeginn heute")
         self.invested = self._mini(top, "Investiert", "Anteil des Depots, der gerade in Wertpapieren steckt")
         self.costs = self._mini(top, "Kosten bisher", "Gebühren, Zinsen und Leihgebühren seit Start")
-        self.tax = self._mini(top, "Steuer (Schätzung)", "Abgeltungsteuer + Soli (+ Kirchensteuer) auf realisierte "
+        self.tax = self._mini(top, "Steuer (Schätzung)", "Abgeltungsteuer + Soli (+ Kirchensteuer) und Krypto/Gold "
+                                                       "unter 1 Jahr zum persönlichen Satz auf realisierte "
                                                        "Gewinne in diesem Jahr nach Sparerpauschbetrag, plus Steuer, "
                                                        "die beim Verkauf aller Werte heute anfiele. Keine "
                                                        "Steuerberatung – einstellbar unter Einstellungen.")
@@ -219,13 +220,13 @@ class OverviewView(View):
             self.tax.configure(text="aus" if not self.app.controller.cfg.tax.enabled else "–", fg=pal["muted"])
             return
         year = snap.ts.astimezone().year
-        due = result.year(year).steuer
+        due = result.year(year).gesamt
         total = due + result.latent
         self.tax.configure(text=fmt_money(total, snap.account.currency), fg=pal["fg"] if total else pal["muted"])
         a = snap.account
-        if a.net_pnl > 0:
+        if a.net_pnl > 0 and total > 0:
             after = a.net_pnl - total
-            self.sub.configure(text=self.sub.cget("text") + f" · nach Steuern ≈ {fmt_money(after, a.currency, True)}")
+            self.gain.configure(text=self.gain.cget("text") + f"  ·  nach Steuern ≈ {fmt_money(after, a.currency, True)}")
 
     def _render_holdings(self, snap):
         pal = self.app.pal

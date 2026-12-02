@@ -15,6 +15,10 @@ Wichtig
   sein Budget (effektiv 1x) – der Parameter 2 ist nur Krakens kleinste Margin-Stufe. Die Short-Position liegt
   getrennt von Spot-Beständen: eigene Bitcoin im Konto werden dafür nie verkauft. Voraussetzung: Konto für
   Margin freigeschaltet (Kraken prüft Wohnsitz und Verifizierung). Leihgebühr laut Kraken 0,01–0,02 % je 4 Stunden.
+* **Limit zuerst (Maker):** Strategie-Aufträge gehen erst als „post-only“-Limit zum besten Geld-/Briefkurs ins
+  Orderbuch (Maker-Gebühr 0,25 % statt 0,40 %). Ist nach der Wartezeit (Standard 5 Minuten) nicht alles
+  ausgeführt, storniert TRAID den Rest und schickt ihn als Market-Auftrag. Not-Aus, Glattstellen, Stop-Loss und
+  manuelle Aufträge gehen immer sofort als Market-Auftrag.
 * Aufträge werden nie automatisch wiederholt. Jeder trägt eine Kennung (``userref``); nach einem
   Netzfehler prüft TRAID, ob der Auftrag trotzdem angekommen ist, statt ihn doppelt zu senden.
 * Not-Aus verkauft nur die Werte, die TRAID verwaltet (Symbole aus den Einstellungen) – andere
@@ -30,7 +34,7 @@ import time
 import urllib.parse
 import zlib
 from datetime import datetime, timedelta, timezone
-from decimal import ROUND_DOWN, Decimal
+from decimal import ROUND_DOWN, ROUND_UP, Decimal
 
 from ..models import AccountSnapshot, Fill, Order, OrderStatus, OrderType, Position, Side
 from ..money import ZERO, D, cents
@@ -81,7 +85,8 @@ class KrakenBroker(Broker):
     min_notional = D("1")
 
     def __init__(self, key: str | None, secret: str | None, quote: str = "EUR", managed: list[str] | None = None,
-                 http: HttpClient | None = None, clock=None, allow_short: bool = False):
+                 http: HttpClient | None = None, clock=None, allow_short: bool = False, maker_first: bool = False,
+                 maker_wait_s: int = 300):
         if not key or not secret:
             raise BrokerError("Kraken: API-Schlüssel fehlen (Einstellungen → API-Schlüssel → Kraken)")
         self.key, self.secret = key, secret
@@ -89,6 +94,10 @@ class KrakenBroker(Broker):
         self.managed = [s for s in (managed or []) if "-" in s]
         self.allow_short = allow_short
         self._shorts: dict[str, Decimal] = {}
+        self.maker_first = maker_first
+        self.maker_wait = timedelta(seconds=max(int(maker_wait_s), 30))
+        #: Aufträge mit „Limit zuerst“: Phase, Frist und Ergebnis der bereits abgeschlossenen Teile
+        self._legs: dict[str, dict] = {}
         self.http = http or HttpClient(timeout=20, retries=2)
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self._nonce = 0
@@ -217,6 +226,52 @@ class KrakenBroker(Broker):
             out[symbol] = (qty + sgn * remaining, basis + sgn * cost)
         return out
 
+    def financing_costs(self, since: datetime) -> Decimal | None:
+        """Rollover-Gebühren (Margin) laut Kraken-Kontobuch seit ``since``. Braucht das Schlüsselrecht
+        „Ledger-Einträge abfragen“; fehlt es, gibt es None und TRAID schätzt die Leihgebühr."""
+        if not self.allow_short:
+            return None
+        total, offset, entries = ZERO, 0, {}
+        while True:
+            try:
+                result = self._private("Ledgers", {"type": "rollover", "start": int(since.timestamp()),
+                                                   "ofs": offset})
+            except BrokerError:
+                return None
+            page = result.get("ledger") or {}
+            entries.update(page)
+            offset += len(page)
+            if not page or offset >= int(result.get("count", 0) or 0) or offset > 5000:
+                break
+        prices: dict[str, Decimal] = {}
+        for entry in entries.values():
+            cost = D(entry.get("fee", "0")) + max(-D(entry.get("amount", "0")), ZERO)
+            if cost <= 0:
+                continue
+            asset = str(entry.get("asset", "")).upper()
+            if FIAT.get(asset) == self.quote:
+                total += cost
+                continue
+            symbol = asset_to_symbol(asset, self.quote)
+            if symbol is None:
+                continue
+            if symbol not in prices:
+                prices.update(self._prices([symbol]))
+            if symbol in prices:
+                total += cost * prices[symbol]
+        return cents(total)
+
+    def can_withdraw(self) -> bool | None:
+        """Kraken verlangt für „WithdrawMethods“ die Rechte Guthaben abfragen UND Auszahlen – nur lesend, es wird
+        nichts ausgezahlt. Klappt die Abfrage, darf der Schlüssel auszahlen (gefährlich)."""
+        try:
+            self._private("WithdrawMethods", {"asset": "XBT"})
+            return True
+        except BrokerError as exc:
+            if "Permission denied" in str(exc) or "Zugang verweigert" in str(exc):
+                return False
+            return None
+
     def short_positions(self) -> dict[str, Decimal] | None:
         """Margin-Shorts getrennt von Spot-Beständen – TRAID zählt sie nicht gegen eigene Bitcoin im Konto auf."""
         if not self.allow_short:
@@ -322,41 +377,78 @@ class KrakenBroker(Broker):
             order.reason = (f"Kraken: Menge {volume} unter Mindestmenge {ordermin} "
                             f"{order.symbol.split('-')[0]} – Order zu klein")
             return order
-        data = {"pair": to_kraken(order.symbol), "type": order.side.value, "ordertype": order.type.value,
-                "volume": str(volume), "userref": userref_for(order.id)}
-        if order.margin:
-            if not self.allow_short:
-                order.status = OrderStatus.REJECTED
-                order.reason = "Kraken: Short ist ausgeschaltet („Auf fallende Kurse setzen“ ankreuzen)"
-                return order
-            data["leverage"] = MARGIN_LEVERAGE
-            if order.side is Side.BUY:
-                data["reduce_only"] = "true"         # Eindecken: schließt nur den Short, eröffnet nie einen Hebel-Kauf
+        if order.margin and not self.allow_short:
+            order.status = OrderStatus.REJECTED
+            order.reason = "Kraken: Short ist ausgeschaltet („Auf fallende Kurse setzen“ ankreuzen)"
+            return order
+        data = self._order_data(order, volume, order.type.value)
         if order.type is OrderType.LIMIT:
             dec = int(info.get("pair_decimals", 2))
             data["price"] = str(D(order.limit_price).quantize(Decimal(1).scaleb(-dec)))
         self._orders[order.id] = order
+        order.qty = volume
+        if self.maker_first and order.type is OrderType.MARKET and order.tag.startswith("strategie"):
+            limit = self._maker_price(order, info)
+            if limit is not None:
+                maker = {**data, "ordertype": "limit", "price": str(limit), "oflags": "post"}
+                ok, txid, reason = self._send(order, maker, userref_for(order.id))
+                if ok:
+                    self._legs[order.id] = {"phase": "maker", "deadline": self.clock() + self.maker_wait,
+                                            "filled": ZERO, "cost": ZERO}
+                    order.status, order.updated_at = OrderStatus.OPEN, self.clock()
+                    order.reason = f"Limit zuerst {limit} (Maker)"
+                    return order
+                if txid is None and "nicht bestätigt" in reason:
+                    order.status, order.reason = OrderStatus.REJECTED, reason
+                    return order
+                # Limit abgelehnt (z. B. Kurs gerade gesprungen): gleich als Market
+                data["userref"] = userref_for(order.id + "-m")
+        ok, txid, reason = self._send(order, data, data["userref"])
+        if not ok:
+            order.status, order.reason = OrderStatus.REJECTED, reason
+            return order
+        order.status = OrderStatus.OPEN
+        order.updated_at = self.clock()
+        return order
+
+    def _order_data(self, order: Order, volume: Decimal, ordertype: str) -> dict:
+        data = {"pair": to_kraken(order.symbol), "type": order.side.value, "ordertype": ordertype,
+                "volume": str(volume), "userref": userref_for(order.id)}
+        if order.margin:
+            data["leverage"] = MARGIN_LEVERAGE
+            if order.side is Side.BUY:
+                data["reduce_only"] = "true"         # Eindecken: schließt nur den Short, eröffnet nie einen Hebel-Kauf
+        return data
+
+    def _send(self, order: Order, data: dict, ref: int) -> tuple[bool, str | None, str]:
+        """AddOrder senden. Bei unklarer Antwort (Netz, 5xx) per Kennung prüfen, ob er angekommen ist – nie doppelt."""
         try:
             result = self._private("AddOrder", data)
         except HttpError as exc:
-            # Netzfehler: ist der Auftrag trotzdem angekommen? Nicht doppelt senden.
-            found = self._find_by_userref(userref_for(order.id))
+            found = self._find_by_userref(ref)
             if found:
                 self._bind(order, found)
-                order.status = OrderStatus.OPEN
-                return order
-            order.status, order.reason = OrderStatus.REJECTED, f"Kraken: nicht bestätigt ({exc}) – nicht gesendet"
-            return order
+                return True, found, ""
+            return False, None, f"Kraken: nicht bestätigt ({exc}) – nicht gesendet"
         except BrokerError as exc:
-            order.status, order.reason = OrderStatus.REJECTED, str(exc)
-            return order
+            return False, None, str(exc)
         txids = result.get("txid") or []
         if txids:
             self._bind(order, txids[0])
-        order.status = OrderStatus.OPEN
-        order.qty = volume
-        order.updated_at = self.clock()
-        return order
+        return True, (txids[0] if txids else None), ""
+
+    def _maker_price(self, order: Order, info: dict) -> Decimal | None:
+        """Bester Geldkurs (Kauf) bzw. Briefkurs (Verkauf) – dort liegt ein Limit als Maker im Orderbuch."""
+        try:
+            result = self._public("Ticker", {"pair": to_kraken(order.symbol)})
+            t = next(iter(result.values()))
+            raw = D(t["b"][0]) if order.side is Side.BUY else D(t["a"][0])
+        except (BrokerError, ValueError, KeyError, StopIteration, IndexError):
+            return None
+        if raw <= 0:
+            return None
+        q = Decimal(1).scaleb(-int(info.get("pair_decimals", 2)))
+        return raw.quantize(q, rounding=ROUND_DOWN if order.side is Side.BUY else ROUND_UP)
 
     def _bind(self, order: Order, txid: str) -> None:
         order.broker_order_id = txid
@@ -373,6 +465,7 @@ class KrakenBroker(Broker):
         return None
 
     def cancel_order(self, order_id: str) -> None:
+        self._legs.pop(order_id, None)                # kein Market-Nachschub nach dem Storno
         order = self._orders.get(order_id)
         if order and order.broker_order_id:
             try:
@@ -404,25 +497,93 @@ class KrakenBroker(Broker):
             return []
         result = self._private("QueryOrders", {"txid": ",".join(list(pending)[:50])})
         changed = []
+        now = self.clock()
         for txid, data in result.items():
             order = pending.get(txid)
             if order is None:
                 continue
             before = (order.status, order.filled_qty)
-            order.status = STATUS_MAP.get(data.get("status", ""), OrderStatus.OPEN)
-            order.filled_qty = D(data.get("vol_exec", "0"))
-            if order.status is OrderStatus.OPEN and 0 < order.filled_qty < order.qty:
-                order.status = OrderStatus.PARTIALLY_FILLED
-            if order.status is OrderStatus.CANCELED and order.filled_qty > 0:
-                order.status = OrderStatus.FILLED if order.filled_qty >= order.qty else OrderStatus.CANCELED
-            if D(data.get("price", "0")) > 0:
-                order.avg_fill_price = D(data["price"])
-            if data.get("reason") and order.status in (OrderStatus.CANCELED, OrderStatus.EXPIRED):
-                order.reason = f"Kraken: {data['reason']}"
-            order.updated_at = self.clock()
+            leg = self._legs.get(order.id)
+            if leg and leg["phase"] == "maker":
+                self._maker_step(order, txid, data, leg, now)
+            else:
+                self._apply_leg(order, data, leg)
+                if order.status.is_final:
+                    self._legs.pop(order.id, None)
+            order.updated_at = now
             if (order.status, order.filled_qty) != before:
                 changed.append(order)
         return changed
+
+    def _apply_leg(self, order: Order, data: dict, leg: dict | None) -> None:
+        """Stand eines Kraken-Auftrags übernehmen – bei „Limit zuerst“ plus die schon ausgeführten Teile."""
+        base_qty = leg["filled"] if leg else ZERO
+        base_cost = leg["cost"] if leg else ZERO
+        status = STATUS_MAP.get(data.get("status", ""), OrderStatus.OPEN)
+        vol_exec = D(data.get("vol_exec", "0"))
+        price = D(data.get("price", "0"))
+        order.filled_qty = base_qty + vol_exec
+        if order.filled_qty > 0 and (price > 0 or base_qty > 0):
+            order.avg_fill_price = (base_cost + vol_exec * price) / order.filled_qty
+        order.status = status
+        if status is OrderStatus.OPEN and 0 < order.filled_qty < order.qty:
+            order.status = OrderStatus.PARTIALLY_FILLED
+        if status is OrderStatus.CANCELED and order.filled_qty > 0:
+            order.status = OrderStatus.FILLED if order.filled_qty >= order.qty else OrderStatus.CANCELED
+        if data.get("reason") and order.status in (OrderStatus.CANCELED, OrderStatus.EXPIRED):
+            order.reason = f"Kraken: {data['reason']}"
+
+    def _maker_step(self, order: Order, txid: str, data: dict, leg: dict, now: datetime) -> None:
+        """Limit-Teil prüfen: ganz ausgeführt -> fertig; Frist vorbei oder von Kraken storniert (post-only wäre
+        sofort ausgeführt worden) -> Rest stornieren und als Market schicken."""
+        status = data.get("status", "")
+        if status == "closed":
+            self._apply_leg(order, data, leg)
+            self._legs.pop(order.id, None)
+            return
+        if status in ("open", "pending"):
+            if now < leg["deadline"]:
+                self._apply_leg(order, data, leg)
+                return
+            try:
+                self._private("CancelOrder", {"txid": txid})
+            except BrokerError as exc:
+                if "Unknown order" not in str(exc):
+                    return                                 # nächste Runde erneut versuchen
+            try:
+                data = self._private("QueryOrders", {"txid": txid}).get(txid, data)
+            except BrokerError:
+                return
+            if data.get("status") == "closed":             # inzwischen doch ganz ausgeführt
+                self._apply_leg(order, data, leg)
+                self._legs.pop(order.id, None)
+                return
+        vol_exec = D(data.get("vol_exec", "0"))
+        leg["filled"] += vol_exec
+        leg["cost"] += vol_exec * D(data.get("price", "0"))
+        info = self._pair_info(order.symbol)
+        step = Decimal(1).scaleb(-int(info.get("lot_decimals", 8)))
+        remaining = (order.qty - leg["filled"]).quantize(step, rounding=ROUND_DOWN)
+        order.filled_qty = leg["filled"]
+        if leg["filled"] > 0:
+            order.avg_fill_price = leg["cost"] / leg["filled"]
+        if remaining <= 0 or remaining < D(info.get("ordermin", "0")):
+            order.status = OrderStatus.FILLED if leg["filled"] > 0 else OrderStatus.CANCELED
+            if remaining > 0:
+                order.reason = f"Rest {remaining} unter Kraken-Mindestmenge – nicht nachgekauft"
+            self._legs.pop(order.id, None)
+            return
+        leg["phase"] = "market"
+        ref = userref_for(order.id + "-m")
+        market = {**self._order_data(order, remaining, "market"), "userref": ref}
+        ok, _, reason = self._send(order, market, ref)
+        if not ok:
+            order.status = OrderStatus.CANCELED if leg["filled"] > 0 else OrderStatus.REJECTED
+            order.reason = f"Limit nicht (ganz) ausgeführt, Market-Rest fehlgeschlagen: {reason}"
+            self._legs.pop(order.id, None)
+            return
+        order.status = OrderStatus.PARTIALLY_FILLED if leg["filled"] > 0 else OrderStatus.OPEN
+        order.reason = "Limit nicht (ganz) ausgeführt – Rest als Market"
 
     def poll_fills(self) -> list[Fill]:
         params = {}

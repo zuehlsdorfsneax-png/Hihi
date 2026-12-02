@@ -83,10 +83,17 @@ class YearTax:
     kapest: Decimal = ZERO
     soli: Decimal = ZERO
     kirchensteuer: Decimal = ZERO
+    privat_steuer: Decimal = ZERO          # Krypto/Gold < 1 Jahr zum persönlichen Satz (ab 1.000 € Freigrenze)
 
     @property
     def steuer(self) -> Decimal:
+        """Abgeltungsteuer + Soli (+ Kirchensteuer)."""
         return self.kapest + self.soli + self.kirchensteuer
+
+    @property
+    def gesamt(self) -> Decimal:
+        """Alle geschätzten Steuern des Jahres (Abgeltungsteuer + Krypto/Gold kurzfristig)."""
+        return self.steuer + self.privat_steuer
 
     @property
     def ertrag_vor_steuer(self) -> Decimal:
@@ -107,7 +114,7 @@ class TaxResult:
 
     @property
     def total(self) -> Decimal:
-        return sum((t.steuer for t in self.years.values()), ZERO)
+        return sum((t.gesamt for t in self.years.values()), ZERO)
 
 
 def _rates(church_rate: float) -> tuple[Decimal, Decimal, Decimal]:
@@ -118,8 +125,12 @@ def _rates(church_rate: float) -> tuple[Decimal, Decimal, Decimal]:
 
 
 class TaxCalculator:
+    #: Private Veräußerungsgeschäfte (§ 23 EStG): unter 1.000 € Gesamtgewinn im Jahr steuerfrei, sonst ganz
+    PRIVATE_EXEMPTION_LIMIT = Decimal("1000")
+
     def __init__(self, allowance=1000, church_rate: float = 0.0, partial_exemption: bool = True,
-                 custom_kinds: dict[str, str] | None = None):
+                 custom_kinds: dict[str, str] | None = None, personal_rate: float = 0.30):
+        self.personal_rate = D(str(personal_rate or 0))
         self.allowance = D(str(allowance))
         self.church_rate = church_rate
         self.partial = partial_exemption
@@ -203,6 +214,8 @@ class TaxCalculator:
                         privat_kurzfristig=r["p_kurz"], privat_steuerfrei=r["p_frei"],
                         verlust_aktien_vortrag=carry_a, verlust_sonst_vortrag=carry_s)
             self._settle(t)
+            if t.privat_kurzfristig >= self.PRIVATE_EXEMPTION_LIMIT:
+                t.privat_steuer = cents(t.privat_kurzfristig * self.personal_rate)
             carry_a, carry_s = t.verlust_aktien_rest, t.verlust_sonst_rest
             result.years[year] = t
 
@@ -247,7 +260,7 @@ class TaxCalculator:
             result.unrealized = cents(result.unrealized)
         if any(classify(s, self.custom) == "privat" for s in lots):
             result.notes.append("Krypto/Gold: nach mehr als 1 Jahr Haltedauer steuerfrei, sonst persönlicher "
-                                "Steuersatz (Freigrenze 1.000 €) – nicht in der Abgeltungsteuer enthalten.")
+                                f"Steuersatz (angenommen {self.personal_rate * 100:.0f} %, Freigrenze 1.000 € im Jahr).")
         return result
 
     def _book(self, add, ts: datetime, kind: str, gain: Decimal, bought: datetime, short: bool) -> None:
@@ -288,7 +301,8 @@ class TaxCalculator:
 def from_config(cfg) -> TaxCalculator:
     custom = {a["symbol"]: a.get("tax_kind", "aktie") for a in getattr(cfg, "custom_assets", []) or []}
     tax = cfg.tax
-    return TaxCalculator(tax.allowance, tax.church_rate, tax.partial_exemption, custom)
+    return TaxCalculator(tax.allowance, tax.church_rate, tax.partial_exemption, custom,
+                         getattr(tax, "personal_rate", 0.30))
 
 
 def tax_for_run(store, run_id: str, cfg, last_prices: dict | None = None, now: datetime | None = None) -> TaxResult:

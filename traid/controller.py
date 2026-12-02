@@ -317,6 +317,10 @@ class Controller:
                       "account": masked, "currency": snap.currency, "equity": snap.equity, "cash": snap.cash,
                       "buying_power": snap.buying_power, "positions": len(snap.positions), "minimums": {}}
             result.update(self._budget_check(broker, eff))
+            try:
+                result["can_withdraw"] = broker.can_withdraw()
+            except Exception:
+                result["can_withdraw"] = None
             return result
         except Exception as exc:
             return {"ok": False, "broker": eff.broker, "error": str(exc), "hint": connection_hint(str(exc), eff)}
@@ -344,6 +348,81 @@ class Controller:
         per_symbol = budget / len(eff.symbols) if eff.symbols and budget > 0 else None
         too_small = [s for s, v in minimums.items() if per_symbol is not None and per_symbol < v * D("1.15")]
         return {"minimums": minimums, "per_symbol": per_symbol, "too_small": too_small}
+
+    def trial_trade(self, cfg: AppConfig, symbol: str | None = None, wait_s: float = 90, sleep=None) -> tuple[bool, str]:
+        """Probehandel mit ECHTEM Geld (Kraken): kleinste erlaubte Menge kaufen und gleich wieder verkaufen.
+        Prüft die ganze Kette – Auftrag, Ausführung, Gebühr, Verkauf – mit wenigen Cent Kosten."""
+        import time as _time
+        from decimal import ROUND_UP, Decimal
+        from .models import Order, OrderStatus, Side
+        from .money import D, fmt_money
+        sleep = sleep or _time.sleep
+        eff = effective_config(cfg)
+        if eff.broker != "kraken":
+            return False, "Probehandel gibt es nur für Kraken (dort ab ca. 3 € möglich)."
+        symbol = symbol or eff.symbols[0]
+        broker = None
+        try:
+            broker = make_broker(eff, make_calendar(eff))
+            broker.connect()
+            info = broker._pair_info(symbol)
+            price = broker._prices([symbol]).get(symbol)
+            if price is None:
+                return False, f"Kein Kurs für {symbol}"
+            step = Decimal(1).scaleb(-int(info.get("lot_decimals", 8)))
+            ordermin, costmin = D(info.get("ordermin", "0")), D(info.get("costmin", "0"))
+            qty = max(ordermin * D("1.05"), costmin * D("1.1") / price).quantize(step, rounding=ROUND_UP)
+            value = qty * price
+            limit = min(D(str(eff.risk.max_order_value or 0)), D(str(eff.trading.capital_limit or 0)))
+            if limit and value > limit:
+                return False, (f"Probehandel bräuchte ca. {fmt_money(value, 'EUR')} – mehr als dein Budget-Deckel bzw. "
+                               f"max. Orderwert ({fmt_money(limit, 'EUR')}).")
+
+            def run(order: Order) -> Order:
+                order = broker.submit_order(order)
+                waited = 0.0
+                while not order.status.is_final and waited < wait_s:
+                    sleep(2)
+                    waited += 2
+                    broker.poll_order_updates()
+                return order
+
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
+            buy = run(Order(f"probe-{stamp}-kauf", symbol, Side.BUY, qty, tag="probe"))
+            if buy.status is not OrderStatus.FILLED:
+                if not buy.status.is_final:
+                    broker.cancel_order(buy.id)
+                return False, f"Kauf nicht ausgeführt ({buy.status.value}): {buy.reason or 'keine Rückmeldung'}"
+            held = broker.account().positions.get(symbol)
+            spot = (held.qty + (broker.short_positions() or {}).get(symbol, D(0))) if held else D(0)
+            sell_qty = min(buy.filled_qty, spot).quantize(step, rounding="ROUND_DOWN")
+            if sell_qty < ordermin:
+                return False, (f"Gekauft: {buy.filled_qty} {symbol} zu {buy.avg_fill_price}. Verkauf nicht möglich – "
+                               f"im Konto liegen nur {spot} (Gebühr in {symbol.split('-')[0]}?). Bitte bei Kraken prüfen.")
+            sell = run(Order(f"probe-{stamp}-verkauf", symbol, Side.SELL, sell_qty, tag="probe"))
+            fills = broker.poll_fills()
+            fees = sum((f.fee for f in fills if str(f.order_id).startswith(f"probe-{stamp}")), D(0))
+            if sell.status is not OrderStatus.FILLED:
+                return False, (f"Gekauft {buy.filled_qty} zu {buy.avg_fill_price}, Verkauf aber nicht ausgeführt "
+                               f"({sell.status.value}: {sell.reason}). Bitte bei Kraken prüfen – {sell_qty} "
+                               f"{symbol.split('-')[0]} liegen noch im Konto.")
+            spent = buy.filled_qty * buy.avg_fill_price
+            got = sell.filled_qty * sell.avg_fill_price
+            result = got - spent - fees
+            return True, (f"Probehandel {symbol} erfolgreich:\n"
+                          f"  Kauf    {buy.filled_qty} zu {buy.avg_fill_price}  = {fmt_money(spent, 'EUR')}\n"
+                          f"  Verkauf {sell.filled_qty} zu {sell.avg_fill_price}  = {fmt_money(got, 'EUR')}\n"
+                          f"  Gebühren {fmt_money(fees, 'EUR')}  ·  Ergebnis {fmt_money(result, 'EUR', signed=True)}\n"
+                          "Auftrag, Ausführung, Gebühr und Verkauf funktionieren mit deinem Konto. Diese beiden "
+                          "Aufträge zählen nicht zu TRAIDs Budget.")
+        except Exception as exc:
+            return False, f"Probehandel fehlgeschlagen: {exc} – bitte das Kraken-Konto prüfen"
+        finally:
+            if broker is not None:
+                try:
+                    broker.close()
+                except Exception:
+                    pass
 
     def test_order(self, cfg: AppConfig, symbol: str | None = None, amount: float | None = None) -> tuple[bool, str]:
         """Testauftrag beim Broker PRÜFEN lassen (Kraken: validate, IBKR: What-If). Es wird nichts ausgeführt."""
@@ -441,7 +520,7 @@ class Controller:
         if snap is None or not snap.run_id or not self.cfg.tax.enabled:
             return None
         key = (snap.run_id, len(snap.recent_fills), self.cfg.tax.allowance, self.cfg.tax.church_rate,
-               self.cfg.tax.partial_exemption)
+               self.cfg.tax.partial_exemption, self.cfg.tax.personal_rate)
         cached = getattr(self, "_tax_cache", None)
         if cached and cached[0] == key and time.monotonic() - cached[1] < max_age:
             return cached[2]

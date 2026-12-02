@@ -1,5 +1,25 @@
 # Änderungen
 
+## 1.8.0 – 03.12.2026 – Günstiger handeln, Probehandel, Abgleich, Dauerbetrieb
+- **Kraken „Limit zuerst“:** Strategie-Aufträge als post-only Limit zum besten Kurs (Maker 0,25 % statt 0,40 %),
+  Rest nach 5 Minuten als Market; Not-Aus/Glattstellen/Stop sofort Market. Messung: bis 59,3 % statt 57,0 % p. a.
+- **Probehandel** mit Mindestmenge (Kauf und sofortiger Verkauf, Ergebnis und Gebühren), nur nach „ECHTGELD“ + PIN.
+- **Schlüssel-Check:** Warnung, wenn der Kraken-Schlüssel auszahlen darf (reine Leseabfrage).
+- **Echte Kraken-Rollover-Gebühren** aus dem Kontobuch (Recht „Ledger-Einträge abfragen“), sonst Schätzung.
+- **Täglicher Abgleich** eigener Positionen mit dem Konto (von Hand oder zwangsweise geschlossen -> Kontostand
+  übernehmen, Warnung, Ergebnis verbuchen).
+- **Dauerbetrieb:**
+  - Windows-Ruhezustand wird verhindert, solange ein Lauf aktiv ist.
+  - Nach Netzausfall geht es automatisch weiter.
+  - Server-Anleitung `docs/SERVER.md`; Selbsttest ohne Bildschirm.
+- **Steuern:**
+  - Krypto/Gold unter 1 Jahr mit persönlichem Steuersatz (Freigrenze 1.000 €)
+  - „nach Steuern“ in der Gewinnzeile
+- **Vorwärtstest im Monatsbericht:** Simulation desselben Monats gegen den echten Lauf, mit Bewertung der Abweichung.
+- **Download:** jede neue Version automatisch als Release, fester Link https://github.com/zuehlsdorfsneax-png/Hihi/releases/latest/download/TRAID-Setup.exe
+- Gemessen und verworfen: mehrere Trendlinien kombinieren, Positionsgröße nach Marktunruhe; Zinsen auf Cash nur als
+  Testbetrieb-Option (kein automatisches Parken).
+
 ## 1.7.0 – 02.12.2026 – Short (auf fallende Kurse), auch über Kraken-Margin
 - **Einfacher Download:** Jede neue Version erscheint automatisch als GitHub-Release; fester Link auf die neueste
   Version: https://github.com/zuehlsdorfsneax-png/Hihi/releases/latest/download/TRAID-Setup.exe

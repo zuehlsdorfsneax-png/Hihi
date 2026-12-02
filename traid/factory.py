@@ -57,7 +57,8 @@ def make_broker(cfg: AppConfig, calendar: MarketCalendar) -> Broker:
         from .brokers.kraken import KrakenBroker
         from .credentials import get_secret
         return KrakenBroker(get_secret("KRAKEN_KEY"), get_secret("KRAKEN_SECRET"), quote=cfg.currency,
-                            managed=list(cfg.symbols), allow_short=cfg.trading.allow_short)
+                            managed=list(cfg.symbols), allow_short=cfg.trading.allow_short,
+                            maker_first=cfg.extras.kraken_maker_first, maker_wait_s=cfg.extras.kraken_maker_wait_s)
     raise BrokerError(f"Broker '{cfg.broker}' passt nicht zu Modus {mode.label}")
 
 

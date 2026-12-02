@@ -16,5 +16,6 @@ Mit diesen Skripten entstehen alle Zahlen in der Haupt-README (Abschnitte 2b und
 | `hebel_woche.py` | **Hebel bis 100x für eine Woche**: Totalverlust-Anteil, Median, Gewinnchance, beste Woche; immer long, Supertrend-Richtung oder „Hellseher“ (kennt die Richtung, obere Schranke); dazu Jahr für Jahr „jede Woche 10 € setzen“ | `python research\hebel_woche.py research\data 2018-01-01` |
 
 Schreibweise: `strategie:param=wert|lev=2,protection=0.3` (Hebel/Gewinnsicherung), `preset` = genau die Einstellung einer Risikostufe (`P:turbo`, `P:riskant` …).
+Weitere Overlays: `|maker=1` (Kraken-Maker-Gebühr 0,25 %), `|cash=0.02` (Guthabenzins); Supertrend-Parameter `ens=1..3` (mehrere Linien kombiniert), `vol_target=0.6` (Positionsgröße nach Schwankung) – beide gemessen und verworfen (README „Neu in Version 1.8“).
 Short: `|short=1,borrow=0.25` (Leihgebühr p. a.), Supertrend-Parameter `short_mom=365` (nur unter dem Kurs von vor N Tagen), `short_mult=2.0` (engere Short-Linie), `short_regime=200` (nur unter der N-Tage-Linie), `short_size=0.5`, `short_crypto=1` (Aktien/ETFs nie short). Live-Simulation mit Short: `python research\replay.py research\data krypto 2022-01-03 2026-11-30 --short --neustart`.
 `turbo_lib.py` ist `turbo.py` ohne Hauptprogramm (für `mc.py`). Alle Ergebnisse sind Vergangenheit – keine Vorhersage.

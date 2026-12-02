@@ -32,6 +32,7 @@ from .data.base import DataError, DataProvider, interval_delta
 from .fees import affordable_notional, get_fee_profile
 from .market_calendar import MarketCalendar, get_calendar
 from .metrics import compute_metrics
+from .keepawake import keep_awake
 from .models import (AccountSnapshot, Bar, Event, Fill, Mode, Order, OrderStatus, OrderType, Position, Quote, Side,
                      TimeInForce, utcnow)
 from .money import ZERO, D, cents, fmt_money, fmt_qty, round_qty, sign
@@ -462,6 +463,7 @@ class TradingEngine:
             try:
                 if cmd.name == "pause":
                     self._do_pause()
+                    self._error_paused = False     # Pause von Hand: nicht automatisch weitermachen
                 elif cmd.name == "resume":
                     self._do_resume()
                 elif cmd.name == "stop":
@@ -494,7 +496,19 @@ class TradingEngine:
                 self.store.set_run_status(self.run_id, "paused")
             self.emit("info", "system", "Pausiert – keine neuen Aufträge, offene Aufträge storniert")
 
+    def _auto_resume_after_errors(self) -> None:
+        """Nach einer Pause wegen Netz-/Broker-Fehlern (z. B. nachts Internet weg) von selbst weitermachen, sobald
+        zwei Abfragen hintereinander klappen. Eine Pause von Hand bleibt bestehen."""
+        if not getattr(self, "_error_paused", False) or self.state is not EngineState.PAUSED:
+            return
+        self._ok_since_error_pause = getattr(self, "_ok_since_error_pause", 0) + 1
+        if self._ok_since_error_pause >= 2:
+            self._do_resume()
+            self.emit("info", "system", "Verbindung wieder stabil – Lauf läuft automatisch weiter")
+
     def _do_resume(self) -> None:
+        self._error_paused = False
+        self._ok_since_error_pause = 0
         if self.state is EngineState.PAUSED:
             self.state = EngineState.RUNNING
             if self.store and self.run_id:
@@ -1035,27 +1049,97 @@ class TradingEngine:
             if self.broker.check_margin(now):
                 self.risk.lock("margin", "Margin Call – Zwangsliquidation")
                 self._collect_fills()
-        elif self._budget_persistent and self.allow_short:
+        elif self._budget_persistent:
             day = now.date()
             if day != self._last_day:
                 if self._last_day is not None:
-                    self._charge_own_borrow((day - self._last_day).days)
+                    if self.allow_short:
+                        self._charge_own_borrow((day - self._last_day).days, now)
+                    if self._own_only:
+                        self._reconcile_own(now)
                 self._last_day = day
         snap = self._own_view(self._account())
         for ev in self.risk.update(snap, now):
             self.emit(ev.level, ev.category, ev.message, ts=ev.ts)
         self._check_stops(now)
 
-    def _charge_own_borrow(self, days: int) -> None:
-        """Echtes Konto mit Budget-Deckel: Leihgebühr für TRAIDs Shorts im eigenen Unterkonto schätzen (der Broker
-        bucht sie direkt vom Konto ab, z. B. Kraken alle 4 Stunden) – damit Budget und Ergebnis ehrlich bleiben."""
+    def _charge_own_borrow(self, days: int, now: datetime | None = None) -> None:
+        """Echtes Konto mit Budget-Deckel: Leihgebühr für TRAIDs Shorts im eigenen Unterkonto verbuchen – die
+        tatsächlichen Gebühren aus dem Kontobuch des Brokers (Kraken: Rollover), sonst geschätzt. Der Broker bucht
+        sie direkt vom Konto ab; so bleiben Budget und Ergebnis ehrlich."""
         sub = self._budget_account()
         for symbol, (price, _) in self.last_prices.items():
             sub.mark(symbol, price)
+        holds_short = sub.short_value > 0
+        key = f"margincost:{self.mode.value}:{self.broker.name}"
+        actual = None
+        if self.store is not None:
+            since_raw = self.store.get_checkpoint("__global__", key + ":since")
+            since = datetime.fromisoformat(since_raw) if since_raw else (now or self._now()) - timedelta(days=days)
+            try:
+                actual = self.broker.financing_costs(since)
+            except Exception as exc:          # Kontobuch nicht lesbar: schätzen
+                log.warning("Margin-Kosten nicht abrufbar: %s", exc)
+            if actual is not None:
+                if not since_raw:
+                    self.store.set_checkpoint("__global__", key + ":since", since.isoformat())
+                booked = D(self.store.get_checkpoint("__global__", key) or "0")
+                delta = actual - booked
+                if delta > 0 and holds_short:
+                    sub.charge(delta, "borrow")
+                    self._persist_budget()
+                if delta != 0:
+                    # ohne eigenen Short gehört die Gebühr nicht zu TRAID (eigene Margin-Positionen im Konto)
+                    self.store.set_checkpoint("__global__", key, str(actual))
+                return
+        if not holds_short:
+            return
         cost = cents(sub.short_value * D(str(self.cfg.financing.borrow_rate_pa)) * days / D(360))
         if cost > 0:
             sub.charge(cost, "borrow")
             self._persist_budget()
+            self._note_once("__borrow__", now or self._now(),
+                            f"Leihgebühr für Shorts geschätzt ({fmt_money(cost, self.cfg.currency)} für {days} Tag(e)) – "
+                            "für die echten Kraken-Gebühren dem API-Schlüssel „Ledger-Einträge abfragen“ erlauben")
+
+    def _reconcile_own(self, now: datetime) -> None:
+        """Täglicher Abgleich: Stimmen TRAIDs eigene Positionen noch mit dem Konto? Wurde etwas außerhalb von TRAID
+        geschlossen (von Hand, Zwangsschließung/Liquidation beim Broker), übernimmt TRAID den Kontostand und bucht
+        die Differenz zum letzten Kurs – statt einen Short „einzudecken“, den es nicht mehr gibt."""
+        try:
+            snap = self._account()
+            shorts = self.broker.short_positions()
+        except Exception as exc:
+            log.warning("Abgleich nicht möglich: %s", exc)
+            return
+        tol = D(str(self.broker.qty_step or "0.00000001"))
+        busy = {o.symbol for o in self._open_orders()}
+        for symbol, mine in list(self._seen_pos.items()):
+            if mine == 0 or symbol in busy:
+                continue
+            at_broker = snap.positions[symbol].qty if symbol in snap.positions else ZERO
+            short_at_broker = (shorts or {}).get(symbol, ZERO)
+            if mine < 0:
+                available = -short_at_broker if shorts is not None else min(at_broker, ZERO)
+                new = available if mine < available - tol else mine
+            else:
+                spot = at_broker + short_at_broker
+                new = max(spot, ZERO) if mine > spot + tol else mine
+            if new == mine:
+                continue
+            price = self.last_prices.get(symbol, (None, None))[0] or (
+                snap.positions[symbol].last_price if symbol in snap.positions else None)
+            self.emit("warn", "risk",
+                      f"Abgleich mit {self.broker.name}: TRAID führte {symbol} {fmt_qty(mine)}, im Konto sind nur "
+                      f"{fmt_qty(new)} vorhanden – außerhalb von TRAID geschlossen (von Hand oder Zwangsschließung "
+                      "beim Broker). TRAID übernimmt den Kontostand.", ts=now)
+            self._seen_pos[symbol] = new
+            diff = new - mine
+            if price and self.risk.capital_limit is not None:
+                fill = Fill(f"abgleich-{symbol}-{int(now.timestamp())}", "abgleich", symbol,
+                            Side.BUY if diff > 0 else Side.SELL, abs(diff), price, ZERO, now)
+                self._budget_account().apply_fill(fill)
+                self._persist_budget()
 
     def _record_equity(self, now: datetime, force: bool = False) -> None:
         full = self._account()
@@ -1570,17 +1654,23 @@ class TradingEngine:
                 self._do_kill(f"Not-Aus-Datei gefunden: {self.kill_file}")
                 break
             if self.state in (EngineState.RUNNING, EngineState.PAUSED):
+                if self.state is EngineState.RUNNING and getattr(self.cfg.extras, "keep_awake", True):
+                    keep_awake()                       # Windows nicht schlafen lassen, solange gehandelt wird
                 try:
                     with self._lock:
                         self.live_tick()
                     self._consecutive_errors = 0
+                    self._auto_resume_after_errors()
                 except (DataError, BrokerError) as exc:
                     self._consecutive_errors += 1
+                    self._ok_since_error_pause = 0
                     self.emit("warn", "data" if isinstance(exc, DataError) else "order",
                               f"Abruf fehlgeschlagen ({self._consecutive_errors}x): {exc}")
                     if self._consecutive_errors >= 5 and self.state is EngineState.RUNNING:
-                        self.emit("error", "system", "5 Fehler in Folge – Lauf wird pausiert")
+                        self.emit("error", "system", "5 Fehler in Folge – Lauf wird pausiert (läuft von selbst "
+                                                     "weiter, sobald Kurse und Broker wieder stabil antworten)")
                         self._do_pause()
+                        self._error_paused = True
                 except Exception as exc:
                     log.exception("Unerwarteter Fehler im Live-Zyklus")
                     self.emit("error", "system", f"Unerwarteter Fehler: {exc} – Lauf pausiert")
@@ -1705,6 +1795,36 @@ class TradingEngine:
             if (previous.year, previous.month) != (day.year, day.month):
                 self._do_period_report("monat", previous)
 
+    def _forward_check(self, day) -> dict | None:
+        """Vorwärtstest: dieselbe Strategie als Simulation über denselben Monat, mit denselben Kursen und derselben
+        Vorgeschichte. Zeigt im Monatsbericht, ob der echte Lauf hält, was die Simulation verspricht."""
+        import copy
+        from .factory import make_sim_broker
+        from .report_period import _utc, month_bounds
+        from .strategies import create_strategy
+        p0, p1 = month_bounds(day)
+        start, end = _utc(p0, self.calendar.tz), _utc(p1, self.calendar.tz)
+        bars = {s: [b for b in (self.history.get(s) or []) if b.final and b.ts < end] for s in self.symbols}
+        if not bars or any(not any(b.ts >= start for b in v) or not any(b.ts < start for b in v)
+                           for v in bars.values()):
+            return None
+        cfg = copy.deepcopy(self.cfg)
+        cfg.mode, cfg.broker, cfg.starting_cash = "backtest", "simulator", 10000.0
+        cfg.trading.capital_limit = 0.0
+        cfg.savings.amount = 0.0
+        # Verlustsperren hängen vom Startzeitpunkt ab (die Simulation beginnt früher als der Lauf) – ohne sie
+        # vergleicht der Test nur die Entscheidungen und Ausführungen der Strategie
+        cfg.risk.max_drawdown_pct, cfg.risk.max_daily_loss_pct, cfg.risk.max_orders_per_day = 1.0, 1.0, 10000
+        sim = TradingEngine(cfg, make_sim_broker(cfg, self.calendar), None,
+                            create_strategy(cfg.strategy.name, cfg.strategy.params), store=None,
+                            calendar=self.calendar)
+        r = sim.run_backtest(bars)
+        before = [v for ts, v in r.equity_curve if ts < start]
+        inside = [v for ts, v in r.equity_curve if start <= ts < end]
+        if not before or not inside or before[-1] <= 0:
+            return None
+        return {"sim_return": float(inside[-1] / before[-1] - 1)}
+
     def _do_period_report(self, kind: str, day) -> tuple[bool, str]:
         """Wochen-/Monatsbericht (HTML mit Grafiken)."""
         if not self.store or not self.run_id or not self.reports_enabled:
@@ -1712,8 +1832,20 @@ class TradingEngine:
         from .report_period import write_period_report
         try:
             self._flush_equity()
+            forward = None
+            if kind == "monat":
+                try:
+                    forward = self._forward_check(day)
+                except Exception:
+                    log.exception("Vorwärtstest fehlgeschlagen")
             path, a = write_period_report(self.store, self.run_id, self.cfg, kind, day, self.snapshot(),
-                                          self.calendar.tz)
+                                          self.calendar.tz, forward=forward)
+            if forward and a.get("return") is not None:
+                from .report_period import forward_verdict
+                diff, verdict = forward_verdict(float(a["return"]), forward["sim_return"])
+                self.emit("warn" if abs(diff) > 3 else "info", "system",
+                          f"Vorwärtstest {a['title'].replace('Monatsbericht ', '')}: dieser Lauf "
+                          f"{float(a['return']) * 100:+.1f} %, Simulation {forward['sim_return'] * 100:+.1f} % – {verdict}")
         except Exception as exc:
             log.exception("Zeitraum-Bericht fehlgeschlagen")
             return False, f"Bericht fehlgeschlagen: {exc}"
