@@ -154,10 +154,16 @@ class Notifier:
                            f"Ergebnis {fmt_money(D(data['result']), ccy, True)}{ret} · Depot "
                            f"{fmt_money(D(data['equity']), ccy)} · {data.get('trades', 0)} Käufe/Verkäufe", 2,
                            ("calendar",))
+        if ev.category == "fill" and not ev.message.startswith("Ausgeführt:"):
+            # Dividende oder Split (gleiche Kategorie, aber kein Kauf/Verkauf)
+            if not n.trades:
+                return None
+            title = "TRAID: Dividende" if "Dividende" in ev.message else "TRAID: Kapitalmaßnahme"
+            return Message(title, ev.message, 2, ("moneybag",))
         if ev.category == "fill":
             if not n.trades:
                 return None
-            buy = "Kauf" in ev.message
+            buy = "Kauf" in ev.message.split("–")[0]
             return Message("TRAID: " + ("Kauf" if buy else "Verkauf"), ev.message.replace("Ausgeführt: ", ""), 3,
                            ("chart_with_upwards_trend" if buy else "chart_with_downwards_trend",))
         if n.problems and (ev.level == "error" or (ev.level == "warn" and ev.category in ("risk", "system"))):

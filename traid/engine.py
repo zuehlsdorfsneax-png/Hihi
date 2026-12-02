@@ -149,12 +149,21 @@ class TradingEngine:
         self.leverage = D(str(cfg.trading.leverage))
         self.allow_short = cfg.trading.allow_short
         self.allow_fractional = cfg.trading.allow_fractional
-        self.risk = RiskManager(cfg.risk, self.fee_profile, self.calendar, cfg.trading.allow_short,
+        from dataclasses import replace as _replace
+        from .config import drawdown_limit
+        risk_cfg = cfg.risk
+        if drawdown_limit(cfg) > cfg.risk.max_drawdown_pct:
+            risk_cfg = _replace(cfg.risk, max_drawdown_pct=drawdown_limit(cfg))
+        self.risk = RiskManager(risk_cfg, self.fee_profile, self.calendar, cfg.trading.allow_short,
                                 cfg.trading.allow_fractional,
                                 max(D(str(cfg.trading.min_order_value)), broker.min_notional),
                                 cfg.trading.sell_fee_reserve, enforce_hours=self.mode is not Mode.BACKTEST,
                                 capital_limit=self._capital_limit(cfg), managed_symbols=list(cfg.symbols))
         self._savings_month: str | None = None
+        self._resumed = False
+        self._saved_state: dict[str, str] = {}
+        #: noch nicht investierte Sparplan-Raten: nur dafür darf die Umschicht-Schwelle übersprungen werden
+        self._savings_budget = ZERO
         #: Vergleichsdepots schreiben keine eigenen Tages-/Wochenberichte
         self.reports_enabled = True
         if self.risk.capital_limit is not None and self.store is not None \
@@ -321,6 +330,7 @@ class TradingEngine:
         self.equity_curve = self.store.equity_curve(run_id)[-5000:]
         self.state = EngineState.PAUSED
         self.store.set_run_status(run_id, "paused")
+        self._resumed = True
         positions = ", ".join(f"{s} {fmt_qty(p.qty)}" for s, p in acct.positions.items() if p.qty) or "keine"
         self.emit("warn", "system", f"Lauf {run_id} wiederhergestellt – Kassenbuch geprüft "
                                     f"(Cash {fmt_money(acct.cash, acct.currency)}, Positionen: {positions}). "
@@ -788,8 +798,10 @@ class TradingEngine:
             # nur umschichten, wenn die Abweichung groß genug ist (vermeidet Gebühren-Churn)
             if abs(diff) < abs(target_qty) * D(str(self.cfg.trading.rebalance_threshold)):
                 growing = sign(diff) == sign(target_qty)
-                if not (growing and self._topup_ok(abs(diff) * ref_price)):
+                topup = abs(diff) * ref_price
+                if not (growing and self._topup_ok(topup)):
                     return
+                self._savings_budget = max(self._savings_budget - topup, ZERO)
         if abs(diff) * ref_price < self.risk.min_order_value and target_qty != 0:
             return
         if current != 0 and target_qty != 0 and sign(current) != sign(target_qty):
@@ -1084,6 +1096,12 @@ class TradingEngine:
             universe = self._universe()
             for bar in group:
                 self._strategy_step(bar, ts + self.delta, live=True, warmup=True, append=False, universe=universe)
+        if self._resumed:
+            self._restore_after_resume()
+        if isinstance(self.broker, SimBroker):
+            # Positionen sofort mit aktuellen Kursen bewerten (nicht mit dem Kurs der letzten Ausführung)
+            for symbol, (price, ts) in self.last_prices.items():
+                self.broker.mark(symbol, price, ts)
         self._record_start_prices()
         # Startaufstellung: bei Halte-/Swing-Strategien sofort (bzw. zur nächsten Eröffnung) nach der
         # aktuellen Einschätzung investieren, statt bis zum nächsten Tagesschluss zu warten.
@@ -1094,6 +1112,20 @@ class TradingEngine:
                 self.emit("info", "strategy", "Startaufstellung nach aktueller Einschätzung: " + ", ".join(
                     f"{self.display_name(s)} {sig.target:+.2f}" for s, sig in initial.items())
                     + " – wird zum nächsten handelbaren Kurs ausgeführt")
+
+    def _reduces(self, symbol: str, signal: Signal, price: Decimal) -> bool:
+        """True, wenn das Signal eine Position schließt, dreht oder verkleinert (Risiko senkt)."""
+        current = self._pos(symbol)
+        target = signal.target
+        if target is None or current == 0:
+            return False
+        if target == 0 or sign(D(str(target))) != sign(current):
+            return True
+        try:
+            wanted = self._target_qty(symbol, float(target), price, self._account(), signal.weight)
+        except Exception:
+            return False
+        return abs(wanted) < abs(current)
 
     def _market_status(self, now: datetime) -> bool:
         broker_says = None
@@ -1179,11 +1211,13 @@ class TradingEngine:
                 price, pts = self.last_prices.get(symbol, (None, None))
                 if price is None:
                     continue
-                if max_age > 0 and pts is not None and (now - pts).total_seconds() > max_age:
-                    # Kurs noch vom Vortag (z. B. Yahoo ~15 Min. verzögert nach Börsenstart): Auftrag wartet
-                    # weiter, statt an der Datenprüfung zu scheitern und bis zum nächsten Tag verloren zu gehen
+                signal = self._pending_signals[symbol]
+                if max_age > 0 and pts is not None and (now - pts).total_seconds() > max_age \
+                        and not self._reduces(symbol, signal, price):
+                    # Kurs noch vom Vortag (z. B. Yahoo ~15 Min. verzögert nach Börsenstart): Kauf wartet weiter,
+                    # statt an der Datenprüfung zu scheitern. Verkäufe/Verkleinerungen gehen sofort raus.
                     continue
-                signal = self._pending_signals.pop(symbol)
+                self._pending_signals.pop(symbol)
                 self._apply_signal(symbol, signal, now, price, pts, live=True)
 
         # 3) neue abgeschlossene Balken -> Strategie (nur der jüngste darf handeln)
@@ -1224,6 +1258,7 @@ class TradingEngine:
             self._sim_fill_at_prices(now)
             self._collect_fills()
         self._record_equity(now)
+        self._persist_state()
 
         # Datenalter prüfen (nur Zustandswechsel melden)
         for symbol, (_, pts) in self.last_prices.items():
@@ -1502,6 +1537,66 @@ class TradingEngine:
             if self.store.get_checkpoint(self.run_id, key) is None:
                 self.store.set_checkpoint(self.run_id, key, str(price))
 
+    # ================================================================== Zustand über Neustarts
+    def _persist_state(self) -> None:
+        """Sichert, was nicht aus Kursen neu berechenbar ist: Wahl der Strategie, Risikosperre."""
+        if not self.store or not self.run_id:
+            return
+        import json
+        state = self.strategy.export_state()
+        values = {"strategy_state": json.dumps(state, sort_keys=True) if state else "",
+                  "savings_budget": str(self._savings_budget),
+                  "risk_lock": f"{self.risk.lock_kind}|{self.risk.lock_reason}"
+                  if self.risk.lock_kind in ("drawdown", "manual", "kill", "margin") else ""}
+        for key, value in values.items():
+            if self._saved_state.get(key) != value:
+                self.store.set_checkpoint(self.run_id, key, value)
+                self._saved_state[key] = value
+
+    def _restore_after_resume(self) -> None:
+        """Nach dem Fortsetzen: Strategie-Wahl, Höchststände (Drawdown, Gewinnsicherung) und Sperre wie vorher."""
+        import json
+        self._resumed = False
+        raw = self.store.get_checkpoint(self.run_id, "strategy_state") if self.store else None
+        if raw:
+            try:
+                self.strategy.import_state(json.loads(raw))
+                for symbol in self.symbols:
+                    sig = self.strategy.signal_for(symbol)
+                    if sig is not None:
+                        self._last_signal[symbol] = sig
+                        self.signals[symbol] = (sig.target, sig.reason)
+            except (ValueError, TypeError):
+                log.warning("Gespeicherter Strategie-Zustand unlesbar – wird neu bestimmt")
+        budget = self.store.get_checkpoint(self.run_id, "savings_budget") if self.store else None
+        if budget:
+            self._savings_budget = D(budget)
+        lock = self.store.get_checkpoint(self.run_id, "risk_lock") if self.store else None
+        if lock:
+            kind, _, reason = lock.partition("|")
+            self.risk.lock(kind, reason)
+            self.emit("warn", "risk", f"Risikosperre besteht weiter: {reason}")
+        # Höchststände aus dem gespeicherten Depotverlauf – bereinigt um Ein-/Auszahlungen
+        curve = self.store.equity_curve(self.run_id) if self.store else []
+        if not curve:
+            return
+        ledger = [r for r in self.store.ledger(self.run_id) if r["kind"] == "deposit"]
+        # Startkapital gilt ab dem ersten Depotwert (sein Zeitstempel kann minimal nach dem ersten Punkt liegen)
+        initial = sum((D(r["amount"]) for r in ledger if r["ref"] == "start"), ZERO)
+        flows = sorted((datetime.fromisoformat(r["ts"]), D(r["amount"])) for r in ledger if r["ref"] != "start")
+        total = initial + sum((a for _, a in flows), ZERO)
+        idx, cum, net = 0, initial, []
+        for ts, eq in curve:
+            while idx < len(flows) and flows[idx][0] <= ts:
+                cum += flows[idx][1]
+                idx += 1
+            net.append((ts, eq + (total - cum)))          # in heutigen Einzahlungen gerechnet
+        self.risk.peak_equity = max(v for _, v in net)
+        if self.cfg.trading.protection > 0:
+            self._protect_peaks = deque()
+            for ts, value in net:
+                self._update_protection_peak(ts, value)
+
     # ================================================================== Sparplan
     def _savings_key(self) -> str:
         return f"savings:{self.mode.value}:{self.broker.name}"
@@ -1533,6 +1628,7 @@ class TradingEngine:
             acct.deposit(amount)
             self.risk.adjust_for_cash_flow(amount)
             self._protect_peaks = deque((d, v + float(amount)) for d, v in self._protect_peaks)
+            self._savings_budget += amount
             self.emit("info", "system", f"Sparplan: {fmt_money(amount, ccy)} virtuell eingezahlt – der Autopilot "
                                         "verteilt das Geld beim nächsten Handelssignal.", ts=now)
             self._record_equity(now, force=True)
@@ -1546,6 +1642,7 @@ class TradingEngine:
         self.store.set_checkpoint("__global__", self._savings_key(), str(total))
         self.store.set_checkpoint("__global__", marker, month)
         self.risk.capital_limit += amount
+        self._savings_budget += amount
         if self._sub_account is not None:
             self._sub_account.deposit(amount)
         self.emit("warn", "system", f"Sparplan: Budget-Deckel um {fmt_money(amount, ccy)} erhöht (jetzt "
@@ -1553,9 +1650,10 @@ class TradingEngine:
                                     "auf dein Broker-Konto – TRAID kann kein Geld bewegen.", ts=now)
 
     def _topup_ok(self, value: Decimal) -> bool:
-        """Sparplan-Nachkauf nur, wenn die Gebühr höchstens 1 % des Auftrags ausmacht."""
+        """Sparplan-Nachkauf: nur mit noch nicht investierten Raten und nur, wenn die Gebühr höchstens 1 % des
+        Auftrags ausmacht. Sonst gilt die normale Umschicht-Schwelle (kein Kauf bei jedem kleinen Kursrückgang)."""
         sp = getattr(self.cfg, "savings", None)
-        if sp is None or sp.amount <= 0:
+        if sp is None or sp.amount <= 0 or value > self._savings_budget:
             return False
         return value >= self.risk.min_order_value and self.fee_profile.fee(value) <= value * D("0.01")
 

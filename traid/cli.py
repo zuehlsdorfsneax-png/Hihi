@@ -159,8 +159,9 @@ def cmd_run(args) -> int:
     engine.listener = _with_notifier(cfg, lambda ev: print(f"{ev.ts.astimezone():%H:%M:%S} [{ev.level:5}] {ev.message}"))
 
     def handle_sigint(*_):
-        print("\nStopp angefordert (Positionen bleiben bestehen). Not-Aus: Datei", kill_file, "anlegen.")
-        engine.stop(flatten=False)
+        print("\nStopp angefordert (Positionen bleiben bestehen, Lauf wird beim nächsten Start fortgesetzt). "
+              "Not-Aus: Datei", kill_file, "anlegen.")
+        engine.stop(flatten=False, resumable=True)
     signal.signal(signal.SIGINT, handle_sigint)
     print(f"TRAID {__version__} – {mode.label}. Beenden mit Strg+C. Not-Aus: Datei '{kill_file}' anlegen.")
     engine.run_live()
@@ -238,9 +239,10 @@ def cmd_autopilot(args) -> int:
     engine.listener = _with_notifier(cfg, lambda ev: print(f"{ev.ts.astimezone():%d.%m. %H:%M:%S} [{ev.level:5}] "
                                                           f"{ev.message}", flush=True))
     if eff.mode_enum is Mode.PAPER:
-        for run in store.list_runs(10):
-            if run["mode"] == Mode.PAPER.value and run["status"] in ("running", "paused") \
-                    and eff.matches_hash(run["config_hash"]):
+        for run in store.list_runs(20):
+            if run["mode"] != Mode.PAPER.value or store.get_checkpoint(run["id"], "compare"):
+                continue                       # Vergleichsdepots sind kein Hauptlauf
+            if run["status"] in ("running", "paused", "interrupted") and eff.matches_hash(run["config_hash"]):
                 engine.resume_run(run["id"])
                 engine.state = engine.state.RUNNING  # unbeaufsichtigt: nach geprüftem Kassenbuch weiter
                 store.set_run_status(run["id"], "running")
@@ -249,7 +251,7 @@ def cmd_autopilot(args) -> int:
             break
 
     def handle_sigint(*_):
-        engine.stop(flatten=False)
+        engine.stop(flatten=False, resumable=True)     # Programm beendet: beim nächsten Start fortsetzen
     signal.signal(signal.SIGINT, handle_sigint)
     preset = PRESETS.get(cfg.autopilot.preset, {}).get("name", cfg.autopilot.preset)
     print(f"TRAID-Autopilot – {eff.mode_enum.label} – {preset} – Profil {cfg.autopilot.profile}. Beenden mit Strg+C.")

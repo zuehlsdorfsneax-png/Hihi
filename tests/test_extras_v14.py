@@ -199,8 +199,11 @@ def test_savings_topup_only_when_fees_are_small():
     clock = {"now": datetime(2026, 12, 1, 9, tzinfo=UTC)}
     eng = _paper(clock, store)
     eng.fee_profile = __import__("traid.fees", fromlist=["get_fee_profile"]).get_fee_profile("trade_republic")
+    assert not eng._topup_ok(D("150"))                        # ohne eingezahlte Rate: normale Schwelle
+    eng._savings_budget = D("200")
     assert not eng._topup_ok(D("50"))                         # 1 € Gebühr auf 50 € = 2 % -> warten
     assert eng._topup_ok(D("150"))
+    assert not eng._topup_ok(D("250"))                        # mehr als die Rate: normale Schwelle
     eng.cfg.savings.amount = 0
     assert not eng._topup_ok(D("150"))                        # ohne Sparplan: normale Umschicht-Schwelle
 

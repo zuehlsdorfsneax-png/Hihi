@@ -50,7 +50,7 @@ def make_broker(cfg: AppConfig, calendar: MarketCalendar) -> Broker:
         from .brokers.ibkr import IBKRBroker
         c = cfg.ibkr
         return IBKRBroker(c.host, c.port, c.client_id, live=live, exchange=c.exchange,
-                          primary_exchange=c.primary_exchange, currency=c.currency)
+                          primary_exchange=c.primary_exchange, currency=c.currency, managed=list(cfg.symbols))
     if cfg.broker == "kraken":
         if not live:
             raise BrokerError("Kraken hat kein Demokonto – Kraken nur im Modus 'Echtes Geld'")

@@ -222,9 +222,9 @@ PRESET_FACTS = {
     "ausgewogen": "Test 2018–2026: Autopilot 9,3 % pro Jahr, größter Einbruch −14 % (einfach Halten: 8,0 %, −19 %).",
     "wachstum": "Test 2018–2026: Autopilot 8,5 % pro Jahr, größter Einbruch −28 % (einfach Halten: 11,7 %, −35 %).",
     "riskant": "Test 2018–2026: Autopilot 12,5 % pro Jahr, größter Einbruch −28 % (einfach Halten: 16,2 %, −38 %).",
-    "turbo": ("Test 2018–2026: 32,8 % pro Jahr, größter Einbruch −30 %; in 22 % aller 3-Monats-Zeiträume ≥ +20 %, "
-              "typisch +7 % je Quartal (einfach Halten: 16,7 %, −40 %). Vergangenheit inkl. Krypto-Boom – "
-              "keine Vorhersage."),
+    "turbo": ("Test 2018–2026: 32,8 % pro Jahr, größter Einbruch −30 % (Halten: 16,7 %, −40 %); in 22 % aller "
+              "3-Monats-Zeiträume ≥ +20 %. Nur 2022–2026 (mit Krypto-Crash): 11,7 % pro Jahr, −27 % (Halten: "
+              "8,1 %, −30 %), ≥ +20 % in 13 % der 3-Monats-Zeiträume. Keine Vorhersage."),
 }
 #: Gewinnsicherung (TIPP mit Umschichtung ab halbem Weg zur Grenze), gemessen auf 12 Märkten 2000–2026
 PROTECTION_OPTIONS = {
@@ -251,6 +251,21 @@ def risk_level(ap: "AutopilotConfig") -> tuple[int, str]:
     stars = max(1, min(stars, 5))
     words = {1: "sehr niedrig", 2: "niedrig", 3: "mittel", 4: "hoch", 5: "sehr hoch"}
     return stars, words[stars]
+
+
+def drawdown_limit(cfg: "AppConfig") -> float:
+    """Drawdown-Grenze, die tatsächlich gilt.
+
+    Testbetrieb mit Autopilot: mindestens so groß, wie es für die Risikostufe normal ist – die Sperre („keine Käufe
+    bis zur Freigabe“) soll ein Notfall-Stopp sein. Gefunden in der Live-Simulation: „Auch mal Risiko“ wurde 2022 bei
+    −25,25 % gesperrt und verkaufte danach 4 Jahre lang nur noch (am Ende 84 % Cash). Bei echtem Geld und im
+    Broker-Demokonto gilt unverändert die eigene Grenze. Absichtlich NICHT in effective_config (Konfigurations-
+    Hash bleibt gleich, laufende Testläufe bleiben fortsetzbar)."""
+    limit = float(cfg.risk.max_drawdown_pct)
+    if cfg.mode_enum is Mode.PAPER and cfg.autopilot.enabled:
+        stars, _ = risk_level(cfg.autopilot)
+        limit = max(limit, {1: 0.25, 2: 0.25, 3: 0.35, 4: 0.50, 5: 0.60}[stars])
+    return limit
 
 
 def is_turbo(ap: "AutopilotConfig") -> bool:

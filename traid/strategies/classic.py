@@ -251,7 +251,8 @@ class Supertrend(Strategy):
 
     @property
     def warmup_bars(self) -> int:
-        return int(self.params["atr"]) + 5
+        # Die Nachlauf-Linie hängt vom Verlauf ab: genug Vorlauf, damit sie nach einem Neustart gleich aussieht
+        return max(int(self.params["atr"]) * 12, 120)
 
     def on_bar(self, ctx: StrategyContext, bars) -> Signal:
         n = int(self.params["atr"])

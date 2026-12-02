@@ -221,6 +221,14 @@ class TaxCalculator:
                     gain -= gain * self._exempt(kind)
                     unreal["aktie" if (kind == "aktie" and lot.qty > 0) else "sonst"] += gain
             this_year = result.year(now.year)
+            if now.year not in result.years:
+                # noch nichts realisiert in diesem Jahr: Verlustvorträge aus dem Vorjahr trotzdem berücksichtigen
+                earlier = [y for y in result.years if y < now.year]
+                if earlier:
+                    last = result.years[max(earlier)]
+                    this_year = YearTax(now.year, verlust_aktien_vortrag=last.verlust_aktien_rest,
+                                        verlust_sonst_vortrag=last.verlust_sonst_rest)
+                    self._settle(this_year)
             base = YearTax(now.year, aktien_gewinne=this_year.aktien_gewinne, aktien_verluste=this_year.aktien_verluste,
                            sonstige_ertraege=this_year.sonstige_ertraege, sonstige_verluste=this_year.sonstige_verluste,
                            verlust_aktien_vortrag=this_year.verlust_aktien_vortrag,

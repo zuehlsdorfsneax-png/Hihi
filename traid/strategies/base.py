@@ -87,6 +87,19 @@ class Strategy(ABC):
     def on_bar(self, ctx: StrategyContext, bars: list[Bar]) -> Signal:
         """Wird nach jedem abgeschlossenen Balken aufgerufen."""
 
+    # ------------------------------------------------------------------ Zustand über Neustarts
+    def export_state(self) -> dict | None:
+        """Entscheidungen, die nicht aus der Kurshistorie neu berechnet werden können (z. B. die aktuelle Wahl
+        des Autopiloten). None = nichts zu sichern."""
+        return None
+
+    def import_state(self, state: dict) -> None:
+        pass
+
+    def signal_for(self, symbol: str) -> "Signal | None":
+        """Aktuelles Signal nach import_state (für die Startaufstellung nach einem Neustart)."""
+        return None
+
     def describe(self) -> str:
         args = ", ".join(f"{k}={v}" for k, v in self.params.items())
         return f"{self.title} ({args})" if args else self.title

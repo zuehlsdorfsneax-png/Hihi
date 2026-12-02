@@ -96,6 +96,10 @@ class AutoPilot(Strategy):
         self._open_evals: list[dict] = []
         self.evaluated: list[dict] = []
         self.margin_adj = 0.0
+        self._last_sigs: dict[tuple[int, str], Signal] = {}
+        pending, self._pending_state = getattr(self, "_pending_state", None), None
+        if pending:
+            self.import_state(pending)
 
     @property
     def warmup_bars(self) -> int:
@@ -245,12 +249,56 @@ class AutoPilot(Strategy):
                 if new != old:
                     self._ret[i][key] = self._ret[i].get(key, 0.0) - abs(new - old) * cost
                 self._expo[i][sym] = new
+            self._last_sigs[(i, sym)] = sig
             if i == self.selected:
                 chosen_signal = sig
         label = self._cands[self.selected][0]
         if chosen_signal is None or chosen_signal.target is None:
             return Signal(None, f"[Autopilot: {label}] {chosen_signal.reason if chosen_signal else ''}")
         return Signal(chosen_signal.target, f"[Autopilot: {label}] {chosen_signal.reason}", chosen_signal.weight)
+
+    # ------------------------------------------------------------------ Zustand über Neustarts
+    def export_state(self) -> dict | None:
+        if not self._cands:
+            return None
+        return {"selected": self._cands[self.selected][0], "margin_adj": round(self.margin_adj, 4),
+                "choices": [(ts.isoformat() if hasattr(ts, "isoformat") else str(ts), a, b)
+                            for ts, a, b in self.history_of_choices[-20:]],
+                "hits": [bool(r.get("hit")) for r in self.evaluated[-6:]]}
+
+    def import_state(self, state: dict) -> None:
+        """Nach einem Neustart: die zuletzt gewählte Strategie und die gelernte Wechsel-Schwelle übernehmen,
+        statt sie aus einem anderen Startpunkt neu herzuleiten."""
+        if not state:
+            return
+        if not self._cands:
+            self._pending_state = state          # Kandidaten entstehen erst mit den ersten Kursen
+            return
+        labels = [label for label, _ in self._cands]
+        if state.get("selected") in labels:
+            self.selected = labels.index(state["selected"])
+        self.margin_adj = float(state.get("margin_adj", self.margin_adj))
+        from datetime import datetime as _dt
+        choices = []
+        for ts, a, b in state.get("choices", []):
+            try:
+                choices.append((_dt.fromisoformat(ts), a, b))
+            except (TypeError, ValueError):
+                continue
+        if choices:
+            self.history_of_choices = choices
+        hits = state.get("hits") or []
+        if hits:
+            self.evaluated = [{"hit": h} for h in hits]
+
+    def signal_for(self, symbol: str) -> Signal | None:
+        if not self._cands:
+            return None
+        sig = self._last_sigs.get((self.selected, symbol))
+        if sig is None or sig.target is None:
+            return None
+        label = self._cands[self.selected][0]
+        return Signal(sig.target, f"[Autopilot: {label}] {sig.reason}", sig.weight)
 
     def shadow_summary(self, bars_per_year: float = 252.0) -> list[tuple[str, float, float, bool]]:
         """Je Kandidat: (Name, Rendite p. a., max. Einbruch, aktiv) im Bewertungsfenster."""

@@ -1,5 +1,24 @@
 # Änderungen
 
+## 1.5.1 – 02.12.2026 – Fehlersuche mit Live-Simulation und Code-Review
+Neue Live-Simulation (`research/replay.py`): spielt echte Tageskurse 2022–2026 Tag für Tag durch den echten
+Live-Ablauf – mit Yahoo-typischer Verzögerung, Wochenenden, Sparplan, Berichten und Neustart in der Mitte.
+Gefundene und behobene Fehler:
+- **Drawdown-Sperre legte den Autopiloten still:** „Auch mal Risiko“ wurde 2022 bei −25,25 % gesperrt und verkaufte
+  danach 4 Jahre lang nur noch (am Ende 84 % Cash). Im Testbetrieb passt sich die Grenze jetzt der Risikostufe an
+  (25 % bis 60 %); bei echtem Geld gilt weiter die eigene Grenze.
+- **Neustart veränderte das Ergebnis:** gewählte Autopilot-Strategie, gelernte Wechsel-Schwelle, Höchststände für
+  Drawdown und Gewinnsicherung sowie eine aktive Risikosperre gingen verloren („Ausgewogen“: 15.184 € statt 18.877 €).
+  Werden jetzt gespeichert und wiederhergestellt.
+- Wartende **Verkäufe** werden bei verzögerten Kursen nicht mehr zurückgehalten (nur Käufe warten).
+- Sparplan: Die Umschicht-Schwelle wird nur noch für die eingezahlte Rate übersprungen (vorher bei jedem Kursrückgang).
+- IBKR: Positionen behalten den Namen aus den Einstellungen (z. B. `SAP` statt `SAP.DE`) – sonst Doppelkauf möglich.
+- Kraken: unbekannte Guthaben (Gebühren-Gutschriften, andere Währungen) blenden keine Positionen mehr aus;
+  Gateway-Fehler (5xx) beim Auftrag werden geprüft statt als „abgelehnt“ gewertet (kein Doppelauftrag).
+- Vergleichsdepots: thread-sicher; ein nicht fortsetzbares Vergleichsdepot beginnt neu statt dauerhaft zu fehlen.
+- Kommandozeile/Autostart setzt unterbrochene Testläufe fort; Strg+C unterbricht statt zu beenden.
+- Steuer-Schätzung berücksichtigt Verlustvorträge auch im Januar; Dividenden werden nicht mehr als „Verkauf“ gemeldet.
+
 ## 1.5.0 – 02.12.2026
 - **Neue Risikostufe „Turbo (max. Rendite)“:** gestreuter Korb (Welt, Schwellenländer, Nasdaq-100, Gold, Anleihen, Bitcoin, Ether), Supertrend je Wert, Hebel 2x nur im Aufwärtstrend, Gewinnsicherung 30 %. Gemessen 2018–2026: 32,8 % pro Jahr bei −30 % größtem Einbruch (Halten desselben Korbs: 16,7 %, −40 %); +20 % innerhalb von 3 Monaten in rund einem Drittel der Zeiträume erreicht. Keine Garantie.
 - **Bekannte Strategien:** Dual Momentum, Accelerating Momentum, Turtle, MACD+Trendfilter, Connors RSI(2), Supertrend, Time-Series Momentum, gehebelter Trend.

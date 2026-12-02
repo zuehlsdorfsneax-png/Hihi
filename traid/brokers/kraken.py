@@ -37,7 +37,10 @@ API = "https://api.kraken.com"
 STATUS_MAP = {"pending": OrderStatus.OPEN, "open": OrderStatus.OPEN, "closed": OrderStatus.FILLED,
               "canceled": OrderStatus.CANCELED, "expired": OrderStatus.EXPIRED}
 #: Kraken-Kontowährungen -> ISO
-FIAT = {"ZEUR": "EUR", "EUR": "EUR", "ZUSD": "USD", "USD": "USD", "ZGBP": "GBP", "CHF": "CHF"}
+FIAT = {"ZEUR": "EUR", "EUR": "EUR", "ZUSD": "USD", "USD": "USD", "ZGBP": "GBP", "GBP": "GBP", "CHF": "CHF",
+        "ZCAD": "CAD", "CAD": "CAD", "ZJPY": "JPY", "JPY": "JPY", "ZAUD": "AUD", "AUD": "AUD"}
+#: Guthaben, die keine handelbaren Werte sind (Gebühren-Gutschriften, Stablecoins zählen nicht als Euro-Cash)
+NOT_TRADABLE = {"KFEE", "USDT", "USDC", "DAI", "EURT", "PYUSD"}
 
 
 def sign(path: str, data: dict, secret_b64: str) -> str:
@@ -55,7 +58,7 @@ def userref_for(order_id: str) -> int:
 def asset_to_symbol(asset: str, quote: str) -> str | None:
     """Kontosaldo-Kürzel (XXBT, XETH, SOL …) -> TRAID-Symbol (BTC-EUR …). Fiat/Staking -> None."""
     a = asset.upper()
-    if a in FIAT or "." in a:
+    if a in FIAT or a in NOT_TRADABLE or "." in a:
         return None
     if len(a) == 4 and a[0] == "X" and a[1:] in ("XBT", "ETH", "XDG", "LTC", "XRP", "ETC", "XLM"):
         a = a[1:]
@@ -95,6 +98,16 @@ class KrakenBroker(Broker):
             return self._nonce
 
     def _private(self, method: str, data: dict | None = None) -> dict:
+        """Private Abfrage. Unklare Antworten (Netz, 5xx) melden sich nur bei AddOrder als HttpError –
+        dort entscheidet die Doppelprüfung; überall sonst als BrokerError (Engine wiederholt später)."""
+        try:
+            return self._private_raw(method, data)
+        except HttpError as exc:
+            if method == "AddOrder":
+                raise
+            raise BrokerError(str(exc)) from exc
+
+    def _private_raw(self, method: str, data: dict | None = None) -> dict:
         path = f"/0/private/{method}"
         payload = {"nonce": self._next_nonce(), **(data or {})}
         headers = {"API-Key": self.key, "API-Sign": sign(path, payload, self.secret),
@@ -105,9 +118,15 @@ class KrakenBroker(Broker):
                                                             "Accept": "application/json"}, body, self.http.timeout)
         except OSError as exc:
             raise HttpError(0, f"Netzwerkfehler: {exc}") from exc
+        if resp.status == 429 or resp.status >= 500:
+            # Antwort unklar (Überlastung/Gateway): Auftrag kann trotzdem angekommen sein -> nicht als abgelehnt werten
+            raise HttpError(resp.status, f"Kraken: HTTP {resp.status} (Antwort unklar)")
         if resp.status >= 400:
             raise BrokerError(f"Kraken: HTTP {resp.status}")
-        out = resp.json() or {}
+        try:
+            out = resp.json() or {}
+        except ValueError as exc:
+            raise HttpError(resp.status, f"Kraken: unlesbare Antwort ({exc})") from exc
         errors = out.get("error") or []
         if errors:
             text = "; ".join(errors)
@@ -150,14 +169,24 @@ class KrakenBroker(Broker):
         return self._pairs[pair]
 
     def _prices(self, symbols: list[str]) -> dict[str, Decimal]:
+        """Letzter Kurs je Symbol. Kraken lehnt eine Sammelabfrage ab, wenn EIN Paar unbekannt ist –
+        dann einzeln nachfragen und unbekannte Paare überspringen."""
         if not symbols:
             return {}
-        pairs = {to_kraken(s): s for s in symbols}
-        result = self._public("Ticker", {"pair": ",".join(pairs)})
+        try:
+            pairs = {to_kraken(s): s for s in symbols}
+            result = self._public("Ticker", {"pair": ",".join(pairs)})
+            return {(pairs.get(name) or from_kraken(name, self.quote)): D(t["c"][0]) for name, t in result.items()}
+        except (BrokerError, ValueError):
+            pass
         out = {}
-        for name, t in result.items():
-            symbol = pairs.get(name) or from_kraken(name, self.quote)
-            out[symbol] = D(t["c"][0])
+        for symbol in symbols:
+            try:
+                result = self._public("Ticker", {"pair": to_kraken(symbol)})
+            except (BrokerError, ValueError):
+                continue
+            for t in result.values():
+                out[symbol] = D(t["c"][0])
         return out
 
     def account(self) -> AccountSnapshot:

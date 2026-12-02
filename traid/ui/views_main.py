@@ -9,6 +9,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from ..engine import EngineSnapshot, EngineState, ManualOrderRequest
 from ..models import Event, Mode, OrderType, Side, TimeInForce
+from ..config import drawdown_limit
 from ..money import D, fmt_money, fmt_pct, fmt_qty
 from .widgets import Card, EquityChart, Form, Table
 
@@ -467,15 +468,18 @@ class RiskView(View):
             self.app.controller.reset_risk()
 
     def refresh(self, snap):
+        from ..config import drawdown_limit
         cfg = self.app.controller.cfg
         r = cfg.risk
+        dd_limit = drawdown_limit(self.app.controller.effective)
         self.limits.configure(text="\n".join([
             f"Max. Hebel:            {r.max_leverage:.1f}x   (gewünscht {cfg.trading.leverage:.1f}x)",
             f"Leerverkauf:           {'erlaubt' if cfg.trading.allow_short else 'gesperrt'}",
             f"Max. Position:         {r.max_position_pct * 100:.0f} % des Depotwerts",
             f"Max. Orderwert:        {fmt_money(D(str(r.max_order_value)), cfg.currency) if r.max_order_value else 'keine Grenze'}",
             f"Tagesverlust-Stopp:    {r.max_daily_loss_pct * 100:.1f} %",
-            f"Drawdown-Stopp:        {r.max_drawdown_pct * 100:.1f} % (Sperre bis Freigabe)",
+            f"Drawdown-Stopp:        {dd_limit * 100:.1f} % (Sperre bis Freigabe)"
+            + (" – im Testbetrieb an die Risikostufe angepasst" if dd_limit > r.max_drawdown_pct else ""),
             f"Orders pro Tag:        {r.max_orders_per_day}",
             f"Max. Kursalter:        {r.max_data_age_seconds} s",
             f"Stop-Loss je Position: {cfg.trading.stop_loss_pct * 100:.1f} %" if cfg.trading.use_stop_loss else
@@ -489,7 +493,7 @@ class RiskView(View):
             self.reset_btn.state(["disabled"])
             return
         rs = snap.risk
-        self.cards["dd"].set(fmt_pct(rs.get("drawdown") or 0), f"Grenze {r.max_drawdown_pct * 100:.0f} %",
+        self.cards["dd"].set(fmt_pct(rs.get("drawdown") or 0), f"Grenze {dd_limit * 100:.0f} %",
                              "neg" if (rs.get("drawdown") or 0) > 0 else None)
         day = rs.get("daily_pnl_pct") or 0
         self.cards["day"].set(fmt_pct(day, True), f"Grenze -{r.max_daily_loss_pct * 100:.1f} %", tone(day))

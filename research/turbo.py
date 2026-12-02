@@ -32,7 +32,9 @@ SETS = [
     ("Offensiv 14-19", ["QQQ", "BTC-EUR", "GLD", "TLT"], "24/7", "2014-09-17|2019-12-31"),
     ("Offensiv 20-26", ["QQQ", "BTC-EUR", "GLD", "TLT"], "24/7", "2019-01-02|2026-12-01"),
 ] + [(f"P:{k}", None, "XETRA", "2018-01-02") for k in RISK_PRESETS] + [
-    ("P:turbo 18-21", None, "XETRA", "2018-01-02|2021-12-31"), ("P:turbo 22-26", None, "XETRA", "2021-01-04|2026-12-01")]
+    ("P:turbo 18-21", None, "XETRA", "2018-01-02|2021-12-31"), ("P:turbo 22-26", None, "XETRA", "2021-01-04|2026-12-01"),
+    ("P:turbo ab 2022", None, "XETRA", "2022-01-03|2026-12-01"), ("P:ausgewogen ab 2022", None, "XETRA", "2022-01-03|2026-12-01"),
+    ("P:riskant ab 2022", None, "XETRA", "2022-01-03|2026-12-01")]
 
 
 def parse(spec):

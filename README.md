@@ -159,7 +159,9 @@ Was geändert wurde:
 | +20 % innerhalb von 1 Monat | 8 % | 1 % |
 | Quartal mit Verlust | ca. 34 % | ca. 37 % |
 
-Turbo erreicht das 20-%-Ziel also in gut **jedem dritten Quartal** zwischendurch und in gut **jedem fünften Quartal** am Ende – in **jedem dritten Quartal steht ein Verlust**. Beide Hälften des Zeitraums waren besser als Halten (2018–21: 56 % gegenüber 28 % pro Jahr, 2022–26: 23 % gegenüber 15 % pro Jahr). Die Monte-Carlo-Simulation (10.000 zufällig zusammengesetzte 3-Monats-Verläufe aus echten Tagesrenditen) bestätigt die Größenordnung.
+**Gegenprobe nur 2022–2026** (mit dem Krypto-Crash 2022, gleiche Bedingungen): Turbo 11,7 % pro Jahr bei −27 % größtem Einbruch, Halten desselben Korbs 8,1 % bei −30 %; +20 % nach 3 Monaten nur noch in 13 % der Zeiträume (Halten 4 %). In der Live-Simulation über den echten Programmablauf (`research/replay.py`, Tag für Tag mit Verzögerung, Gebühren und Zinsen) wurden aus 10.000 € von Januar 2022 bis November 2026 rund 20.000 €. Die hohen Zahlen der ganzen Periode stammen also stark aus dem Boom 2020/21.
+
+Über 2018–2026 erreichte Turbo das 20-%-Ziel in gut **jedem dritten Quartal** zwischendurch und in gut **jedem fünften Quartal** am Ende – in **jedem dritten Quartal steht ein Verlust**. Beide Hälften des Zeitraums waren besser als Halten (2018–21: 56 % gegenüber 28 % pro Jahr, 2022–26: 23 % gegenüber 15 % pro Jahr). Die Monte-Carlo-Simulation (10.000 zufällig zusammengesetzte 3-Monats-Verläufe aus echten Tagesrenditen) bestätigt die Größenordnung.
 
 **Wichtige Einschränkungen:**
 - Der Zeitraum enthält den Krypto-Boom 2020/21; ohne Krypto wäre Turbo deutlich schwächer.
@@ -448,12 +450,12 @@ Unter **Strategien & Backtest** rechnest du jede Strategie gegen *Kaufen & Halte
 Vor **jeder** Order prüft TRAID: Hebel, Positionsgröße, Orderwert, Cash inkl. Gebühren und Reserven offener Orders, Short-Erlaubnis, Börsenzeiten, Kursalter, Orders pro Tag und optional die US-PDT-Regel. Risikoreduzierende Orders (schließen, verkleinern) sind immer erlaubt.
 
 - **Tagesverlust-Stopp** (Standard 5 %): keine neuen Positionen bis zum nächsten Handelstag.
-- **Drawdown-Stopp** (Standard 25 %): Sperre, bis du sie unter *Risiko* manuell aufhebst.
+- **Drawdown-Stopp** (Standard 25 %): Sperre, bis du sie unter *Risiko* manuell aufhebst. Im **Testbetrieb mit Autopilot** passt sich die Grenze der Risikostufe an (25 % sicher/ausgewogen bis 60 % Turbo), damit normale Schwankungen den Autopiloten nicht stilllegen. Bei echtem Geld gilt deine eigene Grenze.
 - **Stop-Loss / Take-Profit** je Position (optional).
 - **Pause:** keine neuen Orders, offene Orders werden storniert.
 - **Stopp:** beendet den Lauf, Positionen bleiben bestehen. **Alles schließen:** schließt alle Positionen und stoppt.
 - **NOT-AUS:** storniert alles, schließt alle Positionen und sperrt den Lauf. Funktioniert auch ohne Oberfläche: Datei `STOP` im Datenordner anlegen (`%LOCALAPPDATA%\TRAID\STOP`).
-- Nach einem Absturz bietet TRAID an, den Simulationslauf fortzusetzen. Kassenbuch und Positionen werden aus der Datenbank geprüft, der Lauf startet **pausiert**.
+- Nach einem Absturz oder dem Schließen von TRAID wird der Testlauf fortgesetzt. Kassenbuch und Positionen werden aus der Datenbank geprüft. Wiederhergestellt werden auch die Strategie-Wahl des Autopiloten, Höchststände (Drawdown, Gewinnsicherung) und eine aktive Risikosperre – ein Neustart verändert das Ergebnis nicht (geprüft mit der Live-Simulation `research/replay.py`).
 
 ## 7. Echtgeld einrichten
 

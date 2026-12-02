@@ -49,6 +49,8 @@ class Controller:
         self._bt_cancel = threading.Event()
         self._starting = False
         self.compare: dict[str, tuple[TradingEngine, threading.Thread]] = {}
+        self._compare_lock = threading.Lock()
+        self._compare_gen = 0
         self.notifier = None
         self._make_notifier()
         self._daily_backup()
@@ -212,26 +214,43 @@ class Controller:
             c.autopilot.protection = preset["protection"]
         return effective_config(c)
 
+    def _new_compare_engine(self, cfg: AppConfig, data) -> TradingEngine:
+        cal = make_calendar(cfg)
+        engine = TradingEngine(cfg, make_sim_broker(cfg, cal), data,
+                               create_strategy(cfg.strategy.name, cfg.strategy.params), store=self.store,
+                               calendar=cal, kill_file=app_home() / "STOP")
+        engine.reports_enabled = False
+        return engine
+
     def _start_compare(self, data) -> None:
         from .config import RISK_PRESETS
+        with self._compare_lock:
+            generation = self._compare_gen
         for key in self.cfg.extras.compare:
-            if key not in RISK_PRESETS or key in self.compare:
-                continue
+            with self._compare_lock:
+                if key not in RISK_PRESETS or key in self.compare or generation != self._compare_gen:
+                    continue
             try:
                 cfg = self.compare_config(key)
-                cal = make_calendar(cfg)
-                engine = TradingEngine(cfg, make_sim_broker(cfg, cal), data,
-                                       create_strategy(cfg.strategy.name, cfg.strategy.params), store=self.store,
-                                       calendar=cal, kill_file=app_home() / "STOP")
-                engine.reports_enabled = False
+                engine = self._new_compare_engine(cfg, data)
                 previous = self.store.get_checkpoint("__compare__", f"run:{key}")
                 run = self.store.get_run(previous) if previous else None
+                resumed = False
                 if run and run["status"] in ("running", "paused", "interrupted") and \
                         cfg.matches_hash(run["config_hash"]):
-                    engine.resume_run(previous)
-                    engine.state = engine.state.RUNNING      # unbeaufsichtigt weiter
-                    self.store.set_run_status(previous, "running")
-                else:
+                    try:
+                        engine.resume_run(previous)
+                        engine.state = engine.state.RUNNING      # unbeaufsichtigt weiter
+                        self.store.set_run_status(previous, "running")
+                        resumed = True
+                    except Exception as exc:
+                        # nicht fortsetzbar (z. B. Kassenbuch passt nicht): alten Lauf abschließen, neu beginnen
+                        log.warning("Vergleichsdepot %s nicht fortsetzbar: %s", key, exc)
+                        self.store.set_run_status(previous, "abandoned")
+                        self._push("warn", "system", f"Vergleichsdepot „{RISK_PRESETS[key]['name']}“ konnte nicht "
+                                                     f"fortgesetzt werden ({exc}) – beginnt neu.")
+                        engine = self._new_compare_engine(cfg, data)
+                if not resumed:
                     run_id = engine.start_run()
                     self.store.set_checkpoint("__compare__", f"run:{key}", run_id)
                     self.store.set_checkpoint(run_id, "compare", key)
@@ -240,22 +259,33 @@ class Controller:
                 self._push("warn", "system", f"Vergleichsdepot „{RISK_PRESETS[key]['name']}“ nicht gestartet: {exc}")
                 continue
             thread = threading.Thread(target=engine.run_live, name=f"traid-compare-{key}", daemon=True)
-            self.compare[key] = (engine, thread)
+            with self._compare_lock:
+                if generation != self._compare_gen:       # inzwischen gestoppt: nicht mehr starten
+                    engine.stop(False, resumable=True)
+                    break
+                self.compare[key] = (engine, thread)
             thread.start()
-        if self.compare:
+        with self._compare_lock:
             names = ", ".join(RISK_PRESETS[k]["name"] for k in self.compare)
+        if names:
             self._push("info", "system", f"Vergleichsdepots laufen mit: {names}")
 
     def _stop_compare(self, resumable: bool = False, timeout: float = 0.0) -> None:
-        for engine, thread in list(self.compare.values()):
+        with self._compare_lock:
+            self._compare_gen += 1
+            running = list(self.compare.values())
+            self.compare.clear()
+        for engine, _ in running:
             engine.stop(False, resumable=resumable)
         if timeout:
-            for engine, thread in list(self.compare.values()):
-                thread.join(timeout)
-        self.compare.clear()
+            for _, thread in running:
+                if thread.is_alive():
+                    thread.join(timeout)
 
     def compare_snapshots(self) -> list[tuple[str, EngineSnapshot | None]]:
-        return [(key, engine.snapshot()) for key, (engine, _) in self.compare.items()]
+        with self._compare_lock:
+            items = list(self.compare.items())
+        return [(key, engine.snapshot()) for key, (engine, _) in items]
 
     def reset_risk(self):
         if self.engine:

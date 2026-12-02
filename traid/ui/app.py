@@ -410,7 +410,9 @@ class TraidApp(tk.Tk):
     def _notify(self, ev):
         if not self.controller.cfg.autopilot.notify:
             return
-        if ev.category == "fill":
+        if ev.category == "fill" and not ev.message.startswith("Ausgeführt:"):
+            self._toast("Dividende" if "Dividende" in ev.message else "Kapitalmaßnahme", ev.message, "pos")
+        elif ev.category == "fill":
             text = ev.message.replace("Ausgeführt: ", "")
             snap = self.controller.snapshot()
             if snap:

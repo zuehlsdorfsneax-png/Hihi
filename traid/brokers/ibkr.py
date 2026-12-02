@@ -62,7 +62,8 @@ class IBKRBroker(Broker):
     min_notional = D("1")
 
     def __init__(self, host: str, port: int, client_id: int, live: bool, exchange: str = "SMART",
-                 primary_exchange: str = "IBIS", currency: str = "EUR", ib=None, ib_module=None, clock=None):
+                 primary_exchange: str = "IBIS", currency: str = "EUR", ib=None, ib_module=None, clock=None,
+                 managed: list[str] | None = None):
         self.host, self.port, self.client_id = host, port, client_id
         self.live = live
         self.is_live_money = live
@@ -73,6 +74,7 @@ class IBKRBroker(Broker):
         self.account_id = ""
         self._contracts: dict = {}
         self._by_conid: dict[int, str] = {}     # IBKR-Kontrakt -> TRAID-Symbol (z. B. EUNL -> EUNL.DE)
+        self.managed = [s.upper() for s in (managed or [])]
         self._trades: dict[str, object] = {}
         self._seen_exec: set[str] = set()
         self._since: datetime | None = None
@@ -180,11 +182,17 @@ class IBKRBroker(Broker):
         return self._contracts[symbol]
 
     def _traid_symbol(self, contract) -> str:
+        """IBKR-Kontrakt -> Symbol, wie es in den Einstellungen steht (z. B. 'SAP' ODER 'SAP.DE')."""
         known = self._by_conid.get(getattr(contract, "conId", 0))
         if known:
             return known
-        return from_ibkr(contract.symbol, getattr(contract, "primaryExchange", "") or
-                         getattr(contract, "exchange", ""), getattr(contract, "currency", ""))
+        mapped = from_ibkr(contract.symbol, getattr(contract, "primaryExchange", "") or
+                           getattr(contract, "exchange", ""), getattr(contract, "currency", ""))
+        bare = contract.symbol.replace(" ", "-")
+        for candidate in (mapped, bare):
+            if candidate.upper() in self.managed:
+                return candidate
+        return mapped
 
     def submit_order(self, order: Order) -> Order:
         mod = self._load()
