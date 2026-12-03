@@ -1233,7 +1233,8 @@ class TradingEngine:
                 if t < start:
                     break
                 total, n = total + float(v), n + 1
-            active = n >= 20 and float(self.equity_curve[-1][1]) < total / n
+            margin = float(getattr(self.cfg.trading, "self_check_margin", 0.0) or 0.0)
+            active = n >= 20 and float(self.equity_curve[-1][1]) < total / n * (1 - margin)
         self._sc_cache = (ts, len(self.equity_curve), active)
         return active
 

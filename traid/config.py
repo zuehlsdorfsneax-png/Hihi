@@ -61,6 +61,7 @@ class TradingConfig:
     #: gegen uns – Positionen nur ``self_check_factor`` so groß (0 = aus). README „Neu in Version 2.7“.
     self_check_days: int = 0
     self_check_factor: float = 0.5
+    self_check_margin: float = 0.0       # erst, wenn der Depotwert so viel (Anteil) unter dem Durchschnitt liegt
 
 
 @dataclass
@@ -489,7 +490,7 @@ NON_TRADING_KEYS = ("theme", "ui_expert", "ui_overview", "tax", "notify", "extra
 #: Felder ab 2.6 in Unterabschnitten: mit Standardwert nicht im Hash (sonst passten alte Läufe nicht mehr)
 NEW_NESTED_DEFAULTS = {("trading", "risk_share"): 1.0, ("autopilot", "risk_share"): 1.0,
                        ("risk", "price_check"): True, ("trading", "self_check_days"): 0,
-                       ("trading", "self_check_factor"): 0.5}
+                       ("trading", "self_check_factor"): 0.5, ("trading", "self_check_margin"): 0.0}
 
 
 def _hash_dict(data: dict) -> str:
