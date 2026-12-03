@@ -60,6 +60,13 @@ def test_web_commands_only_known_ones(server):
     assert calls == ["notify_off"]
 
 
+def test_second_server_on_same_port_is_refused(server):
+    srv, _ = server
+    other = MobileServer(srv.port, "anderer-code-1", dict, lambda c: (True, ""), host="127.0.0.1")
+    ok, message = other.start()
+    assert not ok and "belegt" in message and not other.running
+
+
 def test_token_and_port_rules():
     assert len(new_token()) >= 12 and new_token() != new_token()
     assert default_port("konto-1") == 8765 and default_port("konto-3") == 8767 and default_port(None) == 8765

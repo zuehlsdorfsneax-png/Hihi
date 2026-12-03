@@ -18,6 +18,7 @@ import json
 import logging
 import secrets
 import socket
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -110,6 +111,18 @@ load();setInterval(load,20000);
 </script></body></html>"""
 
 
+class _Server(ThreadingHTTPServer):
+    """Unter Windows exklusiv binden: sonst dürfte ein zweites Programm (oder Konto) denselben Port belegen und
+    Anfragen abfangen (SO_REUSEADDR verhält sich dort anders als unter Linux)."""
+    daemon_threads = True
+    allow_reuse_address = not sys.platform.startswith("win")
+
+    def server_bind(self):
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 class MobileServer:
     """Kleiner Webserver für die Handy-Seite. ``status_fn()`` liefert ein JSON-fähiges dict, ``command_fn(cmd)``
     (ok, Meldung) – beide werden aus dem Server-Thread aufgerufen."""
@@ -192,11 +205,10 @@ class MobileServer:
                 self._json(200 if ok else 409, {"ok": ok, "message": message})
 
         try:
-            self._server = ThreadingHTTPServer((self.host, self.port), Handler)
+            self._server = _Server((self.host, self.port), Handler)
         except OSError as exc:
             self._server = None
             return False, f"Port {self.port} ist belegt oder gesperrt ({exc}). Anderen Port wählen."
-        self._server.daemon_threads = True
         self.port = self._server.server_address[1]          # bei Port 0 (Tests) den vergebenen Port merken
         self._thread = threading.Thread(target=self._server.serve_forever, name="traid-web", daemon=True)
         self._thread.start()
