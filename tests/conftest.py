@@ -25,6 +25,15 @@ def make_bars(symbol: str, closes, start: datetime | None = None, step: timedelt
     return bars
 
 
+@pytest.fixture(autouse=True)
+def _collect_garbage_in_main_thread():
+    """Tk-Fenster aus Oberflächentests im Hauptthread entsorgen – nicht zufällig später in einem Engine-Thread eines
+    anderen Tests (Tcl/Tk bricht dann mit „deleted by the wrong thread“ hart ab)."""
+    yield
+    import gc
+    gc.collect()
+
+
 @pytest.fixture
 def tmp_home(tmp_path, monkeypatch):
     monkeypatch.setenv("TRAID_HOME", str(tmp_path / "home"))

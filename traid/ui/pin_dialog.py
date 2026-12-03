@@ -11,16 +11,17 @@ from .theme import ui_font
 class PinPrompt(tk.Toplevel):
     """Fragt die PIN ab. ``ok`` ist True bei richtiger PIN."""
 
-    def __init__(self, parent, pal: dict, reason: str):
+    def __init__(self, parent, pal: dict, reason: str, home=None, title: str = "PIN erforderlich"):
         super().__init__(parent)
         self.ok = False
+        self.home = home                     # Konto-Ordner (Kontenauswahl) – sonst das geöffnete Konto
         self.title("PIN eingeben")
         self.configure(bg=pal["panel"])
         self.transient(parent)
         self.resizable(False, False)
         frame = ttk.Frame(self, style="Inner.TFrame", padding=20)
         frame.pack(fill="both", expand=True)
-        ttk.Label(frame, text="PIN erforderlich", style="H2.TLabel").pack(anchor="w")
+        ttk.Label(frame, text=title, style="H2.TLabel").pack(anchor="w")
         ttk.Label(frame, text=reason, style="Panel.TLabel", wraplength=360, justify="left").pack(anchor="w", pady=(6, 10))
         self.var = tk.StringVar()
         entry = ttk.Entry(frame, textvariable=self.var, show="•", width=16, font=ui_font(14))
@@ -38,7 +39,7 @@ class PinPrompt(tk.Toplevel):
 
     def _check(self):
         try:
-            if pinlib.verify(self.var.get().strip()):
+            if pinlib.verify(self.var.get().strip(), self.home):
                 self.ok = True
                 self.destroy()
                 return

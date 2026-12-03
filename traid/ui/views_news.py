@@ -95,7 +95,7 @@ class NewsView(View):
         radar = self._radar()
 
         def work():
-            from ..config import app_home
+            from ..config import base_home
             from ..data.sentiment import FNG, SENTIMENT, refresh
             try:
                 new = radar.poll()
@@ -103,7 +103,7 @@ class NewsView(View):
             except Exception as exc:
                 new, err = [], str(exc)
             try:
-                refresh(app_home() / "cache" / "sentiment", [], wiki=False)
+                refresh(base_home() / "cache" / "sentiment", [], wiki=False)
                 from datetime import datetime, timezone
                 fng = SENTIMENT.value(FNG, datetime.now(timezone.utc).date())
             except Exception:

@@ -44,10 +44,12 @@ class SetupWizard(tk.Toplevel):
     STEPS = ["1/4 · Wie soll TRAID handeln?", "2/4 · Mit welchem Betrag?", "3/4 · Was darf TRAID kaufen? (Risiko)",
              "4/4 · Zusammenfassung"]
 
-    def __init__(self, app):
+    def __init__(self, app, start_step: int = 0):
         super().__init__(app)
         self.app = app
         self.cfg = copy.deepcopy(app.controller.cfg)
+        # Mit Konten gehört die Art (Simulation/Demokonto/Echtgeld) fest zum Konto – hier nicht mehr umstellbar
+        self.account = getattr(app, "account", None)
         self.result = False
         self.title("TRAID einrichten")
         self.configure(bg=app.pal["bg"])
@@ -55,7 +57,7 @@ class SetupWizard(tk.Toplevel):
         height = min(780, self.winfo_screenheight() - 80)
         self.geometry(f"860x{height}")
         self.minsize(700, 480)
-        self.step = 0
+        self.step = max(0, min(3, int(start_step)))
         self._traces: list[tuple[tk.Variable, str]] = []
         ap = self.cfg.autopilot
         self.v_mode = tk.StringVar(value=self.cfg.mode if self.cfg.mode != "backtest" else "paper")
@@ -165,8 +167,13 @@ class SetupWizard(tk.Toplevel):
     def _step0(self):
         self.hint.configure(text="Für deinen Echtzeittest: „Testbetrieb mit virtuellem Geld“. Die Kurse sind echt und "
                                  "live, das Geld wird nur gerechnet – du zahlst nichts ein.")
+        if self.account is not None:
+            self.hint.configure(text=f"Die Art gehört fest zum Konto „{self.account.name}“. Für eine andere Art lege "
+                                     "in der Kontenauswahl ein eigenes Konto an – so bleiben Simulation und Echtgeld "
+                                     "sauber getrennt.")
         for key, title, text in MODES:
-            self._radio(self.v_mode, key, title, text)
+            if self.account is None or key == self.v_mode.get():
+                self._radio(self.v_mode, key, title, text)
         row = ttk.Frame(self.body, style="Inner.TFrame")
         row.pack(anchor="w", pady=(12, 0))
         ttk.Label(row, text="Broker (für Demokonto/echtes Geld):", style="Panel.TLabel").pack(side="left")

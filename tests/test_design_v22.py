@@ -174,8 +174,13 @@ def test_theme_switch_and_titles(tmp_home):
     try:
         app.show("overview")
         app.update()
-        page = app.views["overview"].page
-        assert page.inner.winfo_height() >= page.inner.winfo_reqheight()   # nie gequetscht
+        view = app.views["overview"]
+        for mode in ("einfach", "genau"):                # beide Übersichten: nie gequetscht
+            view._set_mode(mode)
+            app.update()
+            page = view.simple.page if mode == "einfach" else view.page
+            assert page.inner.winfo_height() >= page.inner.winfo_reqheight()
+        assert app.controller.cfg.ui_overview == "genau"
         for name in ("dark", "light", "dark"):           # Thema mehrfach wechseln: keine doppelten Elemente
             app.apply_theme(name)
             app.update()

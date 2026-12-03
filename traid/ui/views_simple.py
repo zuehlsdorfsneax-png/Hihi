@@ -19,12 +19,21 @@ class OverviewView(View):
 
     def __init__(self, parent, app):
         super().__init__(parent, app)
-        from .components import HoldingsTable, InfoBar, Sparkline, StatCard, TradeList
+        from .components import HoldingsTable, InfoBar, Segmented, Sparkline, StatCard, TradeList
+        from .simple_overview import SimpleOverview
+        # Umschalter: „Einfach“ (große Zahl, kurze Sätze) oder „Genau“ (alle Kennzahlen, Erklärungen, Tabelle)
+        modebar = ttk.Frame(self)
+        modebar.pack(fill="x", pady=(0, M))
+        self.mode = Segmented(modebar, app.pal, [("einfach", "Einfach"), ("genau", "Genau")],
+                              "genau" if app.controller.cfg.ui_overview == "genau" else "einfach", self._set_mode)
+        self.mode.pack(side="left")
+        self.simple = SimpleOverview(self, app)
+        self.detail = ttk.Frame(self)
         # unten fest: Knopfleiste (zuerst packen, damit sie nie abgeschnitten wird); darüber eine rollbare Seite –
         # bei kleinen Fenstern oder 125–150 % Windows-Skalierung wird gerollt statt gequetscht
-        bar = ttk.Frame(self)
+        bar = ttk.Frame(self.detail)
         bar.pack(side="bottom", fill="x", pady=(12, 0))
-        self.page = ScrollFrame(self, app.pal, stretch=True, autohide=True)
+        self.page = ScrollFrame(self.detail, app.pal, stretch=True, autohide=True)
         self.page.pack(fill="both", expand=True)
         body = self.page.inner
         # Hinweisleiste (wie die InfoBar von Windows 11): Farbe nur, wenn es etwas zu beachten gibt
@@ -53,11 +62,16 @@ class OverviewView(View):
         # lange Zeilen umbrechen statt abschneiden, wenn die Karte schmal wird
         inner.bind("<Configure>", lambda e: [w.configure(wraplength=max(e.width - 2 * (L + 4), 120))
                                              for w in (self.gain, self.sub)])
-        self.c_today = StatCard(top, app.pal, "Heute", "paper", tip="Veränderung seit Handelsbeginn heute")
-        self.c_invested = StatCard(top, app.pal, "Investiert", "accent",
-                                   tip="Anteil des Depots, der gerade in Wertpapieren steckt")
+        self.c_today = StatCard(top, app.pal, "Heute", "paper",
+                                tip="Wie viel dein Depot heute gewonnen oder verloren hat – verglichen mit dem Stand "
+                                    "zum Tagesbeginn.")
+        self.c_invested = StatCard(top, app.pal, "In Wertpapieren", "accent",
+                                   tip="Welcher Teil deines Geldes gerade in Aktien, ETFs oder Krypto steckt. Der Rest "
+                                       "ist Bargeld. Über 100 % heißt: TRAID hat sich Geld geliehen (Hebel) – das "
+                                       "verdoppelt Gewinne und Verluste und kostet Zinsen.")
         self.c_costs = StatCard(top, app.pal, "Kosten bisher", "warn",
-                                tip="Gebühren, Zinsen und Leihgebühren seit Start")
+                                tip="Was das Handeln bisher gekostet hat: Ordergebühren beim Kaufen und Verkaufen, "
+                                    "dazu Zinsen für geliehenes Geld und Leihgebühren bei Short.")
         self.c_tax = StatCard(top, app.pal, "Steuer (Schätzung)", "neg",
                               tip="Abgeltungsteuer + Soli (+ Kirchensteuer) und Krypto/Gold unter 1 Jahr zum "
                                   "persönlichen Satz auf realisierte Gewinne in diesem Jahr nach Sparerpauschbetrag, "
@@ -159,6 +173,24 @@ class OverviewView(View):
         except Exception:
             pass
 
+    def _set_mode(self, key: str) -> None:
+        from ..config import save_config
+        cfg = self.app.controller.cfg
+        cfg.ui_overview = key
+        save_config(cfg, self.app.controller.config_path)
+        self.mode.set(key)
+        self._apply_mode()
+        self.refresh(self.app.controller.snapshot())
+
+    def _apply_mode(self) -> None:
+        simple = self.app.controller.cfg.ui_overview != "genau"
+        if simple:
+            self.detail.pack_forget()
+            self.simple.pack(fill="both", expand=True)
+        else:
+            self.simple.pack_forget()
+            self.detail.pack(fill="both", expand=True)
+
     def _toggle_pause(self):
         snap = self.app.controller.snapshot()
         if snap and snap.state is EngineState.PAUSED:
@@ -173,6 +205,8 @@ class OverviewView(View):
             self.explain_sb.pack(side="right", fill="y", pady=(8, 0), before=self.explain)
 
     def on_palette(self, pal):
+        self.mode.set_palette(pal)
+        self.simple.set_palette(pal)
         self.page.set_palette(pal)
         for w in (self.big, self.big_inner, self.big_row, self.value, self.gain, self.sub, self.big_title):
             w.configure(bg=pal["panel"])
@@ -191,6 +225,11 @@ class OverviewView(View):
         self._sig = None
 
     def refresh(self, snap):
+        if not self.simple.winfo_manager() and not self.detail.winfo_manager():
+            self._apply_mode()
+        if self.app.controller.cfg.ui_overview != "genau":
+            self.simple.refresh(snap)
+            return
         pal = self.app.pal
         ctl = self.app.controller
         cfg = ctl.cfg
@@ -226,22 +265,33 @@ class OverviewView(View):
             return
         a = snap.account
         ccy = a.currency
-        self.value.configure(text=fmt_money(a.equity, ccy))
-        color = pal["pos"] if a.net_pnl > 0 else (pal["neg"] if a.net_pnl < 0 else pal["muted"])
-        word = "Gewinn" if a.net_pnl > 0 else ("Verlust" if a.net_pnl < 0 else "±0")
-        self.gain.configure(text=f"{word} {fmt_money(a.net_pnl, ccy, signed=True)}  ({fmt_pct(a.net_pnl_pct, True)}) "
-                                 f"seit Start", fg=color)
-        self.sub.configure(text=f"Startkapital {fmt_money(a.deposits, ccy)} · realisiert "
-                                f"{fmt_money(a.realized_pnl, ccy, True)} · offen {fmt_money(a.unrealized_pnl, ccy, True)}")
+        from .simple_overview import money_lines
+        account = getattr(self.app, "account", None)
+        since = f"seit Kontoeröffnung am {account.created_date}" if account is not None else "seit dem Start"
+        if getattr(snap, "ticks", 1) == 0:
+            # gerade geöffnet: alte Kurse vom letzten Kauf – lieber kurz warten als eine springende Zahl zeigen
+            self.value.configure(text="…")
+            self.gain.configure(text="Aktuelle Kurse werden geladen …", fg=pal["muted"])
+        else:
+            self.value.configure(text=fmt_money(a.equity, ccy))
+            color = pal["pos"] if a.net_pnl > 0 else (pal["neg"] if a.net_pnl < 0 else pal["muted"])
+            word = "Gewinn" if a.net_pnl > 0 else ("Verlust" if a.net_pnl < 0 else "±0")
+            self.gain.configure(text=f"{word} {fmt_money(a.net_pnl, ccy, signed=True)}  "
+                                     f"({fmt_pct(a.net_pnl_pct, True)}) {since}", fg=color)
+        recent = money_lines(snap, account, getattr(self.app, "visit_baseline", (None, None)))["recent"]
+        visit = next((p for p in recent.split("  ·  ") if p.startswith("seit deinem")), "")
+        self.sub.configure(text=f"Eingezahlt {fmt_money(a.deposits, ccy)} · durch Verkäufe gesichert "
+                                f"{fmt_money(a.realized_pnl, ccy, True)} · noch nicht verkauft "
+                                f"{fmt_money(a.unrealized_pnl, ccy, True)}" + (f" · {visit}" if visit else ""))
         day = texts.day_change(snap)
         self.c_today.set(fmt_money(day, ccy, True) if day is not None else "–",
                          fmt_pct(day / (a.equity - day), True) if day and a.equity - day else "",
                          "pos" if day and day > 0 else ("neg" if day and day < 0 else None))
         inv = (a.long_value + a.short_value) / a.equity if a.equity > 0 else 0
-        self.c_invested.set(fmt_pct(inv, digits=0), f"Cash {fmt_money(a.cash, ccy)}" if a.cash >= 0 else
-                            f"Kredit {fmt_money(-a.cash, ccy)}", "warn" if inv > 1.05 else None)
+        self.c_invested.set(fmt_pct(inv, digits=0), f"Bargeld {fmt_money(a.cash, ccy)}" if a.cash >= 0 else
+                            f"geliehen {fmt_money(-a.cash, ccy)} (Hebel)", "warn" if inv > 1.05 else None)
         self.c_costs.set(fmt_money(a.fees_paid + a.financing_paid, ccy),
-                         f"Gebühren {fmt_money(a.fees_paid, ccy)}")
+                         f"Gebühren {fmt_money(a.fees_paid, ccy)} · Zinsen {fmt_money(a.financing_paid, ccy)}")
         self._render_tax(snap)
         self.spark.set([float(v) for _, v in snap.equity_curve[-400:]])
         self._render_holdings(snap)
@@ -256,7 +306,12 @@ class OverviewView(View):
         year = snap.ts.astimezone().year
         due = result.year(year).gesamt
         total = due + result.latent
-        self.c_tax.set(fmt_money(total, snap.account.currency), f"davon {year}: {fmt_money(due, snap.account.currency)}")
+        ccy = snap.account.currency
+        if total <= 0:
+            allowance = self.app.controller.cfg.tax.allowance
+            self.c_tax.set(fmt_money(0, ccy), f"unter dem Freibetrag ({fmt_money(allowance, ccy)})")
+        else:
+            self.c_tax.set(fmt_money(total, ccy), f"davon für {year} fällig: {fmt_money(due, ccy)}")
         a = snap.account
         if a.net_pnl > 0 and total > 0:
             after = a.net_pnl - total

@@ -13,7 +13,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from .. import __version__
-from ..config import app_home, settings_path
+from ..config import app_home, base_home, settings_path
 from ..controller import Controller
 from ..engine import LIVE_CONFIRM_WORD, EngineState
 from ..logsetup import setup_logging
@@ -120,14 +120,20 @@ class TraidApp(tk.Tk):
                   ("news", "Nachrichten", "news"), ("reports", "Berichte", "doc"), ("activity", "Aktivität", "pulse"),
                   ("settings", "Einstellungen", "gear")]
 
-    def __init__(self, controller: Controller | None = None):
+    def __init__(self, controller: Controller | None = None, account=None):
         super().__init__()
         first_start = not settings_path().exists()
+        self.account = account                    # traid.accounts.Account (None = ohne Konten, z. B. Tests)
+        self.logout_requested = False
+        self._meta_at = 0.0
+        self._known_run: str | None = None
+        self._want_trading = False                # Autopilot soll handeln, sobald der Kontolauf geladen ist
+        # Vergleich „seit deinem letzten Besuch“: Wert und Zeitpunkt beim letzten Schließen
+        self.visit_baseline = (account.last_value, account.last_seen) if account is not None else (None, None)
         self.controller = controller or Controller()
-        self.title(f"TRAID {__version__}")
-        self.geometry("1320x860")
-        self.minsize(1100, 700)
+        self.title(f"TRAID – {account.name}" if account else f"TRAID {__version__}")
         self.pal = apply_theme(self, self.controller.cfg.theme)
+        self._fit_to_screen()
         self._build()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self.bind_all("<Control-Key-1>", lambda e: self.show("overview"))
@@ -145,7 +151,12 @@ class TraidApp(tk.Tk):
                 self.tray = tray
         if cfg.extras.update_check and controller is None:
             self.after(5000, lambda: self.check_update(manual=False))
-        if first_start and controller is None:
+        if account is not None and not account.needs_setup and self.controller.account_mode:
+            self.after(700, self._watch)          # Konto öffnen: Bestand und aktuelle Kurse, ohne zu handeln
+        if account is not None and account.needs_setup and controller is None:
+            # neues Konto: Art und Startkapital stehen fest – der Assistent fragt nur noch den Rest
+            self.after(600, lambda: self.open_wizard(start_step=2 if account.mode == "paper" else 1))
+        elif first_start and controller is None:
             self.after(600, self.open_wizard)
         elif cfg.autopilot.enabled and cfg.autopilot.auto_start and cfg.mode_enum is not Mode.LIVE:
             self.after(1200, lambda: self.start_run(auto=True))
@@ -157,9 +168,14 @@ class TraidApp(tk.Tk):
         self.sidebar = ttk.Frame(self, style="Sidebar.TFrame", padding=(S, L, S, M), width=px(236))
         self.sidebar.pack(side="left", fill="y")
         self.sidebar.pack_propagate(False)
-        ttk.Label(self.sidebar, text="TRAID", style="Brand.TLabel").pack(anchor="w", padx=M)
-        ttk.Label(self.sidebar, text="Autopilot für dein Depot", style="BrandSub.TLabel").pack(anchor="w", padx=M,
-                                                                                              pady=(0, XL))
+        brand = ttk.Label(self.sidebar, text="TRAID", style="Brand.TLabel")
+        brand.pack(anchor="w", padx=M)
+        if self.account is not None:
+            self._build_account_box(M, XL)
+            under = self.account_box
+        else:
+            under = ttk.Label(self.sidebar, text="Autopilot für dein Depot", style="BrandSub.TLabel")
+            under.pack(anchor="w", padx=M, pady=(0, XL))
         self.nav_frame = ttk.Frame(self.sidebar, style="Sidebar.TFrame")
         self.nav_frame.pack(fill="x")
         self.nav_buttons = {}
@@ -169,6 +185,14 @@ class TraidApp(tk.Tk):
         self.version_label.pack(side="bottom", anchor="w", padx=M)
         from .widgets import ToolTip
         ToolTip(self.version_label, f"Daten und Protokolle: {app_home()}", lambda: self.pal)
+        # im schmalen Fenster ausgeblendet (Seitenleiste nur mit Symbolen) – später an derselben Stelle zurück
+        self._wide_only = [brand, under, self.version_label]
+        for w in self._wide_only:
+            info = dict(w.pack_info())
+            info.pop("in", None)
+            if w is not self.version_label:
+                info["before"] = self.nav_frame
+            w._pack_opts = info
 
         main = ttk.Frame(self)
         main.pack(side="left", fill="both", expand=True)
@@ -186,8 +210,13 @@ class TraidApp(tk.Tk):
         self.state_label = ttk.Label(header, text="", style="MutedBg.TLabel")
         self.state_label.pack(side="right", padx=12)
 
-        self.content = ttk.Frame(main)
-        self.content.pack(fill="both", expand=True)
+        # Jede Seite rollt, wenn das Fenster zu klein ist (statt Inhalte unten abzuschneiden)
+        from .widgets import ScrollFrame
+        self.content_scroll = ScrollFrame(main, self.pal, stretch=True, autohide=True)
+        self.content_scroll.pack(fill="both", expand=True)
+        self.content = self.content_scroll.inner
+        self._compact = False
+        self.bind("<Configure>", self._on_resize, add="+")
         self.views = {
             "overview": OverviewView(self.content, self),
             "charts": ChartView(self.content, self),
@@ -213,6 +242,110 @@ class TraidApp(tk.Tk):
         self._build_nav()
         self.show("overview")
 
+    # ------------------------------------------------------------------ Fenstergröße
+    def _fit_to_screen(self):
+        """Startgröße nach Bildschirm (passt auch bei 125–150 % Windows-Skalierung), kleine Mindestgröße – jede Seite
+        rollt, statt abgeschnitten zu werden."""
+        from .theme import px
+        sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+        w, h = min(px(1320), sw - 40), min(px(860), sh - 90)
+        self.geometry(f"{w}x{h}+{max(0, (sw - w) // 2)}+{max(0, (sh - h) // 3)}")
+        self.minsize(min(px(720), sw - 40), min(px(480), sh - 90))
+
+    def _on_resize(self, event):
+        if event.widget is not self:
+            return
+        from .theme import px
+        compact = event.width < px(980)
+        if compact != self._compact:
+            self._set_compact(compact)
+
+    def _set_compact(self, compact: bool):
+        """Schmales Fenster: Seitenleiste nur mit Symbolen (Namen erscheinen beim Darüberfahren)."""
+        from .theme import px
+        self._compact = compact
+        self.sidebar.configure(width=px(64) if compact else px(236))
+        for item in (*self.nav_buttons.values(), self.expert_btn):
+            item.set_compact(compact)
+        for w in getattr(self, "_wide_only", []):
+            if compact:
+                w.pack_forget()
+            else:
+                w.pack(**w._pack_opts)
+        # Kopfzeile: im schmalen Fenster nur Titel, Börsen und Betriebsart (Uhr und Status überlappten sonst)
+        for w, opts in ((self.clock_pill, {"side": "right", "padx": (8, 0), "before": self.market_pill}),
+                        (self.state_label, {"side": "right", "padx": 12})):
+            if compact:
+                w.pack_forget()
+            elif not w.winfo_manager():
+                w.pack(**opts)
+
+    # ------------------------------------------------------------------ Konto
+    def _build_account_box(self, padx: int, gap: int):
+        from .components import Pill
+        from .theme import XS
+        box = ttk.Frame(self.sidebar, style="Sidebar.TFrame")
+        box.pack(fill="x", padx=padx, pady=(XS, gap))
+        self.account_box = box
+        self.account_name = ttk.Label(box, text="", style="SidebarStrong.TLabel")
+        self.account_name.pack(anchor="w")
+        row = ttk.Frame(box, style="Sidebar.TFrame")
+        row.pack(anchor="w", pady=(XS, 0))
+        self.account_pill = Pill(row, self.pal, "", "sim")
+        self.account_pill.pack(side="left")
+        self.account_menu_btn = ttk.Button(row, text="Konto …", style="Small.TButton", command=self._account_menu)
+        self.account_menu_btn.pack(side="left", padx=(XS * 2, 0))
+        self._refresh_account_box()
+
+    def _refresh_account_box(self):
+        if self.account is None or not hasattr(self, "account_name"):
+            return
+        from ..accounts import KIND_LABEL
+        mode = self.controller.cfg.mode
+        self.account_name.configure(text=self.account.name)
+        self.account_pill.set(KIND_LABEL.get(mode, "Simulation"),
+                              {"live": "live", "broker_paper": "paper"}.get(mode, "sim"))
+        self.title(f"TRAID – {self.account.name}")
+
+    def _account_menu(self):
+        menu = tk.Menu(self, tearoff=False)
+        menu.add_command(label="Weiteres Konto in neuem Fenster öffnen …", command=self.open_other_account)
+        menu.add_command(label="Abmelden (zur Kontenauswahl)", command=self.logout)
+        btn = self.account_menu_btn
+        try:
+            menu.tk_popup(btn.winfo_rootx(), btn.winfo_rooty() + btn.winfo_height())
+        finally:
+            menu.grab_release()
+
+    def open_other_account(self):
+        from ..accounts import launch_window
+        try:
+            launch_window(None)
+        except Exception as exc:
+            messagebox.showerror("Weiteres Konto", f"Neues Fenster konnte nicht gestartet werden: {exc}")
+
+    def logout(self):
+        if self.controller.is_running and not messagebox.askyesno(
+                "Abmelden", "Der Autopilot läuft. Beim Abmelden hört er auf zu handeln – dein Bestand bleibt im Konto "
+                            "gespeichert und ist beim nächsten Anmelden wieder da. Abmelden?"):
+            return
+        self.logout_requested = True
+        self._close_account()
+
+    def _remember_account(self, snap=None) -> None:
+        """Wert und plus/minus für die Kontenauswahl merken."""
+        if self.account is None:
+            return
+        snap = snap if snap is not None else self.controller.snapshot()
+        try:
+            from .. import accounts as acc
+            if snap is not None:
+                acc.update_snapshot(self.account.id, value=snap.account.equity, pnl=snap.account.net_pnl)
+            else:
+                acc.update_snapshot(self.account.id)
+        except Exception:
+            pass
+
     def _build_nav(self):
         from .components import NavItem
         for w in self.nav_frame.winfo_children():
@@ -225,6 +358,8 @@ class TraidApp(tk.Tk):
                 continue                     # einfache Ansicht: nur wenn Vergleichsdepots eingerichtet sind
             b = NavItem(self.nav_frame, self.pal, label, icon_name, lambda k=key: self.show(k))
             b.pack(fill="x", pady=1)
+            if getattr(self, "_compact", False):
+                b.set_compact(True)
             self.nav_buttons[key] = b
         self.expert_btn.configure_text("Einfache Ansicht" if expert else "Expertenansicht")
         if self.current in self.nav_buttons:
@@ -242,12 +377,17 @@ class TraidApp(tk.Tk):
         else:
             self.title_label.configure(text=self.nav_labels.get(self.current, self.views[self.current].title))
 
-    def open_wizard(self):
+    def open_wizard(self, start_step: int = 0):
         if self.controller.is_running:
             messagebox.showinfo("Einrichten", "Bitte zuerst den laufenden Autopiloten stoppen.")
             return
-        dlg = SetupWizard(self)
+        dlg = SetupWizard(self, start_step=start_step)
         self.wait_window(dlg)
+        if dlg.result and self.account is not None:
+            from .. import accounts as acc
+            acc.update_snapshot(self.account.id, seen=False, needs_setup=False)
+            self.account = acc.get_account(self.account.id) or self.account
+            self._refresh_account_box()
         if dlg.result:
             self.settings_view.load_from_config()
             self.strategy_view.load_from_config()
@@ -287,6 +427,9 @@ class TraidApp(tk.Tk):
         self.market_pill.set_palette(self.pal)
         for item in (*self.nav_buttons.values(), self.expert_btn):
             item.set_palette(self.pal)
+        self.content_scroll.set_palette(self.pal)
+        if hasattr(self, "account_pill"):
+            self.account_pill.set_palette(self.pal)
         for v in self.views.values():
             v.on_palette(self.pal)
         self.views[self.current].refresh(self.controller.snapshot())
@@ -313,6 +456,9 @@ class TraidApp(tk.Tk):
             if not dlg.result:
                 return
             confirmed = True
+        if self.controller.account_mode:
+            self._start_account_trading()
+            return
         resume = None
         previous = self.controller.resumable_run()
         if previous and auto:
@@ -338,7 +484,35 @@ class TraidApp(tk.Tk):
             # nach geprüftem Wiederanlauf automatisch weiterhandeln
             self.after(4000, self.controller.resume)
 
+    def _watch(self):
+        """Konto geöffnet: Bestand laden und Kurse verfolgen (pausiert, kein Handel)."""
+        err = self.controller.watch()
+        if err:
+            self.state_label.configure(text=f"Konto konnte nicht geladen werden: {err}")
+
+    def _start_account_trading(self):
+        """Autopilot starten: Kontolauf laden (falls noch nicht geschehen) und handeln lassen."""
+        if self.controller.is_running:
+            snap = self.controller.snapshot()
+            if snap is not None and snap.state is EngineState.PAUSED:
+                self.controller.resume()
+            else:
+                self._want_trading = True         # lädt gerade – handeln, sobald der Bestand geprüft ist
+            return
+        err = self.controller.start()
+        if err:
+            messagebox.showerror("Start", err)
+            return
+        self._want_trading = True                 # fortgesetzter Kontolauf startet pausiert -> dann handeln
+
     def stop_run(self):
+        if self.controller.account_mode:
+            # Konto: Autopilot anhalten, Bestand und Kursverfolgung bleiben – wie ein echtes Depot
+            self._want_trading = False
+            self.controller.pause()
+            self._toast("Autopilot angehalten", "TRAID kauft und verkauft nicht mehr. Dein Bestand bleibt im Konto, "
+                                                "die Kurse werden weiter verfolgt.", "sim")
+            return
         if messagebox.askyesno("Stopp", "Lauf stoppen? Offene Aufträge werden storniert, Positionen bleiben bestehen."):
             self.controller.stop(flatten=False)
 
@@ -359,7 +533,7 @@ class TraidApp(tk.Tk):
         from ..updates import check
 
         def work():
-            info, msg = check(app_home(), force=manual)
+            info, msg = check(base_home(), force=manual)
             self.after(0, lambda: self._update_result(info, msg, manual))
         threading.Thread(target=work, name="traid-update", daemon=True).start()
 
@@ -435,15 +609,31 @@ class TraidApp(tk.Tk):
             pass
         snap = self.controller.snapshot()
         cfg = self.controller.cfg
+        if snap is not None and snap.run_id and snap.run_id != self._known_run:
+            self._known_run = snap.run_id
+            self.controller.remember_account_run(snap.run_id)
+        if self._want_trading and snap is not None:
+            if snap.state is EngineState.PAUSED:
+                self.controller.resume()
+            if snap.state in (EngineState.PAUSED, EngineState.RUNNING):
+                self._want_trading = False       # nur einmal – späteres Pausieren durch dich bleibt bestehen
         mode = snap.mode if snap else cfg.mode_enum
         kind = {Mode.LIVE: "live", Mode.BROKER_PAPER: "paper"}.get(mode, "sim")
         self.mode_badge.configure(text=mode.label, style=f"Badge.{kind}.TLabel")
         if snap:
             state = snap.state.label
+            if self.controller.account_mode and snap.state is EngineState.PAUSED:
+                state = "Autopilot aus – Kurse werden verfolgt"
             if self.controller.is_running is False and snap.state in (EngineState.RUNNING, EngineState.PAUSED):
                 state = "Beendet"
-            self.market_pill.set("Börse offen" if snap.market_open else "Börse geschlossen",
-                                 "pos" if snap.market_open else "muted")
+            from .. import exchanges
+            venues = exchanges.summary(list(snap.names))
+            if venues:
+                self.market_pill.set("  ·  ".join(f"{name} {state}" for name, _, state in venues[:3]),
+                                     "pos" if any(open_ for _, open_, _ in venues) else "muted")
+            else:
+                self.market_pill.set("Börse offen" if snap.market_open else "Börse geschlossen",
+                                     "pos" if snap.market_open else "muted")
             age = (datetime.now(snap.ts.tzinfo) - snap.ts).total_seconds() if snap.ts.tzinfo else 0
             fresh = "gerade eben" if age < 90 else f"vor {int(age // 60)} Min." if age < 3600 else \
                 f"um {local(snap.ts, '%H:%M')}"
@@ -455,6 +645,10 @@ class TraidApp(tk.Tk):
             self.views[self.current].refresh(snap)
         except Exception as exc:  # Anzeige darf nie den Handel stören
             self.state_label.configure(text=f"Anzeigefehler: {exc}")
+        import time
+        if self.account is not None and snap is not None and time.monotonic() - self._meta_at > 60:
+            self._meta_at = time.monotonic()
+            self._remember_account(snap)
         self.after(500, self._poll)
 
     def _notify(self, ev):
@@ -496,22 +690,75 @@ class TraidApp(tk.Tk):
                     "Beenden", "Ein Lauf ist aktiv. Beim Beenden wird er gestoppt (Positionen bleiben bestehen"
                     + (", beim Broker weiterhin offen!" if live else "") + "). Wirklich beenden?"):
                 return
+        self._close_account()
+
+    def _close_account(self):
+        self._remember_account()
         self.controller.shutdown()
         if self.tray is not None:
             self.tray.stop()
         self.destroy()
 
 
-def main() -> None:
-    setup_logging()
+def main(account_id: str | None = None) -> None:
+    """Start: Kontenauswahl (Anmelde-Fenster), dann das Hauptfenster des gewählten Kontos.
+
+    Mit ``account_id`` (Kommandozeile ``--konto``, z. B. aus „Weiteres Konto öffnen“) direkt dieses Konto. Nach
+    „Abmelden“ erscheint wieder die Kontenauswahl."""
+    import logging
+    from .. import accounts as acc
+    from ..config import set_active_account
+    log = logging.getLogger("traid.ui")
     if sys.platform.startswith("win"):
         try:  # scharfe Darstellung bei 125/150 % Skalierung
             import ctypes
             ctypes.windll.shcore.SetProcessDpiAwareness(1)
         except Exception:
             pass
-    app = TraidApp()
-    app.mainloop()
+    if account_id is None:
+        set_active_account(None)
+        setup_logging()
+        try:
+            moved = acc.migrate_legacy()
+            if moved is not None:
+                log.info("Bisheriges Depot als Konto „%s“ (%s) übernommen", moved.name, moved.id)
+        except Exception:
+            log.exception("Übernahme des bisherigen Depots fehlgeschlagen")
+    while True:
+        if account_id is None:
+            from .login import pick_account
+            account_id = pick_account()
+            if account_id is None:
+                return
+        lock = acc.AccountLock(account_id)
+        if not lock.acquire():
+            _info_box("Schon geöffnet", "Dieses Konto ist bereits in einem anderen TRAID-Fenster geöffnet.")
+            account_id = None
+            continue
+        try:
+            set_active_account(account_id)
+            setup_logging()
+            app = TraidApp(account=acc.get_account(account_id))
+            app.mainloop()
+            logout = getattr(app, "logout_requested", False)
+            # geschlossenes Fenster im Hauptthread aufräumen (Tk darf nicht aus einem Engine-Thread entsorgt werden)
+            del app
+            import gc
+            gc.collect()
+        finally:
+            lock.release()
+        if not logout:
+            return
+        account_id = None
+        set_active_account(None)
+        setup_logging()
+
+
+def _info_box(title: str, text: str) -> None:
+    root = tk.Tk()
+    root.withdraw()
+    messagebox.showinfo(title, text, parent=root)
+    root.destroy()
 
 
 if __name__ == "__main__":

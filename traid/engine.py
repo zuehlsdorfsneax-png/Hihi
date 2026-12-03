@@ -86,6 +86,7 @@ class EngineSnapshot:
     shadow: list = field(default_factory=list)         # Autopilot: (Name, Rendite p. a., Einbruch, aktiv)
     protection: float | None = None                    # Gewinnsicherung: riskant investierbarer Anteil (0–1)
     protection_limit: float = 0.0                      # eingestellter max. Verlust
+    ticks: int = 0                                     # erfolgreiche Kursabrufe seit dem Start (0 = Kurse laden)
 
 
 @dataclass
@@ -136,6 +137,12 @@ class TradingEngine:
         self.calendar = calendar or get_calendar(cfg.market, cfg.extra_holidays)
         self.listener = listener
         self.kill_file = kill_file
+        # Not-Aus für ALLE Konten: <gemeinsamer Datenordner>/STOP (zusätzlich zur Datei im Konto-Ordner)
+        self.global_kill_file: Path | None = None
+        if kill_file is not None:
+            from .config import active_account, base_home
+            if active_account():
+                self.global_kill_file = base_home() / "STOP"
         self.symbols = list(dict.fromkeys(s.strip() for s in cfg.symbols if s.strip()))
         safe = cfg.trading.safe_symbol.strip()
         if safe and cfg.trading.protection > 0 and safe not in self.symbols:
@@ -222,6 +229,7 @@ class TradingEngine:
         self._market_open = False
         self._market_msg_shown: bool | None = None
         self._consecutive_errors = 0
+        self._ticks = 0                                # erfolgreiche Kursabrufe (Anzeige: „Kurse werden geladen“)
         self._last_equity_write = 0.0
         self._rejected = 0
         self._record_every = max(1, record_equity_every)
@@ -1393,12 +1401,12 @@ class TradingEngine:
         if not force and last is not None and now - last < timedelta(hours=6):
             return
         self._sentiment_at = now
-        from .config import app_home
+        from .config import base_home
         from .data.sentiment import refresh
 
         def work():
             try:
-                _, errors = refresh(app_home() / "cache" / "sentiment", self.symbols,
+                _, errors = refresh(base_home() / "cache" / "sentiment", self.symbols,
                                     wiki=bool(getattr(self.strategy, "needs_wiki", False)))
             except Exception as exc:              # nie den Handel stören
                 errors = [str(exc)]
@@ -1570,6 +1578,7 @@ class TradingEngine:
             new_by_symbol[symbol] = [b for b in bars if b.final and (last_ts is None or b.ts > last_ts)]
         if failures and len(failures) == len(self.symbols):
             raise DataError(f"Keine Kurse für {', '.join(failures)}")
+        self._ticks += 1                       # aktuelle Kurse sind da (Anzeige „Kurse werden geladen“ endet)
 
         # Dividenden und Splits (Ex-Tag erreicht) buchen; nach einem Split Kurshistorie neu laden
         split = False
@@ -1757,8 +1766,9 @@ class TradingEngine:
             self._process_commands()
             if self._stop_event.is_set():
                 break
-            if self.kill_file and self.kill_file.exists():
-                self._do_kill(f"Not-Aus-Datei gefunden: {self.kill_file}")
+            stop_file = next((f for f in (self.kill_file, self.global_kill_file) if f and f.exists()), None)
+            if stop_file is not None:
+                self._do_kill(f"Not-Aus-Datei gefunden: {stop_file}")
                 break
             if self.state in (EngineState.RUNNING, EngineState.PAUSED):
                 if self.state is EngineState.RUNNING and getattr(self.cfg.extras, "keep_awake", True):
@@ -2144,7 +2154,7 @@ class TradingEngine:
             choices=list(getattr(self.strategy, "history_of_choices", []))[-20:],
             shadow=self._shadow(),
             protection=self.protection_factor() if self.cfg.trading.protection > 0 else None,
-            protection_limit=float(self.cfg.trading.protection))
+            protection_limit=float(self.cfg.trading.protection), ticks=self._ticks)
 
     def _shadow(self) -> list:
         fn = getattr(self.strategy, "shadow_summary", None)

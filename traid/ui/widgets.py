@@ -42,13 +42,23 @@ class Table(ttk.Frame):
             # Textspalten nehmen den freien Platz; Zahlenspalten behalten ihre Breite (Köpfe nicht abgeschnitten)
             self.tree.column(key, width=width, minwidth=min(width, 60), anchor=anchor, stretch=anchor == "w")
         vsb = ttk.Scrollbar(self, orient="vertical", command=self.tree.yview)
-        self.tree.configure(yscrollcommand=vsb.set)
+        # waagrecht nur bei Bedarf (schmales Fenster): Spalten werden nicht abgeschnitten, sondern seitlich gerollt
+        self.hsb = ttk.Scrollbar(self, orient="horizontal", command=self.tree.xview)
+        self.tree.configure(yscrollcommand=vsb.set, xscrollcommand=self._xscrolled)
         self.tree.grid(row=0, column=0, sticky="nsew")
         vsb.grid(row=0, column=1, sticky="ns")
         self.columnconfigure(0, weight=1)
         self.rowconfigure(0, weight=1)
         self._sort_state: dict[str, bool] = {}
         self._signature = None
+
+    def _xscrolled(self, first, last) -> None:
+        self.hsb.set(first, last)
+        need = float(first) > 0 or float(last) < 1
+        if need and not self.hsb.winfo_manager():
+            self.hsb.grid(row=1, column=0, sticky="ew")
+        elif not need and self.hsb.winfo_manager():
+            self.hsb.grid_remove()
 
     def set_rows(self, rows: list[tuple], tags: list[str] | None = None, iids: list[str] | None = None) -> None:
         signature = (tuple(rows), tuple(tags or ()))

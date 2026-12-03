@@ -103,6 +103,13 @@ class Controller:
         save_config(cfg, self.config_path)
         notify_changed = cfg.notify != self.cfg.notify
         self.cfg = cfg
+        from .config import active_account
+        if active_account() and self.config_path is None:
+            try:                                   # Art, Startkapital, Risikostufe für die Kontenauswahl
+                from .accounts import sync_from_config
+                sync_from_config(active_account(), cfg)
+            except Exception:
+                log.warning("Konto-Angaben konnten nicht aktualisiert werden", exc_info=True)
         if notify_changed:
             self._make_notifier()
         self._push("info", "system", f"Einstellungen gespeichert (Version {cfg.config_hash()})")
@@ -122,6 +129,48 @@ class Controller:
             return None
         return None
 
+    # ------------------------------------------------------------------ Konto: dauerhaftes Depot
+    @property
+    def account_mode(self) -> bool:
+        """True bei einem Simulations-Konto: ein einziger, dauerhafter Lauf – wie ein echtes Depot."""
+        from .config import active_account
+        return bool(active_account()) and self.cfg.mode_enum is Mode.PAPER and self.config_path is None
+
+    def account_run_id(self) -> str | None:
+        """Der Lauf (Kassenbuch) dieses Kontos – egal ob gestoppt, unterbrochen oder mit anderen Einstellungen.
+
+        Beim aus Version 2.2 übernommenen Depot ist das der zuletzt benutzte Simulationslauf."""
+        if not self.account_mode:
+            return None
+        from .accounts import get_account
+        from .config import active_account
+        account = get_account(active_account())
+        if account and account.run_id:
+            run = self.store.get_run(account.run_id)
+            if run is not None and run["mode"] == Mode.PAPER.value and run["status"] != "abandoned":
+                return account.run_id
+        for run in self.store.list_runs(50):
+            if run["mode"] == Mode.PAPER.value and run["status"] != "abandoned" \
+                    and not self.store.get_checkpoint(run["id"], "compare"):
+                return run["id"]
+        return None
+
+    def remember_account_run(self, run_id: str | None) -> None:
+        if not run_id or not self.account_mode:
+            return
+        from .accounts import get_account, update_snapshot
+        from .config import active_account
+        account = get_account(active_account())
+        if account is not None and account.run_id != run_id:
+            update_snapshot(account.id, seen=False, run_id=run_id)
+
+    def watch(self) -> str | None:
+        """Konto öffnen: Bestand laden und Kurse verfolgen, ohne zu handeln (Lauf bleibt pausiert)."""
+        run_id = self.account_run_id()
+        if run_id is None or self.is_running:
+            return None
+        return self.start(resume_run_id=run_id)
+
     def start(self, live_confirmed: bool = False, resume_run_id: str | None = None) -> str | None:
         """Startet einen Lauf im Hintergrund. Rückgabe: Fehlermeldung oder None."""
         if self.is_running:
@@ -135,6 +184,13 @@ class Controller:
             return "Einstellungen ungültig:\n- " + "\n- ".join(errors)
         if mode is Mode.LIVE and not live_confirmed:
             return "Echtgeld wurde nicht bestätigt."
+        if resume_run_id is None and self.account_mode:
+            resume_run_id = self.account_run_id()     # Konto: immer das eigene Depot fortsetzen
+        if resume_run_id:
+            run = self.store.get_run(resume_run_id)
+            if run is not None and run.get("starting_cash") is not None:
+                # Startgeld kommt aus dem Kassenbuch, nicht aus den (vielleicht geänderten) Einstellungen
+                cfg.starting_cash = float(run["starting_cash"])
         self._starting = True
 
         def worker():

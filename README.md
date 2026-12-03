@@ -154,6 +154,57 @@ Was geändert wurde:
 - Beides steht im Kassenbuch. Auch das Fortsetzen nach einem Absturz rechnet es korrekt nach.
 - **Budget-Deckel bei Broker-Konten:** Das bisherige Ergebnis von TRAID wird dauerhaft gespeichert (je Broker und Konto-Art). Ein Neustart „vergisst“ also keine Verluste. Anzeigen und zurücksetzen: *Einstellungen → Echtes Geld / Broker verbinden*.
 
+### Neu in Version 2.3: Konten mit Anmeldung, dein Depot bleibt, einfache Übersicht
+
+**Konten wie bei einer Bank.** Beim Öffnen erscheint zuerst die **Kontenauswahl**:
+- **Karten:** Jedes Konto ist eine Karte mit Name, Art (*Simulation*, *Demokonto beim Broker* oder *Echtgeld*, rot markiert), Startkapital, Eröffnungsdatum, letztem Wert und plus/minus seit Eröffnung.
+- **Neues Konto:** Name, Art und Startkapital eingeben, den Rest (Risikostufe) fragt der Assistent. **Konto bearbeiten:** umbenennen, zurücksetzen (neu beginnen, das Alte wird gesichert) oder löschen (wandert in den Papierkorb-Ordner, nichts geht endgültig verloren).
+- **Eigene Daten:** Jedes Konto hat eigene Einstellungen, ein eigenes Kassenbuch, eigene Berichte, eigene API-Schlüssel und auf Wunsch eine eigene **PIN** zum Anmelden. Simulation und Echtgeld sind damit sauber getrennt.
+- **Übernahme:** Dein bisheriges Depot wird beim ersten Start automatisch zum Konto **„Mein Depot“**. Bestand, Berichte, PIN und Schlüssel bleiben erhalten.
+
+**Mehrere Konten gleichzeitig:** In der Seitenleiste unter *Konto … → Weiteres Konto in neuem Fenster öffnen*. Jedes Fenster ist ein eigener Programmlauf, z. B. „Sicher“ und „Maximal“ nebeneinander. Ein Konto kann nicht doppelt geöffnet werden. *Konto … → Abmelden* führt zurück zur Kontenauswahl.
+
+**Dein Depot bleibt – wie im echten Leben:**
+- **Nichts setzt sich zurück:** Stoppen, Schließen, Ab- und Anmelden oder geänderte Einstellungen lassen Käufe und Bestand im Konto. Zurücksetzen geht nur ausdrücklich in der Kontenauswahl.
+- **Beim Öffnen** lädt TRAID sofort deinen Bestand und holt aktuelle Kurse – auch wenn der Autopilot aus ist („Autopilot aus – Kurse werden verfolgt“). Nur das Kaufen und Verkaufen ruht, bis du „Autopilot starten“ drückst.
+- **Stopp** heißt jetzt **„Autopilot anhalten“**: kein Handel mehr, Bestand und Kursverfolgung bleiben.
+- **Neue Zeile:** „Seit deinem letzten Besuch: +12,40 €“. Solange die Kurse noch laden, steht dort „Aktuelle Kurse werden geladen …“ statt einer springenden Zahl.
+
+**Übersicht: „Einfach“ oder „Genau“** (Umschalter oben, TRAID merkt sich die Wahl):
+- **Einfach:**
+  - eine große Zahl („Dein Geld“) und ein Satz: „+130,00 € (+1,3 %) seit Kontoeröffnung am 03.12.2026“
+  - eingezahlt, heute und seit deinem letzten Besuch
+  - **Was du hast:** je Wert „gekauft für – jetzt wert – plus/minus“ und die Börse; dazu Bargeld bzw. Geliehenes (Hebel) mit Erklärung
+  - **Was zuletzt passiert ist:** ganze Sätze wie „heute 08:20 – Bitcoin für 3.523,37 € verkauft“
+  - ein einziger Knopf: Autopilot starten bzw. anhalten
+- **Genau:** die bisherige Übersicht mit allen Kennzahlen, jetzt mit klaren Wörtern:
+  - „seit Kontoeröffnung am …“ statt „seit Start“
+  - „In Wertpapieren“ mit „Bargeld …“ bzw. „geliehen … (Hebel)“ statt „Investiert / Cash / Kredit“
+  - Kosten aufgeteilt in Gebühren und Zinsen; Steuer „unter dem Freibetrag (1.000 €)“
+  - Beim Darüberfahren über einen Wert steht, **warum** TRAID ihn so hält (z. B. warum gerade ohne Hebel).
+
+**Welche Börse:**
+- Jeder Wert zeigt seinen Handelsplatz: Xetra (Deutschland), NYSE/Nasdaq (USA), Krypto (rund um die Uhr) u. a.
+- Beim Darüberfahren stehen die Handelszeiten in deutscher Zeit.
+- Die Kopfzeile zeigt, welche Börsen deiner Werte gerade offen sind und bis wann (z. B. „Xetra offen bis 17:30 · Krypto rund um die Uhr“).
+
+**Passt sich an Windows an:**
+- Die Startgröße richtet sich nach dem Bildschirm, die Mindestgröße ist kleiner.
+- **Jede Seite rollt**, statt unten abgeschnitten zu werden. Auch bei 125–150 % Skalierung muss das Fenster nicht mehr größer gezogen werden.
+- Im schmalen Fenster zeigt die Seitenleiste nur Symbole, die Namen erscheinen beim Darüberfahren. Breite Tabellen rollen seitlich.
+
+**Für Autostart und Server:**
+- **Fenster:** `TRAID.exe --konto konto-1` öffnet ein Konto direkt.
+- **Autostart:** `scripts\autostart_windows.ps1 -Konto konto-1`.
+- **Ohne Fenster:** `traid --konto konto-1 autopilot` setzt das Depot des Kontos fort. Ohne `--konto` verweigern die Befehle `run`, `autopilot` und `flatten` den Start, sobald es Konten gibt, damit nie versehentlich mit Standard-Einstellungen gehandelt wird.
+- **Not-Aus:** Die Datei `STOP` im Konto-Ordner stoppt dieses Konto, `STOP` im gemeinsamen Ordner alle Konten.
+
+**Unterwegs gefunden und behoben:** Wurde ein geschlossenes Fenster später von Python in einem Engine-Thread aufgeräumt, konnte Tcl/Tk das Programm hart beenden. Mit Anmelde-Fenster und Hauptfenster in einem Programmlauf wäre das möglich gewesen. Geschlossene Fenster werden jetzt sofort im Hauptthread entsorgt.
+
+**Wie es weitergeht** (Plan in [`docs/PLAN_KONTEN.md`](docs/PLAN_KONTEN.md)):
+- **Version 2.4:** Einstellungen neu sortiert (Simulation/Echtgeld getrennt), Echtgeld-Seite, Testberichte und Zeitreise-Berichte zum Weitergeben, verständliche Expertenseiten.
+- **Version 2.5:** weitere Börsen (legal aus Deutschland), mehr Streuung, Gewinnmitnahme messen, Handy-Webseite und E-Mail.
+
 ### Neu in Version 2.2: einheitliches Design nach Windows-11-Regeln – und weitere Rendite-Ideen gemessen
 
 **Design nach festen Regeln statt nach Gefühl.** Die Oberfläche folgt jetzt den Gestaltungsregeln von Microsoft für Windows 11 (Fluent 2), den Kontrast-Vorgaben der Barrierefreiheit (WCAG) und üblichen Regeln für Finanz-Tabellen. Zusätzlich wurden typische Merkmale von Oberflächen entfernt, die „zusammengewürfelt“ oder „KI-generiert“ wirken.
@@ -609,7 +660,7 @@ Auswahl: Assistent oder *Einstellungen → Schnellwahl „Turbo (max. Rendite)�
   - Jeder Strategiewechsel wird nach 3 Monaten geprüft: Hat er sich gegenüber der alten Strategie gelohnt?
   - Lagen die letzten Wechsel überwiegend daneben, wechselt er künftig vorsichtiger (höhere Schwelle). Lagen sie richtig, wird er wieder etwas mutiger.
 - **Ehrlicher Vergleich:** Der Bericht vergleicht jeden Tag mit „einfach Halten derselben Werte seit Start“.
-- Alle Protokolle liegen unter `%LOCALAPPDATA%\TRAID\` (`reports\`, `logs\`, `data\traid.db`).
+- Alle Protokolle liegen im Ordner des Kontos: `%LOCALAPPDATA%\TRAID\konten\<Kennung>\` (`reports\`, `logs\`, `data\traid.db`). Die Kennung (z. B. `konto-1`) steht in der Kontenauswahl unten auf der Karte.
 
 ---
 
@@ -633,7 +684,7 @@ Optional:
 
 Ein Doppelklick auf `scripts\start_traid.bat` startet die App danach ohne Konsole.
 
-Die Daten liegen getrennt vom Programm unter `%LOCALAPPDATA%\TRAID`: `data\traid.db` (Datenbank), `logs\` (rotierende Logs), `backups\` (tägliche Sicherung, 14 Tage), `settings.json` (Einstellungen ohne Schlüssel).
+Die Daten liegen getrennt vom Programm unter `%LOCALAPPDATA%\TRAID`, je Konto in einem eigenen Ordner `konten\<Kennung>\`: `data\traid.db` (Datenbank), `logs\` (rotierende Logs), `backups\` (tägliche Sicherung, 14 Tage), `settings.json` (Einstellungen ohne Schlüssel), `pin.json` (nur ein Prüfwert der PIN). Gemeinsam für alle Konten: `cache\` (Kursdaten) und `papierkorb\` (gelöschte Konten).
 
 ## 2. Schnellstart: Autopilot in 2 Minuten (ohne Konto, ohne Risiko)
 
@@ -660,7 +711,7 @@ Die **einfache Ansicht** zeigt nur Übersicht, Charts, Verlauf und Einstellungen
 powershell -ExecutionPolicy Bypass -File scripts\autostart_windows.ps1
 ```
 
-Dann startet TRAID bei jeder Windows-Anmeldung und setzt den Simulationslauf mit geprüftem Kassenbuch fort. Mit `-Headless` läuft der Autopilot ganz ohne Fenster; das Protokoll liegt in `%LOCALAPPDATA%\TRAID\logs`. Echtgeld startet nie unbeaufsichtigt ohne ausdrückliche Bestätigung.
+Mit `-Konto konto-1` (Kennung aus der Kontenauswahl) öffnet der Autostart direkt dieses Konto und setzt sein Depot mit geprüftem Kassenbuch fort; ohne `-Konto` erscheint die Kontenauswahl. Mit `-Headless -Konto konto-1` läuft der Autopilot ganz ohne Fenster; das Protokoll liegt in `%LOCALAPPDATA%\TRAID\konten\konto-1\logs`. Echtgeld startet nie unbeaufsichtigt ohne ausdrückliche Bestätigung.
 
 **Manueller Expertenbetrieb:** Autopilot in den Einstellungen ausschalten, dann Strategie, Symbole (z. B. `SAP.DE, BMW.DE`), Intervall (z. B. `5m`) usw. selbst wählen.
 
@@ -844,8 +895,8 @@ Vor **jeder** Order prüft TRAID: Hebel, Positionsgröße, Orderwert, Cash inkl.
 - **Drawdown-Stopp** (Standard 25 %): Sperre, bis du sie unter *Risiko* manuell aufhebst. Im **Testbetrieb mit Autopilot** passt sich die Grenze der Risikostufe an (25 % sicher/ausgewogen bis 60 % Turbo), damit normale Schwankungen den Autopiloten nicht stilllegen. Bei echtem Geld gilt deine eigene Grenze.
 - **Stop-Loss / Take-Profit** je Position (optional).
 - **Pause:** keine neuen Orders, offene Orders werden storniert.
-- **Stopp:** beendet den Lauf, Positionen bleiben bestehen. **Alles schließen:** schließt alle Positionen und stoppt.
-- **NOT-AUS:** storniert alles, schließt alle Positionen und sperrt den Lauf. Funktioniert auch ohne Oberfläche: Datei `STOP` im Datenordner anlegen (`%LOCALAPPDATA%\TRAID\STOP`).
+- **Stopp / Autopilot anhalten:** Bei Konten hört TRAID auf zu handeln, dein Bestand bleibt und die Kurse werden weiter verfolgt (wie bei einem echten Depot). **Alles schließen:** schließt alle Positionen und stoppt.
+- **NOT-AUS:** storniert alles, schließt alle Positionen und sperrt den Lauf. Funktioniert auch ohne Oberfläche: Datei `STOP` im Ordner des Kontos anlegen (`%LOCALAPPDATA%\TRAID\konten\konto-1\STOP`) – oder `%LOCALAPPDATA%\TRAID\STOP` für **alle** Konten zugleich.
 - Nach einem Absturz oder dem Schließen von TRAID wird der Testlauf fortgesetzt. Kassenbuch und Positionen werden aus der Datenbank geprüft. Wiederhergestellt werden auch die Strategie-Wahl des Autopiloten, Höchststände (Drawdown, Gewinnsicherung) und eine aktive Risikosperre – ein Neustart verändert das Ergebnis nicht (geprüft mit der Live-Simulation `research/replay.py`).
 
 ## 7. Echtgeld einrichten

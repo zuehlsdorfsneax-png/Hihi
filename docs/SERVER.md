@@ -33,9 +33,12 @@ Abfragen ab („Invalid nonce“), und beide würden handeln. Entweder PC oder S
    .venv/bin/python -m traid selftest
    ```
 
-2. Einstellungen übernehmen: Auf dem PC liegt `%LOCALAPPDATA%\TRAID\settings.json`. Diese Datei auf den Server
-   nach `/home/traid/.local/share/traid/settings.json` kopieren (z. B. mit WinSCP). Sie enthält **keine**
-   Schlüssel.
+2. Einstellungen übernehmen: Auf dem PC liegt die Datei im Ordner deines Kontos,
+   `%LOCALAPPDATA%\TRAID\konten\<Kennung>\settings.json` (Kennung, z. B. `konto-1`, steht in der Kontenauswahl).
+   Diese Datei auf den Server nach `/home/traid/.local/share/traid/settings.json` kopieren (z. B. mit WinSCP).
+   Sie enthält **keine** Schlüssel. Auf dem Server gibt es dann keine Konten-Ordner – die Befehle arbeiten direkt mit
+   dieser Datei. Willst du dort mehrere Konten, lege die Ordner `konten/<Kennung>/` an und rufe jeden Befehl mit
+   `--konto <Kennung>` auf (z. B. `python -m traid --konto konto-2 autopilot --mode paper`).
 
 3. Schlüssel nur für den Dienst lesbar ablegen (`sudo nano /etc/traid.env`, danach `sudo chmod 600 /etc/traid.env`):
 

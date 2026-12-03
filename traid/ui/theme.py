@@ -199,6 +199,7 @@ def apply_theme(root: tk.Misc, name: str) -> dict:
     style.configure("KPINeg.TLabel", background=pal["panel"], foreground=pal["neg"], font=type_font("kpi"))
     style.configure("Brand.TLabel", background=pal["sidebar"], foreground=pal["fg"], font=ui_font(15, True))
     style.configure("BrandSub.TLabel", background=pal["sidebar"], foreground=pal["muted"], font=caption)
+    style.configure("SidebarStrong.TLabel", background=pal["sidebar"], foreground=pal["fg"], font=strong)
     style.configure("SidebarMuted.TLabel", background=pal["sidebar"], foreground=pal["muted"], font=caption)
     # Navigation (für ältere Aufrufer; die Leiste selbst zeichnet app.NavItem)
     style.configure("Nav.TButton", background=pal["sidebar"], foreground=pal["sidebar_fg"], borderwidth=0,

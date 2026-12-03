@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import __version__
-from .config import PRESETS, AppConfig, app_home, effective_config, load_config, save_config
+from .config import PRESETS, AppConfig, active_account, app_home, effective_config, load_config, save_config
 from .engine import LIVE_CONFIRM_WORD, TradingEngine
 from .factory import load_backtest_bars, make_broker, make_calendar, make_data, make_sim_broker, open_store
 from .logsetup import setup_logging
@@ -200,6 +200,25 @@ def _pin_ok() -> bool:
     return False
 
 
+def _account_run(store) -> str | None:
+    """Der dauerhafte Lauf des aktiven Kontos (wie in der Oberfläche): gespeicherter Kontolauf, sonst der zuletzt
+    benutzte Simulationslauf. Ohne Konto: None (dann gilt die alte Fortsetzen-Regel)."""
+    from .accounts import get_account
+    account_id = active_account()
+    if not account_id:
+        return None
+    account = get_account(account_id)
+    if account and account.run_id:
+        run = store.get_run(account.run_id)
+        if run is not None and run["mode"] == Mode.PAPER.value and run["status"] != "abandoned":
+            return account.run_id
+    for run in store.list_runs(50):
+        if run["mode"] == Mode.PAPER.value and run["status"] != "abandoned" \
+                and not store.get_checkpoint(run["id"], "compare"):
+            return run["id"]
+    return None
+
+
 def cmd_autopilot(args) -> int:
     """Reiner Auto-Modus ohne Oberfläche (z. B. per Windows-Aufgabenplanung beim Anmelden)."""
     cfg = load_config(args.config) if args.config else load_config()
@@ -228,17 +247,26 @@ def cmd_autopilot(args) -> int:
             return 3
         confirmed = True
     cal = make_calendar(eff)
+    store = open_store(args.db)
+    account_run = _account_run(store) if eff.mode_enum is Mode.PAPER else None
+    if account_run is not None:
+        # Konto: immer das eigene Depot fortsetzen – Startgeld aus dem Kassenbuch, nicht aus den Einstellungen
+        eff.starting_cash = float(store.get_run(account_run)["starting_cash"])
     broker = make_broker(eff, cal)
     broker.connect()
     if eff.mode_enum is Mode.BROKER_PAPER and broker.is_paper_account() is False:
         print("Broker meldet ein ECHTGELD-Konto, Modus ist Papier – Abbruch.")
         return 3
-    store = open_store(args.db)
     engine = TradingEngine(eff, broker, make_data(eff, cal), create_strategy(eff.strategy.name, eff.strategy.params),
                            store=store, calendar=cal, live_confirmed=confirmed, kill_file=app_home() / "STOP")
     engine.listener = _with_notifier(cfg, lambda ev: print(f"{ev.ts.astimezone():%d.%m. %H:%M:%S} [{ev.level:5}] "
                                                           f"{ev.message}", flush=True))
-    if eff.mode_enum is Mode.PAPER:
+    if account_run is not None:
+        engine.resume_run(account_run)
+        engine.state = engine.state.RUNNING      # unbeaufsichtigt: nach geprüftem Kassenbuch weiter
+        store.set_run_status(account_run, "running")
+        print(f"Konto-Depot (Lauf {account_run}) wird fortgesetzt.")
+    elif eff.mode_enum is Mode.PAPER and active_account() is None:
         for run in store.list_runs(20):
             if run["mode"] != Mode.PAPER.value or store.get_checkpoint(run["id"], "compare"):
                 continue                       # Vergleichsdepots sind kein Hauptlauf
@@ -456,7 +484,7 @@ def cmd_selftest(args) -> int:
 
 def cmd_gui(args) -> int:
     from .ui.app import main as gui_main
-    gui_main()
+    gui_main(getattr(args, "konto", None))
     return 0
 
 
@@ -464,6 +492,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="traid", description="TRAID – automatischer Handel")
     p.add_argument("--version", action="version", version=f"TRAID {__version__}")
     p.add_argument("--db", default=None, help="Pfad zur Datenbank (Standard: Datenordner)")
+    p.add_argument("--konto", default=None, help="Konto-Kennung (z. B. konto-2) – Oberfläche öffnet es direkt, "
+                                                 "Befehle arbeiten mit seinen Einstellungen und seinem Kassenbuch")
     sub = p.add_subparsers(dest="cmd")
 
     def common(sp):
@@ -544,9 +574,25 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    setup_logging()
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.konto:
+        from .accounts import get_account
+        from .config import set_active_account
+        if get_account(args.konto) is None:
+            print(f"Fehler: Konto {args.konto} nicht gefunden (TRAID öffnen und Kontenauswahl prüfen).",
+                  file=sys.stderr)
+            return 2
+        set_active_account(args.konto)
+    elif getattr(args, "cmd", None) in ("run", "autopilot", "flatten"):
+        from .accounts import list_accounts
+        accounts = list_accounts()
+        if accounts:                       # mit Konten: nie versehentlich mit Standard-Einstellungen handeln
+            names = ", ".join(f"{a.id} „{a.name}“ ({a.kind_label})" for a in accounts)
+            print(f"Fehler: Bitte das Konto angeben, z. B. traid --konto {accounts[0].id} {args.cmd} …\n"
+                  f"Konten: {names}", file=sys.stderr)
+            return 2
+    setup_logging()
     if not getattr(args, "cmd", None):
         return cmd_gui(args)
     try:

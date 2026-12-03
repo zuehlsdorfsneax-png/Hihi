@@ -71,7 +71,7 @@ class StatCard(tk.Frame):
                               anchor="w")
         self.value.pack(anchor="w", pady=(2, 0))
         self.sub = tk.Label(body, text="", bg=pal["panel"], fg=pal["muted"], font=type_font("caption"), anchor="w",
-                            justify="left")
+                            justify="left", wraplength=px(150))
         self.sub.pack(anchor="w")
         if tip:
             from .widgets import ToolTip
@@ -273,6 +273,9 @@ class HoldingsTable(tk.Frame):
         chips = tk.Frame(self, bg=bg)
         chips.grid(row=n, column=1, sticky="nsew")
         cells["chips"] = chips
+        from .widgets import ToolTip
+        # Warum TRAID den Wert so hält (Grund des letzten Signals) – beim Darüberfahren über Name und Status
+        cells["tips"] = [ToolTip(w, "", lambda: self.pal) for w in (name, chips)]
         for key, col in (("qty", 2), ("avg", 3), ("price", 4), ("day", 5), ("value", 6), ("pnl", 7)):
             lbl = tk.Label(self, bg=bg, fg=self.pal["fg"], font=type_font("body_strong" if key in ("price", "value")
                                                                              else "body"), anchor="e")
@@ -289,7 +292,15 @@ class HoldingsTable(tk.Frame):
     def _fill(self, c: dict, r: dict, ccy: str) -> None:
         pal = self.pal
         c["name"].configure(text=r["name"][:34])
-        c["symbol"].configure(text=r["symbol"] + (f" · seit {r['since']}" if r.get("since") else ""))
+        from ..exchanges import venue_of
+        venue = venue_of(r["symbol"])
+        c["symbol"].configure(text=venue.name + (f" · seit {r['since']}" if r.get("since") else ""))
+        why = (r.get("reason") or "").strip()
+        tip = f"{r['symbol']} · Handelsplatz: {venue.label}, {venue.hours_berlin()} (deutsche Zeit)"
+        if why:
+            tip = f"Warum so: {why}\n{tip}"
+        for t in c.get("tips", []):
+            t.text = tip
         chips = r.get("chips") or []
         old = [(w.cget("text")) for w in c["chips"].winfo_children()]
         if old != [t for t, _ in chips]:
@@ -387,9 +398,11 @@ def holding_rows(snap, quotes: dict | None = None) -> list[dict]:
         since = None
         if qty and pos is not None and getattr(pos, "opened_at", None):
             since = pos.opened_at.astimezone().strftime("%d.%m.%Y")
+        target, reason = (snap.signals.get(sym) or (None, ""))[:2]
         rows.append({"symbol": sym, "name": texts.short_name(snap, sym), "qty": qty,
                      "avg": pos.avg_price if qty else None, "price": price, "day_pct": day_pct, "value": value,
-                     "pnl": pnl, "pct": pct, "share": share, "chips": chips, "since": since})
+                     "pnl": pnl, "pct": pct, "share": share, "chips": chips, "since": since,
+                     "reason": reason or "", "target": target})
     rows.sort(key=lambda r: (0 if r["qty"] else 1, -float(r["value"] or 0)))
     return rows
 
@@ -422,6 +435,21 @@ class NavItem(tk.Frame):
 
     def configure_text(self, text: str) -> None:
         self.label.configure(text=text)
+
+    def set_compact(self, compact: bool) -> None:
+        """Schmales Fenster: nur das Symbol zeigen (Text als Tooltip) – wie die kompakte Navigation von Windows 11."""
+        if compact and self.label.winfo_manager():
+            self.label.pack_forget()
+            if not hasattr(self, "_tip"):
+                from .widgets import ToolTip
+                self._tip = ToolTip(self, "", lambda: self.pal)
+            self._tip.text = self.label.cget("text")
+            self.icon.pack_configure(padx=(S + 2, S + 2), pady=S)
+        elif not compact and not self.label.winfo_manager():
+            self.icon.pack_configure(padx=(S + 2, 0), pady=0)
+            self.label.pack(side="left", fill="x", expand=True, padx=(M, S), pady=S)
+            if hasattr(self, "_tip"):
+                self._tip.text = ""
 
     def set_selected(self, selected: bool) -> None:
         if selected != self.selected:
@@ -495,3 +523,43 @@ class InfoBar(tk.Frame):
     def set_palette(self, pal: dict) -> None:
         self.pal = pal
         self.set(self.text.cget("text"), self.tone)
+
+
+# ---------------------------------------------------------------------------------------------- Umschalter
+class Segmented(tk.Frame):
+    """Umschalter mit zwei bis drei Teilen (wie „SelectorBar“ in Windows 11): die Auswahl hat eine helle
+    Akzentfläche und einen Strich darunter, die anderen Teile sind neutral. Tastatur: Tab + Enter/Leertaste."""
+
+    def __init__(self, parent, pal: dict, options: list[tuple[str, str]], value: str, command):
+        super().__init__(parent, bg=pal["bg"])
+        self.pal, self.command, self.value = pal, command, value
+        self.items: dict[str, tk.Label] = {}
+        for key, text in options:
+            lbl = tk.Label(self, text=text, font=type_font("body"), padx=M, pady=XS + 2, cursor="hand2",
+                           takefocus=1, highlightthickness=1)
+            lbl.pack(side="left", padx=(0, XS))
+            lbl.bind("<Button-1>", lambda e, k=key: self.set(k, notify=True))
+            lbl.bind("<Return>", lambda e, k=key: self.set(k, notify=True))
+            lbl.bind("<space>", lambda e, k=key: self.set(k, notify=True))
+            self.items[key] = lbl
+        self._paint()
+
+    def set(self, key: str, notify: bool = False) -> None:
+        changed = key != self.value
+        self.value = key
+        self._paint()
+        if notify and changed:
+            self.command(key)
+
+    def _paint(self) -> None:
+        pal = self.pal
+        for key, lbl in self.items.items():
+            on = key == self.value
+            lbl.configure(bg=pal["accent_soft"] if on else pal["bg"], fg=pal["accent"] if on else pal["fg"],
+                          font=type_font("body_strong" if on else "body"),
+                          highlightbackground=pal["accent"] if on else pal["stroke"], highlightcolor=pal["accent"])
+
+    def set_palette(self, pal: dict) -> None:
+        self.pal = pal
+        self.configure(bg=pal["bg"])
+        self._paint()

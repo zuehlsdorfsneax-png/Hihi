@@ -158,10 +158,10 @@ class TimeTravel:
         self._data_used = data
         if getattr(strategy, "needs_sentiment", False):
             self.message = "Lade Internet-Stimmung (Angst-und-Gier-Index) …"
-            from .config import app_home
+            from .config import base_home
             from .data.sentiment import refresh
             try:
-                refresh(app_home() / "cache" / "sentiment", eff.symbols,
+                refresh(base_home() / "cache" / "sentiment", eff.symbols,
                         wiki=bool(getattr(strategy, "needs_wiki", False)))
             except Exception as exc:              # ohne Stimmung: Trendregel ohne Hebel-Verstärkung
                 log.warning("Stimmungsdaten für die Zeitreise fehlen: %s", exc)

@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sys
 from dataclasses import asdict, dataclass, field, fields, is_dataclass
 from pathlib import Path
@@ -400,8 +401,8 @@ PROFILE_TEXT = {
 }
 
 
-NEW_IN_14 = ("tax", "savings", "notify", "extras", "custom_assets", "news")
-NON_TRADING_KEYS = ("theme", "ui_expert", "tax", "notify", "extras", "savings", "custom_assets", "news")
+NEW_IN_14 = ("tax", "savings", "notify", "extras", "custom_assets", "news", "ui_overview")  # + später neue reine Anzeige-Felder
+NON_TRADING_KEYS = ("theme", "ui_expert", "ui_overview", "tax", "notify", "extras", "savings", "custom_assets", "news")
 
 
 def _hash_dict(data: dict) -> str:
@@ -432,6 +433,7 @@ class AppConfig:
     ibkr: IBKRConfig = field(default_factory=IBKRConfig)
     autopilot: AutopilotConfig = field(default_factory=AutopilotConfig)
     ui_expert: bool = False              # Oberfläche: False = einfach, True = alle Expertenansichten
+    ui_overview: str = "einfach"         # Übersicht: „einfach“ (große Zahl, Sätze) oder „genau“ (alle Kennzahlen)
     # --- ab 1.4 (eigene Abschnitte, damit alte Läufe fortgesetzt werden können) ---
     tax: TaxConfig = field(default_factory=TaxConfig)
     savings: SavingsConfig = field(default_factory=SavingsConfig)
@@ -617,8 +619,14 @@ def config_from_dict(data: dict) -> AppConfig:
 
 
 # --------------------------------------------------------------------- Pfade
-def app_home() -> Path:
-    """Datenordner: %LOCALAPPDATA%\\TRAID (Windows) bzw. ~/.local/share/traid."""
+ACCOUNTS_DIR = "konten"                     # je Konto ein Unterordner (traid/accounts.py)
+_ACTIVE_ACCOUNT: list[str | None] = [None]
+
+
+def base_home() -> Path:
+    """Gemeinsamer Datenordner: %LOCALAPPDATA%\\TRAID (Windows) bzw. ~/.local/share/traid.
+
+    Hier liegen die Konten (Unterordner ``konten``), der gemeinsame Kurs-Zwischenspeicher und die Update-Prüfung."""
     override = os.environ.get("TRAID_HOME")
     if override:
         base = Path(override)
@@ -626,9 +634,32 @@ def app_home() -> Path:
         base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "TRAID"
     else:
         base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "traid"
-    for sub in ("data", "logs", "backups"):
-        (base / sub).mkdir(parents=True, exist_ok=True)
+    (base / "logs").mkdir(parents=True, exist_ok=True)
     return base
+
+
+def active_account() -> str | None:
+    """Kennung des Kontos, mit dem dieser Programmlauf arbeitet (None = ohne Konten, wie bis Version 2.2)."""
+    return _ACTIVE_ACCOUNT[0] or os.environ.get("TRAID_ACCOUNT") or None
+
+
+def set_active_account(account_id: str | None) -> None:
+    if account_id is not None and not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", account_id):
+        raise ValueError(f"Ungültige Konto-Kennung: {account_id!r}")
+    _ACTIVE_ACCOUNT[0] = account_id
+
+
+def app_home() -> Path:
+    """Datenordner des aktiven Kontos: Einstellungen, Kassenbuch, Berichte, PIN, Protokolle.
+
+    Ohne aktives Konto (Tests, Kommandozeile ohne ``--konto``) ist es der gemeinsame Ordner – wie bis Version 2.2."""
+    home = base_home()
+    account = active_account()
+    if account:
+        home = home / ACCOUNTS_DIR / account
+    for sub in ("data", "logs", "backups"):
+        (home / sub).mkdir(parents=True, exist_ok=True)
+    return home
 
 
 def settings_path() -> Path:

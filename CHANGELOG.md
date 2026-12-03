@@ -1,5 +1,38 @@
 # Änderungen
 
+## 2.3.0 – 03.12.2026 – Konten mit Anmeldung, dauerhaftes Depot, einfache Übersicht
+- **Konten:**
+  - Kontenauswahl beim Start (Karten mit Art, Startkapital, Eröffnung, letztem Wert), neues Konto, umbenennen,
+    zurücksetzen (mit Sicherung), löschen (Papierkorb-Ordner), optionale PIN zum Anmelden
+  - je Konto eigener Ordner: Einstellungen, Kassenbuch, Berichte, Sicherungen, Protokolle, PIN, API-Schlüssel
+    (Schlüsselbund „<Konto>:<Name>“); gemeinsamer Kurs-Zwischenspeicher
+  - bisheriges Depot wird automatisch „Mein Depot“ (inkl. Schlüssel unter den alten Namen)
+  - mehrere Konten gleichzeitig in eigenen Fenstern (eigener Programmlauf, Sperre gegen doppeltes Öffnen),
+    Abmelden zurück zur Auswahl
+- **Dauerhaftes Depot:**
+  - ein Lauf je Simulations-Konto, fortgesetzt nach Stopp, Neustart und geänderten Einstellungen
+    (Startgeld aus dem Kassenbuch)
+  - beim Öffnen: Bestand + aktuelle Kurse ohne Handel; „Stopp“ = Autopilot anhalten
+  - „Seit deinem letzten Besuch“; „Aktuelle Kurse werden geladen …“ statt springender Zahl
+- **Übersicht:**
+  - Umschalter „Einfach | Genau“; einfache Übersicht mit großer Zahl, Sätzen, „gekauft für – jetzt wert –
+    plus/minus“, einem Knopf
+  - klare Wörter: seit Kontoeröffnung, Bargeld, geliehen (Hebel), Gebühren + Zinsen, Steuer-Freibetrag;
+    Grund je Wert als Tooltip
+- **Börsen:** Handelsplatz je Wert, Handelszeiten in deutscher Zeit, offene Börsen in der Kopfzeile
+  (`traid/exchanges.py`).
+- **Fenster:**
+  - Startgröße nach Bildschirm, kleinere Mindestgröße, jede Seite rollt
+  - kompakte Seitenleiste im schmalen Fenster, Tabellen rollen seitlich
+- **Kommandozeile:**
+  - `--konto <Kennung>` für Oberfläche und Befehle; `run`/`autopilot`/`flatten` verlangen bei vorhandenen
+    Konten ein Konto
+  - Autostart-Skript mit `-Konto`; Not-Aus-Datei je Konto und global
+- **Behoben:** möglicher harter Absturz (Tcl/Tk), wenn ein geschlossenes Fenster später in einem Engine-Thread
+  aufgeräumt wurde.
+- **Tests:** `tests/test_accounts_v23.py` (Konten, Übernahme, Schlüssel, Sperre, dauerhaftes Depot, Anmelde-Fenster,
+  Börsen, Sätze der einfachen Übersicht).
+
 ## 2.2.0 – 03.12.2026 – Einheitliches Design nach Windows-11-Regeln, weitere Rendite-Ideen gemessen
 - **Design-System** (README „Neu in Version 2.2“, mit Quellen):
   - eine Schrift (Segoe UI Variable / Segoe UI), sechs feste Schriftgrößen, 4-Pixel-Raster
