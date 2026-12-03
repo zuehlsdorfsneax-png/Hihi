@@ -57,6 +57,10 @@ class TradingConfig:
     safe_extra: bool = False             # True = sicherer Baustein nur für den Schutz, nicht Teil der Strategie
     #: Anteil des Geldes, den die Strategie riskant anlegt (1 = alles); der Rest bleibt Bargeld (Stufe „Clever“)
     risk_share: float = 1.0
+    #: Selbstkontrolle: liegt der Depotwert unter seinem Durchschnitt der letzten N Tage, arbeitet die Regel gerade
+    #: gegen uns – Positionen nur ``self_check_factor`` so groß (0 = aus). README „Neu in Version 2.7“.
+    self_check_days: int = 0
+    self_check_factor: float = 0.5
 
 
 @dataclass
@@ -484,7 +488,8 @@ NON_TRADING_KEYS = ("theme", "ui_expert", "ui_overview", "tax", "notify", "extra
 
 #: Felder ab 2.6 in Unterabschnitten: mit Standardwert nicht im Hash (sonst passten alte Läufe nicht mehr)
 NEW_NESTED_DEFAULTS = {("trading", "risk_share"): 1.0, ("autopilot", "risk_share"): 1.0,
-                       ("risk", "price_check"): True}
+                       ("risk", "price_check"): True, ("trading", "self_check_days"): 0,
+                       ("trading", "self_check_factor"): 0.5}
 
 
 def _hash_dict(data: dict) -> str:

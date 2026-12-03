@@ -1215,6 +1215,37 @@ class TradingEngine:
     def _universe(self) -> dict[str, list[Bar]]:
         return {s: list(h) for s, h in self.history.items() if s != self.safe_only}
 
+    # ------------------------------------------------------------------ Selbstkontrolle
+    def self_check_active(self, ts: datetime) -> bool:
+        """Liegt der Depotwert unter seinem Durchschnitt der letzten N Tage? (einmal je Zeitpunkt berechnet)"""
+        days = int(getattr(self.cfg.trading, "self_check_days", 0) or 0)
+        if days <= 0 or len(self.equity_curve) < 20:
+            return False
+        cached = getattr(self, "_sc_cache", None)
+        if cached is not None and cached[0] == ts and cached[1] == len(self.equity_curve):
+            return cached[2]
+        start = ts - timedelta(days=days)
+        if self.equity_curve[0][0] > start - timedelta(days=1):
+            active = False                          # noch keine N Tage Geschichte
+        else:
+            total, n = 0.0, 0
+            for t, v in reversed(self.equity_curve):
+                if t < start:
+                    break
+                total, n = total + float(v), n + 1
+            active = n >= 20 and float(self.equity_curve[-1][1]) < total / n
+        self._sc_cache = (ts, len(self.equity_curve), active)
+        return active
+
+    def _self_check(self, signal: Signal, ts: datetime) -> Signal:
+        if not signal.target or not self.self_check_active(ts):
+            return signal
+        from dataclasses import replace
+        f = float(getattr(self.cfg.trading, "self_check_factor", 0.5))
+        return replace(signal, target=signal.target * f,
+                       reason=f"{signal.reason} · Selbstkontrolle: Depot unter seinem Durchschnitt – "
+                              f"nur {f:.0%} der Größe".replace("%", " %"))
+
     # ------------------------------------------------------------------ Kursprüfung (Datenfehler)
     def _closes(self, symbol: str) -> list[float]:
         return [float(b.close) for b in list(self.history[symbol])[-80:]]
@@ -1308,6 +1339,7 @@ class TradingEngine:
         except Exception as exc:
             self.emit("error", "strategy", f"Strategiefehler {bar.symbol}: {exc}", ts=now)
             return None
+        signal = self._self_check(signal, bar.ts)
         self.signals[bar.symbol] = (signal.target, signal.reason)
         self._last_signal[bar.symbol] = signal
         if warmup or self.state is not EngineState.RUNNING:

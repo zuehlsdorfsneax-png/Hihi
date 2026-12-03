@@ -159,6 +159,10 @@ def run_case(preset: str, bars: dict[str, list[Bar]], market: str, spec_over: di
         params["adx_min"] = int(over.pop("adx"))
     if "cd" in over:
         params["cooldown"] = int(over.pop("cd"))
+    if "sc" in over:                                 # Selbstkontrolle im Rechenkern (wie im Programm)
+        eff.trading.self_check_days = int(over.pop("sc"))
+    if "scf" in over:
+        eff.trading.self_check_factor = over.pop("scf")
     if "check" in over:
         eff.risk.price_check = bool(over.pop("check"))
     brake = over.pop("brake", None)
