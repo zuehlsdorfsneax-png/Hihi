@@ -1,5 +1,24 @@
 # Änderungen
 
+## 2.5.0 – 03.12.2026 – Handy-Webseite, E-Mail, Anlageklassen USA/Europa/Asien, Messungen
+- **Handy-Webseite** (`traid/webapp.py`):
+  - kleine Seite im Heimnetz: Wert, plus/minus, Bestand mit Börse, letzte Käufe/Verkäufe; Autopilot anhalten
+    (Simulation auch fortsetzen), Benachrichtigungen an/aus
+  - zufälliger Zugangscode (Vergleich in konstanter Zeit), Port je Konto (8765 + Nummer − 1), Befehle über eine
+    Warteschlange im UI-Takt, Echtgeld nie über das Handy startbar, Code nicht im Protokoll
+  - Einstellungen: einschalten, Port, Code erzeugen, Adresse kopieren, Hinweise zu WLAN, Firewall, Tailscale, iPhone
+- **Benachrichtigungen:**
+  - neuer Kanal E-Mail (STARTTLS 587 / SSL 465, Passwort im Schlüsselbund, ohne Empfänger an sich selbst)
+  - nur die Felder des gewählten Kanals sichtbar; Stummschalten (auch per Handy)
+- **Anlageklassen:** Aktien USA (SXR8), Europa (EXSA), Asien (EUNN, XCS6, QDV5) – UCITS-ETFs an der Xetra.
+- **Gemessen, nicht übernommen:**
+  - Gewinnmitnahme bei +10/20/30 % (Krypto, alle Stufen, Maximal)
+  - zusätzliche Streuung je Stufe
+  - Ergebnisse in `research/ergebnisse/v25_*.txt`
+- **Speichern** fragt nur noch nach, wenn sich die Handelseinstellungen ändern.
+- **Forschung:** `research/turbo.py` kennt Sätze „P:<Stufe>+<Klasse>“ und das Merkmal `take_profit_pct`.
+- **Tests:** `tests/test_phone_v25.py`.
+
 ## 2.4.0 – 03.12.2026 – Einstellungen getrennt, Echtgeld-Reiter, Berichte zum Weitergeben, Expertenseiten
 - **Einstellungen:**
   - Reiter Konto / Autopilot & Risiko / Benachrichtigungen / Echtgeld (nur Echtgeld- und Demokonten) / Mehr /

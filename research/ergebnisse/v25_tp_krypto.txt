@@ -1,0 +1,12 @@
+Markt             supertrend|kraken=1                      | supertrend|kraken=1,take_profit_pct=0.1  | supertrend|kraken=1,take_profit_pct=0.2  | supertrend|kraken=1,take_profit_pct=0.3 
+Krypto BTC+ETH 2017  47.3% DD 48 3M≥20:34.0% ≤-20: 5.3%      |   7.4% DD 34 3M≥20: 4.3% ≤-20: 1.7%      |  15.1% DD 39 3M≥20:19.8% ≤-20: 4.3%      |  27.6% DD 42 3M≥20:28.2% ≤-20: 4.2%     
+Krypto BTC+ETH ab 2022  20.0% DD 37 3M≥20:27.8% ≤-20: 1.4%      |   2.3% DD 32 3M≥20: 3.4% ≤-20: 0.0%      |   7.2% DD 32 3M≥20:12.6% ≤-20: 0.2%      |  14.4% DD 32 3M≥20:20.2% ≤-20: 0.1%     
+Krypto BTC+ETH+SOL 2020 104.4% DD 38 3M≥20:40.9% ≤-20: 5.2%      |  10.7% DD 30 3M≥20: 2.1% ≤-20: 0.6%      |  18.4% DD 34 3M≥20:13.7% ≤-20: 4.3%      |  25.6% DD 36 3M≥20:25.1% ≤-20: 4.4%     
+Krypto3 ab 2022    27.3% DD 38 3M≥20:29.8% ≤-20: 7.2%      |   5.8% DD 30 3M≥20: 2.2% ≤-20: 0.8%      |   7.3% DD 34 3M≥20:11.2% ≤-20: 5.9%      |  13.7% DD 36 3M≥20:20.8% ≤-20: 6.0%     
+BTC 2018           37.2% DD 52 3M≥20:27.9% ≤-20: 7.0%      |   5.5% DD 43 3M≥20: 5.5% ≤-20: 5.2%      |   9.5% DD 44 3M≥20:17.9% ≤-20: 6.9%      |  18.6% DD 46 3M≥20:27.2% ≤-20: 6.9%     
+BTC+ETH 2018       51.8% DD 48 3M≥20:35.2% ≤-20: 5.3%      |   9.2% DD 34 3M≥20: 4.5% ≤-20: 1.7%      |  16.7% DD 39 3M≥20:20.7% ≤-20: 4.4%      |  29.0% DD 42 3M≥20:29.2% ≤-20: 4.4%     
+------------------------------------------------------------
+supertrend|kraken=1                            Ø CAGR  48.0%  Ø DD   43%  1M≥+20% 14.4%  3M≥+20% 32.6%  3M≤−20%  5.2%  Median 3M  +4.2%  Plus 6/6  nach Steuern Ø  38.3%
+supertrend|kraken=1,take_profit_pct=0.1        Ø CAGR   6.8%  Ø DD   34%  1M≥+20%  0.5%  3M≥+20%  3.7%  3M≤−20%  1.7%  Median 3M  +2.7%  Plus 6/6  nach Steuern Ø   3.5%
+supertrend|kraken=1,take_profit_pct=0.2        Ø CAGR  12.4%  Ø DD   37%  1M≥+20%  4.1%  3M≥+20% 16.0%  3M≤−20%  4.3%  Median 3M  +3.6%  Plus 6/6  nach Steuern Ø   7.5%
+supertrend|kraken=1,take_profit_pct=0.3        Ø CAGR  21.5%  Ø DD   39%  1M≥+20%  7.7%  3M≥+20% 25.1%  3M≤−20%  4.3%  Median 3M  +5.3%  Plus 6/6  nach Steuern Ø  14.9%

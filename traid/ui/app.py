@@ -6,6 +6,7 @@ Ereignisse aus einer Queue.
 """
 from __future__ import annotations
 
+import copy
 from datetime import datetime
 import queue
 import sys
@@ -149,6 +150,11 @@ class TraidApp(tk.Tk):
             tray = Tray(self._tray_cmds)
             if tray.start():
                 self.tray = tray
+        # Handy-Webseite (nur wenn eingeschaltet): Befehle kommen über eine Warteschlange in den UI-Takt
+        self._web_cmds: "queue.Queue[str]" = queue.Queue()
+        self.web = None
+        if cfg.web.enabled:
+            self.after(800, self._start_web_quietly)
         if cfg.extras.update_check and controller is None:
             self.after(5000, lambda: self.check_update(manual=False))
         if account is not None and not account.needs_setup and self.controller.account_mode:
@@ -594,8 +600,77 @@ class TraidApp(tk.Tk):
                 pass
         self._clock_id = self.after(1000 - now.microsecond // 1000 % 1000 or 1000, self._tick_clock)
 
+    # ------------------------------------------------------------------ Handy-Webseite
+    def restart_web(self) -> tuple[bool, str]:
+        """Server passend zu den Einstellungen (neu) starten oder beenden. Gibt (ok, Adresse oder Fehler) zurück."""
+        from ..config import active_account
+        from ..webapp import MobileServer, build_status, default_port
+        if self.web is not None:
+            self.web.stop()
+            self.web = None
+        web = self.controller.cfg.web
+        if not web.enabled:
+            return True, "aus"
+        port = web.port or default_port(active_account())
+        try:
+            server = MobileServer(port, web.token, lambda: build_status(self), self._web_command)
+        except ValueError as exc:
+            return False, str(exc)
+        ok, message = server.start()
+        if ok:
+            self.web = server
+        return ok, message
+
+    def _start_web_quietly(self):
+        ok, message = self.restart_web()
+        # die Adresse enthält den Zugangscode – deshalb nicht ins Protokoll (Diagnosepakete werden weitergegeben)
+        self.controller._push("info" if ok else "warn", "system",
+                              f"Handy-Webseite läuft auf Port {self.web.port} – Adresse unter Einstellungen → "
+                              "Benachrichtigungen" if ok else f"Handy-Webseite: {message}")
+
+    def _web_command(self, cmd: str) -> tuple[bool, str]:
+        """Aus dem Server-Thread: nur prüfen und einreihen – ausgeführt wird im UI-Takt (_handle_web)."""
+        snap = self.controller.snapshot()
+        if cmd == "resume":
+            if self.controller.cfg.mode != "paper":
+                return False, "Echtgeld und Demokonto nur am PC starten – zur Sicherheit."
+            if snap is not None and snap.state is EngineState.RUNNING:
+                return True, "Der Autopilot arbeitet bereits."
+        if cmd == "pause" and (snap is None or snap.state is not EngineState.RUNNING):
+            return True, "Der Autopilot ist schon aus."
+        self._web_cmds.put(cmd)
+        return True, {"pause": "Autopilot wird angehalten …", "resume": "Autopilot wird fortgesetzt …",
+                      "notify_on": "Benachrichtigungen sind wieder an.",
+                      "notify_off": "Benachrichtigungen sind stumm."}[cmd]
+
+    def _handle_web(self):
+        try:
+            while True:
+                cmd = self._web_cmds.get_nowait()
+                if cmd == "pause":
+                    self._want_trading = False
+                    self.controller.pause()
+                    self._toast("Autopilot angehalten", "Über die Handy-Webseite angehalten. Dein Bestand bleibt, "
+                                                        "die Kurse werden weiter verfolgt.", "sim")
+                elif cmd == "resume" and self.controller.cfg.mode == "paper":
+                    if self.controller.account_mode:
+                        self._start_account_trading()
+                    elif self.controller.is_running:
+                        self.controller.resume()
+                    else:
+                        self.start_run(auto=True)
+                elif cmd in ("notify_on", "notify_off"):
+                    cfg = copy.deepcopy(self.controller.cfg)
+                    cfg.notify.paused = cmd == "notify_off"
+                    self.controller.save(cfg)
+                    if "settings" in self.views:
+                        self.views["settings"].v["nt_paused"].set(cfg.notify.paused)
+        except queue.Empty:
+            pass
+
     def _poll(self):
         self._handle_tray()
+        self._handle_web()
         try:
             while True:
                 ev = self.controller.events.get_nowait()
@@ -699,6 +774,9 @@ class TraidApp(tk.Tk):
                 except tk.TclError:
                     pass
         self._remember_account()
+        if getattr(self, "web", None) is not None:
+            self.web.stop()
+            self.web = None
         self.controller.shutdown()
         if self.tray is not None:
             self.tray.stop()

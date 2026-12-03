@@ -145,7 +145,8 @@ def make_channel(cfg, http: HttpClient | None = None) -> Channel | None:
     if n.channel == "telegram":
         return TelegramChannel(get_secret(TELEGRAM_TOKEN), n.telegram_chat_id, http)
     if n.channel == "email":
-        return EmailChannel(n.email_server, n.email_port, n.email_user, get_secret(EMAIL_PASSWORD), n.email_to)
+        return EmailChannel(n.email_server, n.email_port, n.email_user, get_secret(EMAIL_PASSWORD),
+                            n.email_to or n.email_user)              # leer = an dich selbst
     return None
 
 

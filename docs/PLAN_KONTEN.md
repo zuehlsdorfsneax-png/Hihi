@@ -50,7 +50,9 @@ Grundregeln bleiben:
 | C1–C2 Einstellungen mit Reitern, Echtgeld-Reiter | ✅ Version 2.4.0 |
 | D1–D2 Testbericht und Zeitreise-Bericht zum Weitergeben | ✅ Version 2.4.0 |
 | E1–E5 Risiko, Konten vergleichen, Nachrichten, Dashboard/Charts, Handel | ✅ Version 2.4.0 |
-| F, G, H | geplant für Version 2.5 |
+| F1–F2 Anlageklassen USA/Europa/Asien (legal aus DE), Streuung gemessen | ✅ Version 2.5.0 (Klassen zum Ankreuzen, Stufen unverändert – nicht in beiden Zeiträumen besser) |
+| G1–G2 Gewinnmitnahme und Maximal nachgemessen | ✅ Version 2.5.0 (gemessen, nicht übernommen – deutlich schlechter) |
+| H1–H3 Handy-Webseite, E-Mail, Stummschalten, Test-Knopf | ✅ Version 2.5.0 |
 
 ---
 

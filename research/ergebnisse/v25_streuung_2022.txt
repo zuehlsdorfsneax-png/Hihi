@@ -1,0 +1,19 @@
+Markt             preset                                  
+P:turbo ab 2022    16.7% DD 23 3M≥20:12.9% ≤-20: 0.0%     
+P:ausgewogen ab 2022  12.9% DD 13 3M≥20: 0.1% ≤-20: 0.0%     
+P:riskant ab 2022   9.5% DD 10 3M≥20: 0.0% ≤-20: 0.0%     
+P:wachstum ab 2022  13.6% DD 16 3M≥20: 0.0% ≤-20: 0.0%     
+P:ausgewogen+asien ab 2022   8.9% DD 17 3M≥20: 0.0% ≤-20: 0.0%     
+P:ausgewogen+usa ab 2022  12.0% DD 15 3M≥20: 0.0% ≤-20: 0.0%     
+P:ausgewogen+europa ab 2022   5.7% DD 15 3M≥20: 0.0% ≤-20: 0.0%     
+P:wachstum+asien ab 2022  11.6% DD 15 3M≥20: 0.0% ≤-20: 0.0%     
+P:wachstum+usa ab 2022  13.5% DD 15 3M≥20: 0.0% ≤-20: 0.0%     
+P:wachstum+europa ab 2022  12.6% DD 17 3M≥20: 0.0% ≤-20: 0.0%     
+P:riskant+asien ab 2022   6.5% DD  9 3M≥20: 0.0% ≤-20: 0.0%     
+P:riskant+usa ab 2022   9.5% DD 10 3M≥20: 0.0% ≤-20: 0.0%     
+P:riskant+europa ab 2022   8.4% DD 10 3M≥20: 0.0% ≤-20: 0.0%     
+P:turbo+asien ab 2022  11.0% DD 18 3M≥20: 6.9% ≤-20: 0.0%     
+P:turbo+usa ab 2022  17.1% DD 22 3M≥20:11.3% ≤-20: 0.0%     
+P:turbo+europa ab 2022  14.8% DD 21 3M≥20:10.1% ≤-20: 0.0%     
+------------------------------------------------------------
+preset                                         Ø CAGR  11.5%  Ø DD   15%  1M≥+20%  0.4%  3M≥+20%  2.6%  3M≤−20%  0.0%  Median 3M  +2.3%  Plus 16/16  nach Steuern Ø   9.8%

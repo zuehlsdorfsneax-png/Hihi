@@ -154,6 +154,64 @@ Was geändert wurde:
 - Beides steht im Kassenbuch. Auch das Fortsetzen nach einem Absturz rechnet es korrekt nach.
 - **Budget-Deckel bei Broker-Konten:** Das bisherige Ergebnis von TRAID wird dauerhaft gespeichert (je Broker und Konto-Art). Ein Neustart „vergisst“ also keine Verluste. Anzeigen und zurücksetzen: *Einstellungen → Echtes Geld / Broker verbinden*.
 
+### Neu in Version 2.5: Handy-Webseite, E-Mail, mehr Börsen zum Ankreuzen – und zwei Ideen ehrlich gemessen
+
+**Handy-Webseite** (*Einstellungen → Benachrichtigungen → Handy-Webseite*):
+- **Was sie zeigt:** Depotwert, plus/minus seit Kontoeröffnung, was du hast (mit Börse), die letzten Käufe und Verkäufe. Sie aktualisiert sich alle 20 Sekunden, hell oder dunkel wie dein Handy.
+- **Was du dort tun kannst:** Autopilot anhalten (bei Simulationen auch fortsetzen) und Benachrichtigungen stumm- oder wieder einschalten. **Echtes Geld kann über das Handy nie gestartet werden.**
+- **So geht es:**
+  1. „Einschalten“ ankreuzen und speichern.
+  2. „Adresse kopieren“ und an dich selbst schicken (E-Mail, Messenger).
+  3. Auf dem Handy im **selben WLAN** öffnen; Windows fragt evtl. einmal nach der Firewall, dann „Private Netzwerke“ erlauben.
+  4. iPhone: *Teilen → Zum Home-Bildschirm*, dann wirkt die Seite wie eine App. Eine eigene App ist nicht nötig.
+- **Von unterwegs:** Tailscale (für private Nutzung kostenlos) auf PC und Handy installieren und die Tailscale-Adresse des PCs statt der WLAN-Adresse verwenden.
+- **Sicherheit:**
+  - Die Adresse enthält einen zufälligen Zugangscode; ohne ihn zeigt die Seite nichts. „Neuen Code erzeugen“ sperrt alte Adressen aus.
+  - Die Seite zeigt keine Schlüssel, keine PIN und keine Einstellungen.
+  - Sie läuft nur, solange TRAID auf dem PC läuft. Jedes Konto hat einen eigenen Port (8765, 8766 …).
+
+**Benachrichtigungen, die ankommen:**
+- **Neu: E-Mail.** Postausgangsserver (z. B. smtp.gmail.com, mail.gmx.net), Port 587 oder 465 und Benutzername eintragen. Das Passwort landet im Windows-Tresor, nie in den Einstellungen; bei Gmail ist ein App-Passwort nötig. Ohne Empfänger geht die Mail an dich selbst.
+- **Nur die Felder des gewählten Wegs** werden gezeigt (ntfy, Telegram oder E-Mail), nicht mehr alle auf einmal.
+- **Stummschalten** in den Einstellungen und auf der Handy-Webseite.
+- „Testnachricht senden“ sagt klar, ob es geklappt hat und woran es liegt.
+- **Ehrlich:** ntfy (kostenlose App für iPhone und Android), Telegram und E-Mail kosten nichts. SMS bietet TRAID nicht an, weil SMS-Dienste pro Nachricht Geld kosten.
+
+**Mehr Börsen und Streuung, legal aus Deutschland** (*Einstellungen → Autopilot & Risiko → Was TRAID kaufen darf*):
+- **Aktien USA:** S&P 500 als europäischer ETF (SXR8) an der Xetra, in Euro.
+- **Aktien Europa:** Stoxx Europe 600 (EXSA) an der Xetra.
+- **Aktien Asien:** Japan (EUNN), China (XCS6) und Indien (QDV5) als europäische ETFs an der Xetra.
+- **Warum nicht direkt SPY oder QQQ?** US-ETFs dürfen Privatanleger in der EU wegen der PRIIPs-Regel nicht kaufen; die europäischen UCITS-Versionen bilden dasselbe ab. Einzelaktien an US- und Asien-Börsen gehen mit echtem Geld über Interactive Brokers (je Börse mit Handelsrecht).
+
+**Gemessen, aber nicht übernommen** (gleiche Regel wie immer: nur, was über mehrere Körbe **und** ab 2022 besser ist):
+
+*Gewinnmitnahme „bei +X % verkaufen, später wieder einsteigen“* – Durchschnitt pro Jahr (CAGR), echte Kosten:
+
+| Messung | ohne | bei +10 % | bei +20 % | bei +30 % |
+|---|---|---|---|---|
+| Krypto (6 Körbe, Kraken-Gebühren) | **48,0 %** | 6,8 % | 12,4 % | 21,5 % |
+| alle Risikostufen (12 Körbe, ab 2018 und ab 2022) | **21,3 %** | 7,1 % | 10,7 % | 15,7 % |
+| Stufe „Maximal“ ab 2022 | **52,4 %** | 17,6 % | 29,1 % | 47,6 % |
+
+Grund: Starke Trends laufen oft viel weiter als +20 %. Wer früh verkauft, verpasst den größten Teil und zahlt beim Wiedereinstieg erneut Gebühren und Steuern. Die Stufe „Maximal“ bleibt deshalb unverändert.
+
+*Zusätzliche Streuung* (Stufe plus USA, Europa oder Asien), Durchschnitt pro Jahr:
+
+| Stufe | bisher ab 2018 | + USA | + Europa | + Asien | bisher ab 2022 | + USA | + Europa | + Asien |
+|---|---|---|---|---|---|---|---|---|
+| Ausgewogen | **9,4 %** | 8,8 % | 4,7 % | 5,7 % | **12,9 %** | 12,0 % | 5,7 % | 8,9 % |
+| Wachstum | 8,5 % | **9,1 %** | 8,1 % | 8,1 % | **13,6 %** | 13,5 % | 12,6 % | 11,6 % |
+| Riskant | **15,2 %** | 14,5 % | 13,5 % | 11,5 % | **9,5 %** | **9,5 %** | 8,4 % | 6,5 % |
+| Turbo | **32,0 %** | 30,5 % | 28,4 % | 23,8 % | 16,7 % | **17,1 %** | 14,8 % | 11,0 % |
+
+Keine Zusatzklasse war in **beiden** Zeiträumen besser. Die Stufen bleiben, wie sie sind; USA, Europa und Asien kannst du trotzdem ankreuzen, wenn dir breitere Streuung wichtiger ist als die gemessene Rendite. Vergangene Ergebnisse sagen nichts Sicheres über die Zukunft, und Gewinn ist nie garantiert. Rohdaten: `research/ergebnisse/v25_*.txt`.
+
+**Kleinere Verbesserungen:** Beim Speichern fragt TRAID nur noch nach, wenn sich wirklich etwas am Handeln ändert. Benachrichtigungen, Handy-Seite und Farben gelten sofort.
+
+**Quellen:**
+- PRIIPs: [IBKR: PRIIPs](https://www.interactivebrokers.com/support/faq/content/priips-overview-1117389637), [EU-Parlament](https://www.europarl.europa.eu/doceo/document/E-9-2021-004745_EN.html), [justETF](https://www.justetf.com/ch-en/news/etf/us-domiciled-etfs.html)
+- iPhone-Push: [ntfy im App Store](https://apps.apple.com/de/app/ntfy/id1625396347)
+
 ### Neu in Version 2.4: Einstellungen getrennt nach Simulation und Echtgeld, Berichte zum Weitergeben, verständliche Expertenseiten
 
 **Einstellungen mit Reitern** statt einer langen Seite:

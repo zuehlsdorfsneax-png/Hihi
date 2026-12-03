@@ -11,6 +11,7 @@ from ..config import (ASSET_CLASSES, FLAG_FACTS, INTERVALS, MAXIMAL_TEXT, PRESET
 from ..credentials import HAVE_KEYRING, alpaca_keys, mask, set_secret
 from ..fees import FEE_PROFILES
 from ..models import Mode
+from ..notify import EMAIL_PASSWORD
 from ..money import fmt_money, fmt_pct
 from ..strategies import available
 from .views_main import View
@@ -30,7 +31,7 @@ DATA_LABELS = {"yahoo": "Yahoo Finance (kostenlos, inoffiziell)", "alpaca": "Alp
 
 
 CHURCH = {0.0: "keine", 0.08: "8 % (Bayern, Baden-Württ.)", 0.09: "9 % (andere Länder)"}
-NOTIFY_LABELS = {"": "Aus", "ntfy": "ntfy (App, ohne Konto)", "telegram": "Telegram-Bot"}
+NOTIFY_LABELS = {"": "Aus", "ntfy": "ntfy (App, ohne Konto)", "telegram": "Telegram-Bot", "email": "E-Mail"}
 
 
 def _inv(d: dict, label: str) -> str:
@@ -512,17 +513,30 @@ class SettingsView(View):
 
         f, fr = section("Benachrichtigungen aufs Handy", "benachrichtigung")
         f.full(ttk.Label(fr, style="Muted.TLabel", wraplength=760, justify="left", text=(
-            "ntfy: kostenlose App „ntfy“ installieren, das unten stehende Thema abonnieren – fertig, ohne Konto. Das "
-            "Thema ist wie ein Passwort (wer es kennt, liest mit), deshalb ein zufälliger Name. Telegram: bei "
-            "@BotFather einen Bot anlegen, Token hier speichern, dem Bot „/start“ schreiben, „Chat suchen“.")),
+            "Alle drei Wege sind kostenlos und brauchen keine eigene TRAID-App. ntfy: kostenlose App „ntfy“ "
+            "(iPhone und Android) installieren, das unten stehende Thema abonnieren – fertig, ohne Konto. Das Thema "
+            "ist wie ein Passwort (wer es kennt, liest mit), deshalb ein zufälliger Name. Telegram: bei @BotFather "
+            "einen Bot anlegen, Token hier speichern, dem Bot „/start“ schreiben, „Chat suchen“. E-Mail: Postfach-"
+            "Zugang unten eintragen. SMS bietet TRAID nicht an – SMS-Dienste kosten je Nachricht Geld.")),
             pady=(0, 6))
-        combo(f, fr, "nt_channel", "Kanal", list(NOTIFY_LABELS.values()), width=30)
+        channel_box = combo(f, fr, "nt_channel", "Kanal", list(NOTIFY_LABELS.values()), width=30)
+        channel_box.bind("<<ComboboxSelected>>", lambda e: self._show_channel_fields())
+        self._nt_fields: dict[str, list] = {}                     # Kanal -> Widgets seiner Zeilen
+
+        def rows_for(channel, first_row):
+            self._nt_fields.setdefault(channel, []).extend(
+                w for row in range(first_row, f.row) for w in fr.grid_slaves(row=row))
+        check(f, fr, "nt_paused", "Stummschalten", "Vorübergehend keine Nachrichten senden",
+              "Geht auch über die Handy-Webseite")
+        first = f.row
         entry(f, fr, "nt_server", "ntfy-Server", "Standard: https://ntfy.sh", width=32)
         topic_row = ttk.Frame(fr, style="Inner.TFrame")
         self.v["nt_topic"] = tk.StringVar()
         ttk.Entry(topic_row, textvariable=self.v["nt_topic"], width=24).pack(side="left")
         ttk.Button(topic_row, text="Zufälliger Name", command=self._random_topic).pack(side="left", padx=8)
         f.add("ntfy-Thema", topic_row)
+        rows_for("ntfy", first)
+        first = f.row
         tg_row = ttk.Frame(fr, style="Inner.TFrame")
         self.v["TELEGRAM_BOT_TOKEN"] = tk.StringVar()
         ttk.Entry(tg_row, textvariable=self.v["TELEGRAM_BOT_TOKEN"], width=32, show="•").pack(side="left")
@@ -535,9 +549,25 @@ class SettingsView(View):
         ttk.Entry(chat_row, textvariable=self.v["nt_chat"], width=16).pack(side="left")
         ttk.Button(chat_row, text="Chat suchen", command=self._find_chat).pack(side="left", padx=8)
         f.add("Telegram-Chat-ID", chat_row)
+        rows_for("telegram", first)
+        first = f.row
+        entry(f, fr, "em_server", "E-Mail: Postausgangsserver", "z. B. smtp.gmail.com, mail.gmx.net, "
+                                                                 "smtp.web.de", width=32)
+        entry(f, fr, "em_port", "E-Mail: Port", "587 (STARTTLS) oder 465 (SSL)", width=6)
+        entry(f, fr, "em_user", "E-Mail: Benutzername", "meist die eigene Adresse", width=32)
+        entry(f, fr, "em_to", "E-Mail: senden an", "leer = an dich selbst", width=32)
+        pw_row = ttk.Frame(fr, style="Inner.TFrame")
+        self.v[EMAIL_PASSWORD] = tk.StringVar()
+        ttk.Entry(pw_row, textvariable=self.v[EMAIL_PASSWORD], width=24, show="•").pack(side="left")
+        ttk.Button(pw_row, text="Passwort speichern", command=self._save_email_password).pack(side="left", padx=8)
+        self.em_info = ttk.Label(pw_row, text="", style="Muted.TLabel")
+        self.em_info.pack(side="left")
+        f.add("E-Mail: Passwort", pw_row, "Bei Gmail ein App-Passwort nötig; wird sicher im Windows-"
+                                           "Tresor gespeichert, nie in den Einstellungen")
+        rows_for("email", first)
         what = ttk.Frame(fr, style="Inner.TFrame")
         for key, label in (("nt_trades", "Käufe/Verkäufe"), ("nt_problems", "Probleme und Warnungen"),
-                           ("nt_daily", "Tages-, Wochen-, Monatsbericht")):
+                           ("nt_daily", "Berichte")):
             self.v[key] = tk.BooleanVar()
             ttk.Checkbutton(what, text=label, variable=self.v[key]).pack(side="left", padx=(0, 14))
         f.add("Senden bei", what)
@@ -546,6 +576,29 @@ class SettingsView(View):
         self.nt_msg = ttk.Label(test_row, text="", style="Muted.TLabel")
         self.nt_msg.pack(side="left", padx=8)
         f.add("", test_row)
+
+        f, fr = section("Handy-Webseite", "benachrichtigung")
+        f.full(ttk.Label(fr, style="Muted.TLabel", wraplength=760, justify="left", text=(
+            "Eine kleine Seite für dein Handy: Depotwert, plus/minus, was du hast, letzte Käufe – dazu Autopilot "
+            "anhalten und Benachrichtigungen an/aus. Funktioniert, solange TRAID auf dem PC läuft. Handy im selben "
+            "WLAN, Adresse unten im Handy-Browser öffnen; auf dem iPhone „Teilen → Zum Home-Bildschirm“, dann wirkt "
+            "sie wie eine App. Von unterwegs: Tailscale (kostenlos) auf PC und Handy installieren und die "
+            "Tailscale-Adresse des PCs statt der WLAN-Adresse verwenden. Echtgeld kann über die Seite nie gestartet "
+            "werden.")), pady=(0, 6))
+        check(f, fr, "web_on", "Handy-Webseite", "Einschalten", "Windows fragt evtl. einmal nach der Firewall – "
+                                                                 "„Private Netzwerke“ erlauben")
+        entry(f, fr, "web_port", "Port", "0 = automatisch (8765, beim zweiten Konto 8766 …)", width=6)
+        code_row = ttk.Frame(fr, style="Inner.TFrame")
+        self.v["web_token"] = tk.StringVar()
+        ttk.Entry(code_row, textvariable=self.v["web_token"], width=18, state="readonly").pack(side="left")
+        ttk.Button(code_row, text="Neuen Code erzeugen", command=self._new_web_token).pack(side="left", padx=8)
+        f.add("Zugangscode", code_row, "Steht in der Adresse – wer sie kennt, sieht dein Depot. Neuer Code sperrt "
+                                       "alte Adressen aus.")
+        url_row = ttk.Frame(fr, style="Inner.TFrame")
+        self.web_url = ttk.Label(url_row, text="", style="Panel.TLabel")
+        self.web_url.pack(side="left")
+        ttk.Button(url_row, text="Adresse kopieren", command=self._copy_web_url).pack(side="left", padx=8)
+        f.add("Adresse", url_row)
 
         f, fr = section("Extras", "mehr")
         upd = ttk.Frame(fr, style="Inner.TFrame")
@@ -732,6 +785,8 @@ class SettingsView(View):
         from ..credentials import get_secret
         if hasattr(self, "tg_info"):
             self.tg_info.configure(text="gespeichert" if get_secret("TELEGRAM_BOT_TOKEN") else "nicht gesetzt")
+        if hasattr(self, "em_info"):
+            self.em_info.configure(text="gespeichert" if get_secret(EMAIL_PASSWORD) else "nicht gesetzt")
 
     def load_from_config(self):
         c = self.app.controller.cfg
@@ -811,6 +866,16 @@ class SettingsView(View):
         v["nt_trades"].set(c.notify.trades)
         v["nt_problems"].set(c.notify.problems)
         v["nt_daily"].set(c.notify.daily_report)
+        v["nt_paused"].set(c.notify.paused)
+        self._show_channel_fields()
+        v["em_server"].set(c.notify.email_server)
+        v["em_port"].set(str(c.notify.email_port))
+        v["em_user"].set(c.notify.email_user)
+        v["em_to"].set(c.notify.email_to)
+        v["web_on"].set(c.web.enabled)
+        v["web_port"].set(str(c.web.port))
+        v["web_token"].set(c.web.token)
+        self._update_web_url()
         v["nw_on"].set(c.news.enabled)
         v["nw_block"].set(c.news.block_buys)
         v["nw_threshold"].set(str(c.news.alarm_threshold))
@@ -865,6 +930,22 @@ class SettingsView(View):
         c.notify.trades = bool(v["nt_trades"].get())
         c.notify.problems = bool(v["nt_problems"].get())
         c.notify.daily_report = bool(v["nt_daily"].get())
+        c.notify.paused = bool(v["nt_paused"].get())
+        c.notify.email_server = v["em_server"].get().strip()
+        c.notify.email_port = num("em_port", int) if v["em_port"].get().strip() else 587
+        c.notify.email_user = v["em_user"].get().strip()
+        c.notify.email_to = v["em_to"].get().strip()
+        if c.notify.channel == "email" and not (c.notify.email_server and c.notify.email_user):
+            raise ValueError("Für E-Mail bitte Postausgangsserver und Benutzername eintragen")
+        c.web.enabled = bool(v["web_on"].get())
+        c.web.port = num("web_port", int) if v["web_port"].get().strip() else 0
+        if c.web.port and not 1024 <= c.web.port <= 65535:
+            raise ValueError("Port der Handy-Webseite: 0 oder 1024 bis 65535")
+        c.web.token = v["web_token"].get().strip()
+        if c.web.enabled and len(c.web.token) < 8:
+            from ..webapp import new_token
+            c.web.token = new_token()
+            v["web_token"].set(c.web.token)
         c.news.enabled = bool(v["nw_on"].get())
         c.news.block_buys = bool(v["nw_block"].get())
         c.news.alarm_threshold = max(1, num("nw_threshold", int))
@@ -945,6 +1026,64 @@ class SettingsView(View):
         self._update_key_info()
         messagebox.showinfo("Telegram", f"Token gespeichert: {where}")
 
+    def _show_channel_fields(self):
+        """Nur die Felder des gewählten Kanals zeigen – ntfy, Telegram und E-Mail nicht alle auf einmal."""
+        if not hasattr(self, "_nt_fields"):
+            return
+        chosen = _inv(NOTIFY_LABELS, self.v["nt_channel"].get()) if self.v["nt_channel"].get() else ""
+        for channel, widgets in self._nt_fields.items():
+            for widget in widgets:
+                widget.grid() if channel == chosen else widget.grid_remove()
+
+    def _save_email_password(self):
+        password = self.v[EMAIL_PASSWORD].get()
+        if not password:
+            return
+        where = set_secret(EMAIL_PASSWORD, password)
+        self.v[EMAIL_PASSWORD].set("")
+        self._update_key_info()
+        messagebox.showinfo("E-Mail", f"Passwort gespeichert: {where}")
+
+    def _new_web_token(self):
+        from ..webapp import new_token
+        if self.v["web_token"].get() and not messagebox.askyesno(
+                "Handy-Webseite", "Neuen Zugangscode erzeugen? Die alte Adresse funktioniert danach nicht mehr – "
+                                  "auf dem Handy die neue Adresse öffnen."):
+            return
+        self.v["web_token"].set(new_token())
+        self._update_web_url()
+        self.msg.configure(text="Neuer Code – bitte speichern")
+
+    def _web_address(self) -> str:
+        from ..config import active_account
+        from ..webapp import default_port, local_ip
+        token = self.v["web_token"].get()
+        try:
+            port = int(self.v["web_port"].get() or 0) or default_port(active_account())
+        except ValueError:
+            port = default_port(active_account())
+        return f"http://{local_ip()}:{port}/?k={token}" if token else ""
+
+    def _update_web_url(self):
+        if not hasattr(self, "web_url"):
+            return
+        server = getattr(self.app, "web", None)
+        if server is not None and server.running:
+            self.web_url.configure(text=server.url() + "  (läuft)")
+        elif self.v["web_on"].get():
+            self.web_url.configure(text=self._web_address() + "  (nach dem Speichern)")
+        else:
+            self.web_url.configure(text="aus")
+
+    def _copy_web_url(self):
+        url = self._web_address()
+        if not url:
+            messagebox.showinfo("Handy-Webseite", "Erst einschalten und speichern – dann gibt es eine Adresse.")
+            return
+        self.clipboard_clear()
+        self.clipboard_append(url)
+        self.msg.configure(text="Adresse kopiert – z. B. per E-Mail oder Messenger an dich selbst schicken")
+
     def _find_chat(self):
         from ..credentials import get_secret
         from ..notify import TELEGRAM_TOKEN, TelegramChannel
@@ -992,15 +1131,16 @@ class SettingsView(View):
                 or new.config_hash() != old.config_hash())
 
     def _save(self):
-        if self.app.controller.is_running:
-            if not messagebox.askyesno("Speichern", "Ein Lauf ist aktiv. Änderungen gelten erst für den nächsten "
-                                                    "Lauf. Trotzdem speichern?"):
-                return
         try:
             cfg = self._collect()
         except (ValueError, StopIteration) as exc:
             messagebox.showerror("Einstellungen", f"Ungültige Eingabe: {exc}")
             return
+        # nur fragen, wenn sich etwas am Handeln ändert – Benachrichtigungen, Handy-Seite, Farben gelten sofort
+        if self.app.controller.is_running and cfg.config_hash() != self.app.controller.cfg.config_hash():
+            if not messagebox.askyesno("Speichern", "Der Autopilot läuft. Geänderte Handelseinstellungen gelten erst "
+                                                    "nach dem nächsten Start. Trotzdem speichern?"):
+                return
         if self._needs_pin(self.app.controller.cfg, cfg) and not require_pin(
                 self, self.app.pal, "Broker- und Echtgeld-Einstellungen sind mit deiner PIN geschützt."):
             return
@@ -1012,6 +1152,10 @@ class SettingsView(View):
         self.app.apply_theme(cfg.theme)
         self.app._build_nav()
         self.app.strategy_view.load_from_config()
+        ok, message = self.app.restart_web()
+        if not ok:
+            messagebox.showwarning("Handy-Webseite", message)
+        self._update_web_url()
 
     def _save_keys(self):
         where = None

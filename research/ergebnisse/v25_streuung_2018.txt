@@ -1,0 +1,19 @@
+Markt             preset                                  
+P:ausgewogen        9.4% DD 14 3M≥20: 0.0% ≤-20: 0.0%     
+P:wachstum          8.5% DD 28 3M≥20: 0.0% ≤-20: 0.4%     
+P:riskant          15.2% DD 17 3M≥20: 3.1% ≤-20: 0.0%     
+P:turbo            32.0% DD 28 3M≥20:20.1% ≤-20: 0.0%     
+P:ausgewogen+asien   5.7% DD 22 3M≥20: 0.0% ≤-20: 0.0%     
+P:ausgewogen+usa    8.8% DD 22 3M≥20: 0.0% ≤-20: 0.0%     
+P:ausgewogen+europa   4.7% DD 17 3M≥20: 0.0% ≤-20: 0.0%     
+P:wachstum+asien    8.1% DD 33 3M≥20: 0.0% ≤-20: 2.3%     
+P:wachstum+usa      9.1% DD 28 3M≥20: 0.0% ≤-20: 0.4%     
+P:wachstum+europa   8.1% DD 28 3M≥20: 0.0% ≤-20: 0.4%     
+P:riskant+asien    11.5% DD 15 3M≥20: 2.5% ≤-20: 0.0%     
+P:riskant+usa      14.5% DD 16 3M≥20: 3.0% ≤-20: 0.0%     
+P:riskant+europa   13.5% DD 16 3M≥20: 2.9% ≤-20: 0.0%     
+P:turbo+asien      23.8% DD 23 3M≥20:12.7% ≤-20: 0.0%     
+P:turbo+usa        30.5% DD 27 3M≥20:18.2% ≤-20: 0.0%     
+P:turbo+europa     28.4% DD 27 3M≥20:16.0% ≤-20: 0.0%     
+------------------------------------------------------------
+preset                                         Ø CAGR  14.5%  Ø DD   22%  1M≥+20%  0.9%  3M≥+20%  4.9%  3M≤−20%  0.2%  Median 3M  +3.0%  Plus 16/16  nach Steuern Ø  12.1%

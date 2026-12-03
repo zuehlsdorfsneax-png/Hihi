@@ -163,6 +163,14 @@ class NotifyConfig:
 
 
 @dataclass
+class WebConfig:
+    """Handy-Webseite im Heimnetz (traid/webapp.py): Mini-Übersicht, Benachrichtigungen an/aus, Autopilot anhalten."""
+    enabled: bool = False
+    port: int = 0                        # 0 = automatisch 8765 + Kontonummer − 1
+    token: str = ""                      # Zugangscode (zufällig) – wie ein Passwort behandeln
+
+
+@dataclass
 class NewsConfig:
     """Nachrichten-Radar: Schlagzeilen aus dem Internet nach Schlagwörtern durchsuchen (traid/news.py)."""
     enabled: bool = False                # ruft öffentliche RSS-Feeds ab – deshalb erst nach Einschalten
@@ -416,8 +424,9 @@ PROFILE_TEXT = {
 }
 
 
-NEW_IN_14 = ("tax", "savings", "notify", "extras", "custom_assets", "news", "ui_overview")  # + später neue reine Anzeige-Felder
-NON_TRADING_KEYS = ("theme", "ui_expert", "ui_overview", "tax", "notify", "extras", "savings", "custom_assets", "news")
+NEW_IN_14 = ("tax", "savings", "notify", "extras", "custom_assets", "news", "ui_overview", "web")  # + später neue reine Anzeige-Felder
+NON_TRADING_KEYS = ("theme", "ui_expert", "ui_overview", "tax", "notify", "extras", "savings", "custom_assets", "news",
+                    "web")
 
 
 def _hash_dict(data: dict) -> str:
@@ -455,6 +464,7 @@ class AppConfig:
     notify: NotifyConfig = field(default_factory=NotifyConfig)
     extras: ExtrasConfig = field(default_factory=ExtrasConfig)
     news: NewsConfig = field(default_factory=NewsConfig)
+    web: WebConfig = field(default_factory=WebConfig)
     #: eigene Werte aus der Suche: [{"symbol": "AAPL", "name": "Apple", "exchange": "NMS"}]
     custom_assets: list = field(default_factory=list)
 
