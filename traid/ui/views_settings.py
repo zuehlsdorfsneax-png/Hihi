@@ -290,12 +290,19 @@ class SettingsView(View):
         body = self.scroll.inner
         self.v: dict[str, tk.Variable] = {}
 
-        self.sections: list[tuple[ttk.LabelFrame, bool]] = []
+        # Reiter statt einer langen Seite: Konto · Autopilot & Risiko · Benachrichtigungen · (Echtgeld) · Mehr ·
+        # (Experte). Echtgeld nur bei Echtgeld-/Demokonten, Experte nur in der Expertenansicht.
+        self.sections: list[tuple[ttk.LabelFrame, str]] = []
+        self.current_tab = "konto"
+        self._tab_keys: tuple = ()
+        self.tab_bar = ttk.Frame(self)
+        self.tab_bar.pack(fill="x", pady=(0, 8), before=self.scroll)
+        self.tabs = None
 
-        def section(title, expert=True):
+        def section(title, tab):
             frame = ttk.LabelFrame(body, text=title, padding=12)
             frame.pack(fill="x", pady=(0, 12), padx=(0, 8))
-            self.sections.append((frame, expert))
+            self.sections.append((frame, tab))
             return Form(frame), frame
 
         def entry(form, frame, key, label, hint="", width=14):
@@ -315,7 +322,7 @@ class SettingsView(View):
             self.v[key] = var
             form.add(label, ttk.Checkbutton(frame, text=text, variable=var), hint)
 
-        f, fr = section("Autopilot (reiner Auto-Modus)", expert=False)
+        f, fr = section("Autopilot (reiner Auto-Modus)", "autopilot")
         check(f, fr, "ap_enabled", "Autopilot", "TRAID wählt Werte, Strategie und Zeitpunkt selbst",
               "Aus = Strategie und Symbole unten selbst festlegen (Expertenansicht)")
         quick = ttk.Frame(fr, style="Inner.TFrame")
@@ -361,32 +368,41 @@ class SettingsView(View):
         btn_row.grid(row=f.row, column=1, sticky="w", pady=(6, 0))
         f.row += 1
 
-        f, fr = section("Betriebsart", expert=False)
+        f, fr = section("Konto", "konto")
+        self.account_note = ttk.Label(fr, style="Muted.TLabel", wraplength=760, justify="left", text="")
+        f.full(self.account_note, pady=(0, 6))
+        self.mode_box = combo(f, fr, "mode", "Art", list(MODE_LABELS.values()),
+                              "Simulation handelt virtuell mit echten Kursen. Echtgeld nur nach Bestätigung beim Start.")
+        self.v["cash"] = tk.StringVar()
+        self.cash_entry = ttk.Entry(fr, textvariable=self.v["cash"], width=14)
+        row = f.row
+        f.add("Startkapital (Simulation)", self.cash_entry)
+        self.cash_hint = ttk.Label(fr, text="", style="Muted.TLabel", wraplength=260)
+        self.cash_hint.grid(row=row, column=2, sticky="w", padx=(10, 0))
+        combo(f, fr, "theme", "Darstellung", ["Hell", "Dunkel"], width=10)
+
+        f, fr = section("Markt und Daten", "experte")
         f.full(ttk.Label(fr, style="Muted.TLabel", wraplength=760, justify="left", text=(
             "Bei aktivem Autopilot legt TRAID Symbole, Markt, Intervall (Tageskurse) und Strategie selbst fest – "
             "die Felder Symbole/Markt/Intervall gelten dann nur für den Experten-Betrieb ohne Autopilot.")), pady=(0, 6))
-        combo(f, fr, "mode", "Modus", list(MODE_LABELS.values()),
-              "Simulation handelt virtuell mit echten Kursen. Echtgeld nur nach Bestätigung beim Start.")
-        combo(f, fr, "broker", "Broker", list(BROKER_LABELS.values()), "Simulation nutzt immer den lokalen Simulator")
         combo(f, fr, "data", "Kursquelle (live)", [DATA_LABELS[k] for k in ("yahoo", "ibkr", "kraken", "alpaca",
                                                                             "synthetic")],
               "IBKR: Xetra in Echtzeit statt ~15 Min. verzögert (TWS/Gateway + Marktdaten-Abo nötig)")
         combo(f, fr, "market", "Markt / Handelszeiten", ["XETRA", "NYSE", "24/7"], width=12)
         entry(f, fr, "symbols", "Symbole", "z. B. SAP.DE, BMW.DE (Yahoo) oder AAPL, MSFT (USA)", width=40)
         combo(f, fr, "interval", "Kursintervall", INTERVALS, "Daytrading: 1m–15m", width=8)
-        entry(f, fr, "cash", "Startkapital (Simulation)")
         combo(f, fr, "currency", "Währung", ["EUR", "USD"], width=8)
-        combo(f, fr, "fees", "Gebührenprofil", [p.name for p in FEE_PROFILES.values()])
-        combo(f, fr, "theme", "Darstellung", ["Hell", "Dunkel"], width=10)
+        combo(f, fr, "fees", "Gebührenprofil", [p.name for p in FEE_PROFILES.values()],
+              "Welche Gebühren die Simulation rechnet (z. B. wie bei deinem Broker)")
 
-        f, fr = section("Strategie")
+        f, fr = section("Strategie", "experte")
         strat_box = combo(f, fr, "strategy", "Strategie", [c.title for c in available().values()])
         self.param_editor = ParamEditor(fr)
         f.full(self.param_editor)
         strat_box.bind("<<ComboboxSelected>>", lambda e: self.param_editor.load(
             next(k for k, c in available().items() if c.title == self.v["strategy"].get()), {}))
 
-        f, fr = section("Handel")
+        f, fr = section("Handel", "experte")
         combo(f, fr, "style", "Handelsstil", list(STYLES.values()))
         entry(f, fr, "leverage", "Hebel (gewünscht)", "1 = ohne Kredit; max. siehe Risiko")
         check(f, fr, "short", "Leerverkauf", "Short-Positionen erlauben", "Broker muss Short freigeben (Kraken: Margin)")
@@ -399,7 +415,7 @@ class SettingsView(View):
         entry(f, fr, "stoploss_pct", "Stop-Loss %", "0,05 = 5 %")
         entry(f, fr, "takeprofit", "Take-Profit %", "0 = aus")
 
-        f, fr = section("Risiko (Schutzgrenzen)")
+        f, fr = section("Risiko (Schutzgrenzen)", "experte")
         entry(f, fr, "max_lev", "Max. Hebel", "1–10; EU-Privatkunden meist max. 2 (Aktienmarge) bzw. 5 (CFD)")
         entry(f, fr, "max_pos", "Max. Position", "1,0 = 100 % des Depotwerts je Wert")
         entry(f, fr, "max_order", "Max. Orderwert", "0 = keine Grenze (Echtgeld: Pflicht)")
@@ -408,7 +424,7 @@ class SettingsView(View):
         entry(f, fr, "orders_day", "Orders pro Tag")
         entry(f, fr, "data_age", "Max. Kursalter (s)")
         check(f, fr, "pdt", "PDT-Schutz", "US Pattern-Day-Trader-Regel beachten (< 25.000 USD)")
-        f2, fr2 = section("Simulation: Ausführung und Finanzierung")
+        f2, fr2 = section("Simulation: Ausführung und Finanzierung", "experte")
         entry(f2, fr2, "spread", "Halber Spread (bps)", "3 = 0,03 %")
         entry(f2, fr2, "slip", "Slippage (bps)")
         entry(f2, fr2, "margin_rate", "Sollzins p. a.", "für Hebel (negatives Cash)")
@@ -416,7 +432,31 @@ class SettingsView(View):
         entry(f2, fr2, "maint", "Mindestmarge", "0,25 = Margin Call unter 25 % Eigenkapital")
         entry(f2, fr2, "cash_rate", "Guthabenzins p. a.", "Zinsen auf Cash im Testbetrieb, z. B. 0,02 = 2 % (0 = aus)")
 
-        f, fr = section("Broker-Verbindung")
+        f, fr = section("Echtgeld – so funktioniert es", "echtgeld")
+        self.live_status = ttk.Frame(fr, style="Inner.TFrame")
+        f.full(self.live_status)
+        f.full(ttk.Label(fr, style="Panel.TLabel", wraplength=760, justify="left", text=(
+            "Mit echtem Geld kauft und verkauft TRAID über die offizielle Schnittstelle deines Brokers. Aus Deutschland "
+            "legal nutzbar:\n"
+            "• Interactive Brokers (IBKR Ireland): Aktien und ETFs an der Xetra, Tradegate, den US-Börsen und u. a. in "
+            "Tokio und Hongkong – je Börse ein Handelsrecht im IBKR-Konto nötig. US-ETFs (z. B. SPY) sind für "
+            "Privatanleger in der EU nicht erlaubt (PRIIPs-Regel), stattdessen europäische ETFs (UCITS). TWS oder "
+            "IB Gateway muss laufen. Wegen der Mindestgebühr erst ab einigen hundert Euro sinnvoll.\n"
+            "• Kraken: Krypto rund um die Uhr, ab ca. 10 €. API-Schlüssel NIE mit Auszahlrecht anlegen.\n"
+            "• Alpaca: nur US-Werte; ob Privatkonten aus Deutschland möglich sind, ist nicht bestätigt.")), pady=(6, 0))
+        f.full(ttk.Label(fr, style="Muted.TLabel", wraplength=760, justify="left", text=(
+            "Sicherheit: Start nur nach Tippen von „ECHTGELD“, TRAID setzt höchstens den Budget-Deckel ein, kein "
+            "Auftrag über dem Höchstbetrag, Not-Aus jederzeit. Checkliste: 1) einige Wochen ein Simulations-Konto mit "
+            "denselben Einstellungen, 2) Demokonto beim Broker, 3) Schlüssel ohne Auszahlrecht, 4) kleiner "
+            "Budget-Deckel, 5) PIN festlegen, 6) Probehandel mit Mindestmenge.")), pady=(6, 0))
+        live_btns = ttk.Frame(fr, style="Inner.TFrame")
+        ttk.Button(live_btns, text="Broker verbinden, Budget-Deckel und Test …", style="Accent.TButton",
+                   command=self.app.open_connect).pack(side="left")
+        ttk.Button(live_btns, text="PIN festlegen / ändern …", command=self._manage_pin).pack(side="left", padx=8)
+        f.full(live_btns, pady=(10, 0))
+
+        f, fr = section("Broker-Verbindung", "echtgeld")
+        combo(f, fr, "broker", "Broker", list(BROKER_LABELS.values()), "Simulation nutzt immer den lokalen Simulator")
         combo(f, fr, "alpaca_feed", "Alpaca-Datenfeed", ["iex", "sip"], "iex ist kostenlos", width=8)
         entry(f, fr, "ib_host", "IBKR Host")
         entry(f, fr, "ib_port", "IBKR Port", "TWS: Paper 7497 / Live 7496 · Gateway: 4002 / 4001")
@@ -424,7 +464,7 @@ class SettingsView(View):
         entry(f, fr, "ib_primary", "IBKR Börse", "IBIS = Xetra, NASDAQ, NYSE …")
         entry(f, fr, "ib_ccy", "IBKR Währung")
 
-        f, fr = section("API-Schlüssel (werden nicht in Dateien gespeichert)", expert=False)
+        f, fr = section("API-Schlüssel (werden nicht in Dateien gespeichert)", "echtgeld")
         self.key_info = ttk.Label(fr, text="", style="Muted.TLabel", justify="left")
         f.full(self.key_info)
         for key, label in [("ALPACA_PAPER_KEY_ID", "Alpaca Paper Key-ID"), ("ALPACA_PAPER_SECRET", "Alpaca Paper Secret"),
@@ -436,14 +476,15 @@ class SettingsView(View):
         ttk.Button(fr, text="Schlüssel speichern", command=self._save_keys).grid(row=f.row, column=1, sticky="w")
         f.row += 1
 
-        f, fr = section("Sicherheit", expert=False)
+        f, fr = section("Sicherheit", "konto")
         pin_row = ttk.Frame(fr, style="Inner.TFrame")
         self.pin_label = ttk.Label(pin_row, text="", style="Panel.TLabel")
         self.pin_label.pack(side="left")
         ttk.Button(pin_row, text="PIN festlegen / ändern …", command=self._manage_pin).pack(side="left", padx=10)
-        f.add("PIN für echtes Geld", pin_row, "Schützt Echtgeld-Start, Broker-Einstellungen und das Aufheben von Sperren")
+        f.add("PIN", pin_row, "Schützt das Anmelden in dieses Konto, den Echtgeld-Start, Broker-Einstellungen und "
+                              "das Aufheben von Sperren")
 
-        f, fr = section("Sparplan und Steuern", expert=False)
+        f, fr = section("Sparplan und Steuern", "mehr")
         entry(f, fr, "sp_amount", "Sparplan (€ pro Monat)", "0 = aus. Testbetrieb: virtuelle Einzahlung; Broker: TRAID "
                                                            "darf um die Rate mehr einsetzen (überweisen musst du selbst)",
               width=10)
@@ -459,7 +500,7 @@ class SettingsView(View):
         check(f, fr, "tax_hold", "Haltefrist abwarten", "Krypto/Gold mit Gewinn erst nach 1 Jahr verkaufen (dann "
                                                         "steuerfrei), außer der Kurs fällt unter den Einstand")
 
-        f, fr = section("Nachrichten-Radar (Internet)", expert=False)
+        f, fr = section("Nachrichten-Radar (Internet)", "mehr")
         check(f, fr, "nw_on", "Radar", "Schlagzeilen alle 15 Minuten nach Schlagwörtern durchsuchen (Google News, "
                                        "Cointelegraph, CoinDesk) – Warnung und Hinweise im Verlauf und aufs Handy")
         check(f, fr, "nw_block", "Kaufsperre bei Alarm", "Bei Alarm-Häufung zu einem Wert diesen nicht nachkaufen "
@@ -469,7 +510,7 @@ class SettingsView(View):
         entry(f, fr, "nw_alarm", "Alarm-Wörter", "durch Komma getrennt", width=60)
         entry(f, fr, "nw_hype", "Hype-Wörter", "durch Komma getrennt – nur Hinweis, kein Kauf", width=60)
 
-        f, fr = section("Benachrichtigungen aufs Handy", expert=False)
+        f, fr = section("Benachrichtigungen aufs Handy", "benachrichtigung")
         f.full(ttk.Label(fr, style="Muted.TLabel", wraplength=760, justify="left", text=(
             "ntfy: kostenlose App „ntfy“ installieren, das unten stehende Thema abonnieren – fertig, ohne Konto. Das "
             "Thema ist wie ein Passwort (wer es kennt, liest mit), deshalb ein zufälliger Name. Telegram: bei "
@@ -506,7 +547,7 @@ class SettingsView(View):
         self.nt_msg.pack(side="left", padx=8)
         f.add("", test_row)
 
-        f, fr = section("Extras", expert=False)
+        f, fr = section("Extras", "mehr")
         upd = ttk.Frame(fr, style="Inner.TFrame")
         self.v["ex_update"] = tk.BooleanVar()
         ttk.Checkbutton(upd, text="Beim Start nach neuer Version suchen", variable=self.v["ex_update"]).pack(side="left")
@@ -538,6 +579,8 @@ class SettingsView(View):
 
     def on_palette(self, pal):
         self.scroll.set_palette(pal)
+        if self.tabs is not None:
+            self.tabs.set_palette(pal)
 
     def _strategy_choice(self, key: str):
         """Turbo und Maximal schließen sich aus."""
@@ -572,16 +615,110 @@ class SettingsView(View):
     def on_show(self):
         self._apply_visibility()
 
+    TAB_NAMES = {"konto": "Konto", "autopilot": "Autopilot & Risiko", "benachrichtigung": "Benachrichtigungen",
+                 "echtgeld": "Echtgeld", "mehr": "Mehr", "experte": "Experte"}
+
+    def _tab_list(self) -> list[str]:
+        cfg = self.app.controller.cfg
+        from ..config import active_account
+        tabs = ["konto", "autopilot", "benachrichtigung"]
+        # Echtgeld-Reiter nur bei Echtgeld-/Demokonten (ohne Konten: immer, die Art ist dort umstellbar)
+        if cfg.mode != "paper" or not active_account():
+            tabs.append("echtgeld")
+        tabs.append("mehr")
+        if cfg.ui_expert:
+            tabs.append("experte")
+        return tabs
+
+    def _show_tab(self, key: str):
+        self.current_tab = key
+        self._apply_visibility()
+        self.scroll.canvas.yview_moveto(0)
+
     def _apply_visibility(self):
-        expert = self.app.controller.cfg.ui_expert
+        from .components import Segmented
+        tabs = self._tab_list()
+        if self.current_tab not in tabs:
+            self.current_tab = tabs[0]
+        if tuple(tabs) != self._tab_keys:
+            self._tab_keys = tuple(tabs)
+            if self.tabs is not None:
+                self.tabs.destroy()
+            self.tabs = Segmented(self.tab_bar, self.app.pal, [(k, self.TAB_NAMES[k]) for k in tabs],
+                                  self.current_tab, self._show_tab)
+            self.tabs.pack(side="left")
+        self.tabs.set(self.current_tab)
         bar = self._bar
         bar.pack_forget()
-        for frame, is_expert in self.sections:
+        for frame, _ in self.sections:
             frame.pack_forget()
-        for frame, is_expert in self.sections:
-            if expert or not is_expert:
+        for frame, tab in self.sections:
+            if tab == self.current_tab:
                 frame.pack(fill="x", pady=(0, 12), padx=(0, 8))
         bar.pack(fill="x", pady=(4, 20))
+        self._update_live_status()
+
+    def _account_fields(self, c) -> None:
+        """Mit Konten: Art fest (Simulation und Echtgeld getrennt), Startkapital fest, sobald das Depot läuft."""
+        from ..config import active_account
+        account = getattr(self.app, "account", None)
+        if not active_account() or account is None:
+            self.account_note.configure(text="")
+            self.mode_box.state(["!disabled", "readonly"])
+            self.cash_entry.state(["!disabled"])
+            self.cash_hint.configure(text="Virtuelles Geld für den Testbetrieb")
+            return
+        from ..accounts import KIND_LABEL
+        self.account_note.configure(text=(
+            f"Konto „{account.name}“ · {KIND_LABEL.get(c.mode, 'Simulation')} · eröffnet am {account.created_date}. "
+            "Die Art gehört fest zum Konto – für Echtgeld lege in der Kontenauswahl ein eigenes Konto an. So bleiben "
+            "Simulation und echtes Geld sauber getrennt."))
+        self.mode_box.state(["disabled"])
+        running_depot = self.app.controller.account_run_id() is not None
+        if c.mode != "paper":
+            self.cash_entry.state(["disabled"])
+            self.cash_hint.configure(text="Bei Broker-Konten zählt der Budget-Deckel (Reiter Echtgeld)")
+        elif running_depot:
+            self.cash_entry.state(["disabled"])
+            self.cash_hint.configure(text="Steht fest, seit das Depot läuft. Geld nachlegen oder abheben: Übersicht → "
+                                          "Genau → „Testbetrag ändern“. Neu beginnen: Kontenauswahl → Zurücksetzen")
+        else:
+            self.cash_entry.state(["!disabled"])
+            self.cash_hint.configure(text="Virtuelles Geld – gilt ab dem ersten Start des Autopiloten")
+
+    def _update_live_status(self) -> None:
+        """Ampel im Reiter Echtgeld: was steht, was fehlt noch."""
+        frame = getattr(self, "live_status", None)
+        if frame is None or self.current_tab != "echtgeld":
+            return
+        from .. import pin as pinlib
+        from ..credentials import get_secret
+        from ..money import fmt_money
+        from .components import Pill
+        for w in frame.winfo_children():
+            w.destroy()
+        c = self.app.controller.cfg
+        broker = c.broker
+        keys = {"kraken": bool(get_secret("KRAKEN_KEY") and get_secret("KRAKEN_SECRET")),
+                "alpaca": all(alpaca_keys(c.mode == "live")),
+                "ibkr": True}.get(broker, False)
+        checks = [
+            ("Art", {"live": "Echtgeld", "broker_paper": "Demokonto beim Broker"}.get(c.mode, "Simulation"),
+             "live" if c.mode == "live" else ("paper" if c.mode == "broker_paper" else "sim")),
+            ("Broker", BROKER_LABELS.get(broker, broker) if broker != "simulator" else "noch keiner", 
+             "pos" if broker != "simulator" else "warn"),
+            ("Zugang", ("TWS/IB Gateway muss laufen" if broker == "ibkr" else ("Schlüssel gespeichert" if keys
+                                                                             else "Schlüssel fehlen")),
+             "pos" if keys and broker != "simulator" else "warn"),
+            ("Budget-Deckel", fmt_money(c.trading.capital_limit, c.currency) if c.trading.capital_limit else "fehlt",
+             "pos" if c.trading.capital_limit else "warn"),
+            ("Höchstbetrag je Auftrag", fmt_money(c.risk.max_order_value, c.currency) if c.risk.max_order_value
+             else "fehlt", "pos" if c.risk.max_order_value else "warn"),
+            ("PIN", "gesetzt" if pinlib.has_pin() else "keine", "pos" if pinlib.has_pin() else "warn"),
+        ]
+        for i, (label, value, tone) in enumerate(checks):
+            ttk.Label(frame, text=label, style="Key.TLabel").grid(row=i, column=0, sticky="w", pady=1, padx=(0, 12))
+            Pill(frame, self.app.pal, value, tone).grid(row=i, column=1, sticky="w", pady=1)
 
     def _update_key_info(self):
         pk, ps = alpaca_keys(False)
@@ -612,6 +749,7 @@ class SettingsView(View):
         v["ap_auto"].set(c.autopilot.auto_start)
         v["ap_notify"].set(c.autopilot.notify)
         v["mode"].set(MODE_LABELS.get(c.mode, MODE_LABELS["paper"]))
+        self._account_fields(c)
         v["broker"].set(BROKER_LABELS[c.broker])
         v["data"].set(DATA_LABELS.get(c.data_provider, DATA_LABELS["yahoo"]))
         v["market"].set(c.market)

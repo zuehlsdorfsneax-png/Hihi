@@ -111,8 +111,8 @@ class TraidApp(tk.Tk):
     #: Navigation: (Ansicht, Text, Symbol aus icons.py) – ein Symbolsatz, keine gemischten Unicode-Zeichen
     NAV_SIMPLE = [("overview", "Übersicht", "home"), ("charts", "Charts", "chart"),
                   ("timetravel", "Zeitreise", "clock"), ("compare", "Vergleich", "swap"),
-                  ("news", "Nachrichten", "news"), ("reports", "Berichte", "doc"),
-                  ("activity", "Verlauf", "pulse"), ("settings", "Einstellungen", "gear")]
+                  ("reports", "Berichte", "doc"), ("activity", "Verlauf", "pulse"),
+                  ("settings", "Einstellungen", "gear")]
     NAV_EXPERT = [("overview", "Übersicht", "home"), ("dashboard", "Dashboard", "grid"), ("charts", "Charts", "chart"),
                   ("trade", "Handel", "trade"), ("positions", "Positionen", "list"),
                   ("transactions", "Transaktionen", "receipt"), ("strategies", "Strategien & Backtest", "target"),
@@ -138,8 +138,8 @@ class TraidApp(tk.Tk):
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self.bind_all("<Control-Key-1>", lambda e: self.show("overview"))
         self.bind_all("<F5>", lambda e: self.start_run())
-        self.after(300, self._poll)
-        self.after(1000, self._tick_clock)
+        self._poll_id = self.after(300, self._poll)
+        self._clock_id = self.after(1000, self._tick_clock)
         cfg = self.controller.cfg
         self._tray_cmds: "queue.Queue[str]" = queue.Queue()
         self.tray = None
@@ -354,8 +354,6 @@ class TraidApp(tk.Tk):
         expert = self.controller.cfg.ui_expert
         self.nav_labels = {key: label for key, label, _ in (self.NAV_EXPERT if expert else self.NAV_SIMPLE)}
         for key, label, icon_name in (self.NAV_EXPERT if expert else self.NAV_SIMPLE):
-            if key == "compare" and not self.controller.cfg.extras.compare and not expert:
-                continue                     # einfache Ansicht: nur wenn Vergleichsdepots eingerichtet sind
             b = NavItem(self.nav_frame, self.pal, label, icon_name, lambda k=key: self.show(k))
             b.pack(fill="x", pady=1)
             if getattr(self, "_compact", False):
@@ -594,7 +592,7 @@ class TraidApp(tk.Tk):
                 view.tick()
             except Exception:
                 pass
-        self.after(1000 - now.microsecond // 1000 % 1000 or 1000, self._tick_clock)
+        self._clock_id = self.after(1000 - now.microsecond // 1000 % 1000 or 1000, self._tick_clock)
 
     def _poll(self):
         self._handle_tray()
@@ -649,7 +647,7 @@ class TraidApp(tk.Tk):
         if self.account is not None and snap is not None and time.monotonic() - self._meta_at > 60:
             self._meta_at = time.monotonic()
             self._remember_account(snap)
-        self.after(500, self._poll)
+        self._poll_id = self.after(500, self._poll)
 
     def _notify(self, ev):
         if not self.controller.cfg.autopilot.notify:
@@ -693,6 +691,13 @@ class TraidApp(tk.Tk):
         self._close_account()
 
     def _close_account(self):
+        # geplante Aktualisierungen abbrechen – sonst laufen sie nach dem Schließen ins Leere
+        for aid in (getattr(self, "_poll_id", None), getattr(self, "_clock_id", None)):
+            if aid:
+                try:
+                    self.after_cancel(aid)
+                except tk.TclError:
+                    pass
         self._remember_account()
         self.controller.shutdown()
         if self.tray is not None:

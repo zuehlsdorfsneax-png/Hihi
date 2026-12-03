@@ -111,26 +111,47 @@ class Table(ttk.Frame):
 
 
 class KeyValues(ttk.Frame):
-    """Zweispaltige Liste „Bezeichnung – Wert“ in der normalen Schrift (statt eines Textblocks in Festbreitenschrift)."""
+    """Liste „Bezeichnung – Wert“ in der normalen Schrift (statt eines Textblocks in Festbreitenschrift); optional mit
+    einer dritten Spalte „Was das heißt“ in grauer Schrift."""
 
-    def __init__(self, parent):
+    def __init__(self, parent, notes_below: bool = False):
         super().__init__(parent, style="Inner.TFrame")
-        self.columnconfigure(1, weight=1)
-        self._cells: list[tuple[ttk.Label, ttk.Label]] = []
+        self.notes_below = notes_below          # schmale Felder: Erklärung unter dem Wert statt daneben
+        self.columnconfigure(1 if notes_below else 2, weight=1)
+        self._cells: list[tuple] = []
 
-    def set(self, items: list[tuple[str, str]]) -> None:
-        for i, (key, value) in enumerate(items):
+    def set(self, items: list[tuple]) -> None:
+        for i, item in enumerate(items):
+            key, value = item[0], item[1]
+            note = item[2] if len(item) > 2 else ""
             if i == len(self._cells):
                 k = ttk.Label(self, style="Key.TLabel")
-                v = ttk.Label(self, style="Panel.TLabel", justify="left", wraplength=640)
                 k.grid(row=i, column=0, sticky="nw", padx=(0, 24), pady=2)
-                v.grid(row=i, column=1, sticky="nw", pady=2)
-                self._cells.append((k, v))
-            self._cells[i][0].configure(text=key)
-            self._cells[i][1].configure(text=value)
-        for k, v in self._cells[len(items):]:
-            k.destroy()
-            v.destroy()
+                if self.notes_below:
+                    holder = ttk.Frame(self, style="Inner.TFrame")
+                    holder.grid(row=i, column=1, sticky="nw", pady=2)
+                    v = ttk.Label(holder, style="Panel.TLabel", justify="left", wraplength=320)
+                    v.pack(anchor="w")
+                    n = ttk.Label(holder, style="Muted.TLabel", justify="left", wraplength=320)
+                    self._cells.append((k, v, n, holder))
+                else:
+                    v = ttk.Label(self, style="Panel.TLabel", justify="left", wraplength=360)
+                    n = ttk.Label(self, style="Muted.TLabel", justify="left", wraplength=460)
+                    v.grid(row=i, column=1, sticky="nw", pady=2)
+                    n.grid(row=i, column=2, sticky="nw", padx=(24, 0), pady=(4, 2))
+                    self._cells.append((k, v, n))
+            cells = self._cells[i]
+            cells[0].configure(text=key)
+            cells[1].configure(text=value)
+            cells[2].configure(text=note)
+            if self.notes_below:
+                if note and not cells[2].winfo_manager():
+                    cells[2].pack(anchor="w")
+                elif not note and cells[2].winfo_manager():
+                    cells[2].pack_forget()
+        for cells in self._cells[len(items):]:
+            for w in cells:
+                w.destroy()
         del self._cells[len(items):]
 
 

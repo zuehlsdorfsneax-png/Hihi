@@ -1,5 +1,29 @@
 # Änderungen
 
+## 2.4.0 – 03.12.2026 – Einstellungen getrennt, Echtgeld-Reiter, Berichte zum Weitergeben, Expertenseiten
+- **Einstellungen:**
+  - Reiter Konto / Autopilot & Risiko / Benachrichtigungen / Echtgeld (nur Echtgeld- und Demokonten) / Mehr /
+    Experte
+  - Art fest am Konto, Startkapital fest, sobald das Depot läuft
+- **Echtgeld-Reiter:**
+  - Ampel (Broker, Zugang, Budget-Deckel, Höchstbetrag, PIN)
+  - legale Anbieter aus Deutschland inkl. PRIIPs-Hinweis, Checkliste, Verbinden/Testen
+- **Testbericht zum Weitergeben** (`traid/analysis_report.py`):
+  - Kurzfassung, Einstellungen, je Wert, Monate, alle Käufe/Verkäufe mit Grund und Gewinn, Auffälligkeiten,
+    Tagesverlauf als CSV
+  - Knopf unter Berichte und nach jeder Zeitreise (Datei + Zwischenablage), automatisch jede Woche
+- **Aufträge** speichern den Grund der Strategie (Transaktionen und Bericht zeigen, warum gekauft/verkauft wurde).
+- **Risiko:** Erklärung je Grenze, Knopf „Grenzen ändern“.
+- **Vergleich:**
+  - Konten nebeneinander
+  - „Vergleichskonto anlegen“ mit Risikostufe, startet in eigenem Fenster
+- **Nachrichten:** klare Angabe der Nutzung, nur noch Expertenansicht.
+- **Dashboard/Charts:** Erklärungen und Lesehilfe.
+- **Handel:**
+  - Betrag in €, deutsche Zahlen, Vorschau mit Gebühr
+  - Name/Börse/Handelszeit, Short nur wenn erlaubt
+- **Tests:** `tests/test_reports_v24.py`, `tests/test_ui_v24.py`.
+
 ## 2.3.0 – 03.12.2026 – Konten mit Anmeldung, dauerhaftes Depot, einfache Übersicht
 - **Konten:**
   - Kontenauswahl beim Start (Karten mit Art, Startkapital, Eröffnung, letztem Wert), neues Konto, umbenennen,

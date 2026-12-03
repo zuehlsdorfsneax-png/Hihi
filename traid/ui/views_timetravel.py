@@ -85,6 +85,9 @@ class TimeTravelView(View):
         self.btn_pause.pack(side="left", padx=(8, 0))
         self.btn_stop = ttk.Button(row2, text="Stopp", command=self._stop)
         self.btn_stop.pack(side="left", padx=(8, 0))
+        self.btn_report = ttk.Button(row2, text="Bericht zum Weitergeben", command=self._report)
+        self.btn_report.pack(side="left", padx=(8, 0))
+        self.btn_report.state(["disabled"])
 
         # ---------------------------------------------------------------- Uhr, Kennzahlen, Fortschritt
         # eine Karte statt Uhr-Band + vier Einzelkarten: spart eine Zeile, damit die Kurve genug Höhe bekommt
@@ -180,6 +183,29 @@ class TimeTravelView(View):
             self.tt.pause()
         self._update_buttons()
 
+    def _report(self):
+        """Zeitreise als Testbericht (Datei + Zwischenablage) – zum Auswerten und Verbessern des Algorithmus."""
+        from pathlib import Path
+        from tkinter import messagebox
+        from ..analysis_report import build_report, save_report
+        from ..report import reports_dir
+        from .views_reports import copy_text, open_path
+        tt = self.tt
+        if tt is None or tt.engine is None or not tt.engine.run_id:
+            return
+        snap = tt.snapshot()
+        title = f"Zeitreise {tt.start_day:%d.%m.%Y}–{tt.sim_now:%d.%m.%Y} ({self.v_preset.get()})"
+        extra = [f"- Startgeld: {tt.cash:,.2f} €".replace(",", "X").replace(".", ",").replace("X", "."),
+                 "- „Einfach halten“: Startgeld am ersten Tag gleich verteilt auf alle Werte, dann liegen lassen.",
+                 "- Ablauf wie live: Tageskerzen erst nach Börsenschluss, Aufträge zur nächsten Eröffnung."]
+        text = build_report(tt.engine.store, tt.engine.run_id, title=title, cfg=tt.cfg, snapshot=snap,
+                            benchmark=list(tt.benchmark), extra=extra)
+        path = save_report(text, reports_dir() / "zeitreisen", title)
+        copy_text(self, text)
+        messagebox.showinfo("Bericht", f"Gespeichert:\n{path}\n\nDer Text liegt auch in der Zwischenablage (Strg+V "
+                                       "zum Einfügen) – zum Auswerten und Verbessern des Algorithmus.")
+        open_path(Path(path).parent)
+
     def _stop(self):
         if self.tt is not None:
             self.tt.stop()
@@ -194,6 +220,8 @@ class TimeTravelView(View):
         self.btn_start.state(["disabled"] if running else ["!disabled"])
         self.btn_pause.state(["!disabled"] if running and self.tt.state in ("läuft", "pausiert") else ["disabled"])
         self.btn_stop.state(["!disabled"] if running else ["disabled"])
+        done = self.tt is not None and self.tt.state in ("fertig", "gestoppt") and self.tt.engine is not None
+        self.btn_report.state(["!disabled"] if done else ["disabled"])
         if self.tt is not None:
             self.btn_pause.configure(text="Weiter" if self.tt.state == "pausiert" else "Pause")
 

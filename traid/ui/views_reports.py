@@ -33,6 +33,16 @@ def _plain(line: str) -> str:
         line = line.replace(mark, "")
     return line
 
+def copy_text(widget, text: str) -> None:
+    """Text in die Windows-Zwischenablage (zum Einfügen mit Strg+V)."""
+    try:
+        widget.clipboard_clear()
+        widget.clipboard_append(text)
+        widget.update_idletasks()
+    except Exception:
+        pass
+
+
 class ReportsView(View):
     title = "Berichte"
 
@@ -43,6 +53,7 @@ class ReportsView(View):
         ttk.Button(bar, text="Bericht für heute erstellen", style="Accent.TButton", command=self._make).pack(side="left")
         ttk.Button(bar, text="Wochenbericht", command=lambda: self._period("woche")).pack(side="left", padx=(8, 0))
         ttk.Button(bar, text="Monatsbericht", command=lambda: self._period("monat")).pack(side="left", padx=(8, 0))
+        ttk.Button(bar, text="Testbericht zum Weitergeben", command=self._analysis).pack(side="left", padx=(8, 0))
         ttk.Button(bar, text="Berichte-Ordner öffnen", command=lambda: open_path(reports_dir())).pack(side="left", padx=8)
         ttk.Button(bar, text="Diagnosepaket erstellen …", command=self._diagnose).pack(side="right")
         ttk.Label(self, style="MutedBg.TLabel", wraplength=1000, justify="left", text=(
@@ -169,6 +180,18 @@ class ReportsView(View):
             self._reload(Path(msg))
         else:
             messagebox.showinfo("Bericht", msg)
+
+    def _analysis(self):
+        ok, msg, text = self.app.controller.make_analysis_report()
+        if not ok:
+            messagebox.showinfo("Testbericht", msg)
+            return
+        copy_text(self, text)
+        messagebox.showinfo("Testbericht", f"Gespeichert:\n{msg}\n\nDer Text liegt auch in der Zwischenablage – du "
+                                           "kannst ihn direkt in einen Chat einfügen (Strg+V), z. B. zur Auswertung "
+                                           "und Verbesserung des Algorithmus. Er enthält nur Zahlen des Laufs, keine "
+                                           "Schlüssel oder PIN.")
+        open_path(Path(msg).parent)
 
     def _diagnose(self):
         try:

@@ -154,6 +154,57 @@ Was geändert wurde:
 - Beides steht im Kassenbuch. Auch das Fortsetzen nach einem Absturz rechnet es korrekt nach.
 - **Budget-Deckel bei Broker-Konten:** Das bisherige Ergebnis von TRAID wird dauerhaft gespeichert (je Broker und Konto-Art). Ein Neustart „vergisst“ also keine Verluste. Anzeigen und zurücksetzen: *Einstellungen → Echtes Geld / Broker verbinden*.
 
+### Neu in Version 2.4: Einstellungen getrennt nach Simulation und Echtgeld, Berichte zum Weitergeben, verständliche Expertenseiten
+
+**Einstellungen mit Reitern** statt einer langen Seite:
+
+| Reiter | Inhalt |
+|---|---|
+| **Konto** | Art (fest am Konto), Startkapital, Darstellung, PIN (schützt jetzt auch das Anmelden) |
+| **Autopilot & Risiko** | Risikostufen, was TRAID kaufen darf, Gewinnsicherung, automatisch starten |
+| **Benachrichtigungen** | Handy-Nachrichten mit Test-Knopf |
+| **Echtgeld** | nur bei Echtgeld- und Demokonten, siehe unten |
+| **Mehr** | Sparplan, Steuern, Nachrichten-Radar, Extras |
+| **Experte** | Strategie, Markt und Daten, Handel, Schutzgrenzen, Simulation – nur in der Expertenansicht |
+
+Bei Konten ist die Art fest: Eine Simulation wird nie versehentlich zu Echtgeld. Für echtes Geld legst du ein eigenes Konto an. Das Startkapital steht fest, sobald das Depot läuft; Geld nachlegen oder abheben geht mit „Testbetrag ändern“.
+
+**Echtgeld klar und echt** (Reiter *Echtgeld*):
+- **Ampel:** Broker, Zugang (Schlüssel bzw. TWS), Budget-Deckel, Höchstbetrag je Auftrag und PIN – grün, wenn erledigt, gelb, wenn es noch fehlt.
+- **Was aus Deutschland legal geht:**
+  - Interactive Brokers: Xetra, Tradegate, US-Börsen, Tokio, Hongkong u. a., je Börse mit Handelsrecht
+  - Kraken: Krypto rund um die Uhr
+  - US-ETFs sind für EU-Privatanleger wegen der PRIIPs-Regel nicht erlaubt, europäische UCITS-ETFs schon.
+- **Checkliste** bis zum ersten echten Auftrag und ein Knopf zum Verbinden, Testen und Festlegen des Budget-Deckels.
+- Echtgeld-Konten sind überall rot gekennzeichnet (Kontenauswahl, Seitenleiste, Kopfzeile).
+
+**Testbericht zum Weitergeben** (*Berichte → Testbericht zum Weitergeben*, nach jeder Zeitreise *Bericht zum Weitergeben*, außerdem automatisch jede Woche):
+- **Inhalt:** eine Markdown-Datei mit Einstellungen, Ergebnis gegen „einfach halten“, größtem Rückgang, Kosten, Ergebnis je Wert, Monatsergebnissen, **jedem Kauf und Verkauf mit Grund** (z. B. „Supertrend dreht nach oben“) und realisiertem Gewinn, Auffälligkeiten und dem Tagesverlauf als CSV.
+- **Zwischenablage:** Der Text landet zusätzlich dort und lässt sich direkt in einen Chat einfügen (Strg+V), z. B. damit der Algorithmus daraus verbessert werden kann.
+- **Datenschutz:** keine Schlüssel, keine PIN, keine persönlichen Daten.
+
+**Expertenseiten verständlich:**
+- **Risiko:**
+  - Jede Grenze hat einen Satz „Was das heißt“.
+  - „Grenzen ändern“ führt direkt zu den Einstellungen.
+  - Klar gesagt: Verkaufen ist immer erlaubt.
+- **Vergleich:**
+  - Zeigt jetzt **deine Konten nebeneinander**: Art, Risikostufe, Startkapital, Wert, Ergebnis, ob gerade offen.
+  - **„Vergleichskonto anlegen“** erstellt ein Simulations-Konto mit einer Risikostufe und startet es gleich in einem eigenen Fenster.
+  - Die bisherigen Vergleichsdepots im selben Fenster gibt es weiterhin.
+- **Nachrichten:**
+  - Oben steht klar, ob das Radar an ist und wofür es genutzt wird: nur Warnung und Kaufsperre, gekauft wird **nie** wegen einer Schlagzeile.
+  - Die Seite liegt jetzt nur noch in der Expertenansicht.
+- **Dashboard:** Jede Kennzahl erklärt sich beim Darüberfahren, „Bargeld“ statt „Cash“.
+- **Charts:** Unter dem Chart steht eine Lesehilfe (Linie, Kauf- und Verkaufsdreiecke, Durchschnittslinie).
+- **Handel:**
+  - Betrag in € als Standard, deutsche Schreibweise (1.000 / 0,5).
+  - **Vorschau** „Du kaufst ca. 0,09 Stück zu je 1.058,80 € = 100,00 € + ca. 1,00 € Gebühr“.
+  - Name, Börse und Handelszeit des Werts; Short-Aktionen nur, wenn Short erlaubt ist.
+  - Ein klarer Hinweis, was zum Handeln nötig ist.
+
+**Kleinere Verbesserungen:** Die Transaktionen zeigen bei ausgeführten Aufträgen jetzt den Grund der Strategie. Geschlossene Fenster beenden ihre Aktualisierungen sauber.
+
 ### Neu in Version 2.3: Konten mit Anmeldung, dein Depot bleibt, einfache Übersicht
 
 **Konten wie bei einer Bank.** Beim Öffnen erscheint zuerst die **Kontenauswahl**:

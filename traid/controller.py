@@ -597,6 +597,29 @@ class Controller:
     def snapshot(self) -> EngineSnapshot | None:
         return self.engine.snapshot() if self.engine else None
 
+    def make_analysis_report(self) -> tuple[bool, str, str]:
+        """Testbericht zum Weitergeben für das Depot dieses Kontos: (ok, Pfad oder Meldung, Text)."""
+        from .analysis_report import build_report, save_report
+        from .config import active_account
+        from .report import reports_dir
+        snap = self.snapshot()
+        run_id = snap.run_id if snap is not None and snap.run_id else self.account_run_id()
+        if run_id is None:                      # sonst der letzte Lauf (Simulation vor Backtest)
+            runs = self.store.list_runs(20)
+            runs = [r for r in runs if r["mode"] != Mode.BACKTEST.value] or runs
+            run_id = runs[0]["id"] if runs else None
+        if run_id is None:
+            return False, "Noch kein Lauf – zuerst den Autopiloten starten.", ""
+        title = "Depot"
+        if active_account():
+            from .accounts import get_account
+            account = get_account(active_account())
+            title = account.name if account else title
+        text = build_report(self.store, run_id, title=title, cfg=self.cfg,
+                            snapshot=snap if snap is not None and snap.run_id == run_id else None)
+        path = save_report(text, reports_dir() / "zum-weitergeben", title)
+        return True, str(path), text
+
     def quotes_for_display(self, snap: EngineSnapshot | None, every: float = 20.0) -> dict:
         """Aktuelle Kurse NUR für die Anzeige (alle 20 s, im Hintergrund). Handelsentscheidungen nutzen weiter die
         Kurse der Engine – das hier zeigt nur schneller, wo die Werte gerade stehen."""

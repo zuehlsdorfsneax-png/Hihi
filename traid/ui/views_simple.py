@@ -7,7 +7,7 @@ from tkinter import messagebox, ttk
 
 from ..engine import EngineState
 from ..models import Side
-from ..money import fmt_money, fmt_pct, fmt_qty
+from ..money import fmt_money, fmt_pct
 from . import texts
 from .views_main import View, local
 from .theme import L, M, S, XS, px, type_font, ui_font
@@ -345,8 +345,7 @@ class ChartView(View):
         self.choice = tk.StringVar()
         self.box = ttk.Combobox(bar, textvariable=self.choice, state="readonly", width=60)
         self.box.pack(side="left", padx=8)
-        ttk.Label(bar, text="▲ grün = Kauf · ▼ rot = Verkauf · gestrichelt = 200-Tage-Durchschnitt (Trendlinie)",
-                  style="MutedBg.TLabel").pack(side="right")
+        ttk.Label(bar, text="▲ grün = Kauf · ▼ rot = Verkauf", style="MutedBg.TLabel").pack(side="right")
         panel = ttk.Frame(self, style="Panel.TFrame", padding=10)
         panel.pack(fill="both", expand=True)
         self.chart = PriceChart(panel, app.pal)
@@ -382,5 +381,8 @@ class ChartView(View):
         self.chart.plot(texts.short_name(snap, symbol, 60), points, buys, sells, sma=sma)
         target, reason = snap.signals.get(symbol, (None, ""))
         pos = snap.account.positions.get(symbol)
-        held = f"Gehalten: {fmt_qty(pos.qty)} Stück" if pos else "Nicht investiert"
-        self.note.configure(text=f"{held}. Aktuelle Einschätzung: {reason or '–'}")
+        held = f"Gehalten: {texts.display_qty(pos.qty, symbol)} Stück" if pos else "Nicht investiert"
+        self.note.configure(text=f"{held}. Aktuelle Einschätzung: {reason or '–'}\nSo liest du den Chart: Die "
+                                 f"Linie ist der Kurs. Grüne Dreiecke = TRAID hat gekauft, rote = verkauft. Die "
+                                 f"gestrichelte Linie ist der Durchschnitt der letzten {sma} Kurse – liegt der Kurs "
+                                 f"darüber, gilt der Trend als steigend.")

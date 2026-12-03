@@ -55,13 +55,24 @@ class DashboardView(View):
         cards = ttk.Frame(self)
         cards.pack(fill="x")
         self.cards = {}
+        tips = {"equity": "Alles zusammen: Wertpapiere zum aktuellen Kurs plus Bargeld (geliehenes Geld abgezogen).",
+                "pnl": "Gewinn oder Verlust seit Kontoeröffnung – nach allen Gebühren und Zinsen.",
+                "cash": "Nicht angelegtes Geld. Ein Minus heißt: TRAID hat sich Geld geliehen (Hebel).",
+                "exposure": "Wert der gekauften Positionen (Long) und der leerverkauften (Short, auf fallende Kurse).",
+                "lev": "Wertpapiere geteilt durch Depotwert. 1,0× = nur eigenes Geld, 2,0× = doppelt so viel.",
+                "dd": "Der größte Verlust vom bisherigen Höchststand des Depots."}
+        from .widgets import ToolTip
         for i, (key, title) in enumerate([("equity", "Depotwert"), ("pnl", "Gewinn/Verlust netto"),
-                                          ("cash", "Cash"), ("exposure", "Long / Short"),
+                                          ("cash", "Bargeld"), ("exposure", "Long / Short"),
                                           ("lev", "Hebel"), ("dd", "Max. Rückgang")]):
             card = Card(cards, title)
             card.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 8, 0))
             cards.columnconfigure(i, weight=1)
             self.cards[key] = card
+            ToolTip(card, tips[key], lambda: self.app.pal)
+        ttk.Label(self, style="MutedBg.TLabel", wraplength=1000, justify="left", text=(
+            "Alle Zahlen für Fortgeschrittene – beim Darüberfahren steht, was sie bedeuten. Für den schnellen Blick: "
+            "Übersicht → Einfach.")).pack(anchor="w", pady=(8, 0))
 
         panel = ttk.Frame(self, style="Panel.TFrame", padding=10)
         panel.pack(fill="both", expand=True, pady=(12, 0))
@@ -170,16 +181,21 @@ class TradeView(View):
         form.add("Symbol", self.symbol_box)
         self.action = tk.StringVar(value="buy")
         act = ttk.Frame(inner, style="Inner.TFrame")
+        self.action_buttons = {}
         for key, label in self.ACTIONS:
-            ttk.Radiobutton(act, text=label, value=key, variable=self.action).pack(anchor="w")
+            rb = ttk.Radiobutton(act, text=label, value=key, variable=self.action)
+            rb.pack(anchor="w")
+            self.action_buttons[key] = rb
         form.add("Aktion", act)
-        self.qty_mode = tk.StringVar(value="qty")
+        self.qty_mode = tk.StringVar(value="amount")       # Betrag in € ist verständlicher als Stückzahlen
         qm = ttk.Frame(inner, style="Inner.TFrame")
-        ttk.Radiobutton(qm, text="Stück", value="qty", variable=self.qty_mode).pack(side="left")
-        ttk.Radiobutton(qm, text="Betrag", value="amount", variable=self.qty_mode).pack(side="left", padx=(10, 0))
+        ttk.Radiobutton(qm, text="Betrag in €", value="amount", variable=self.qty_mode).pack(side="left")
+        ttk.Radiobutton(qm, text="Stück", value="qty", variable=self.qty_mode).pack(side="left", padx=(10, 0))
         form.add("Menge in", qm)
-        self.qty = tk.StringVar(value="1")
+        self.qty = tk.StringVar(value="100")
         form.add("Menge / Betrag", ttk.Entry(inner, textvariable=self.qty, width=18))
+        self.preview = ttk.Label(inner, text="", style="Panel.TLabel", wraplength=360, justify="left")
+        form.full(self.preview, pady=(4, 4))
         self.otype = tk.StringVar(value="Market")
         form.add("Ordertyp", ttk.Combobox(inner, textvariable=self.otype, state="readonly", width=16,
                                           values=["Market", "Limit", "Stop", "Stop-Limit"]))
@@ -198,7 +214,7 @@ class TradeView(View):
         info = ttk.Frame(outer, style="Panel.TFrame", padding=16)
         info.pack(side="left", fill="both", expand=True, padx=(12, 0))
         ttk.Label(info, text="Kontext", style="H2.TLabel").pack(anchor="w")
-        self.info = KeyValues(info)
+        self.info = KeyValues(info, notes_below=True)
         self.info.pack(anchor="w", fill="x", pady=(8, 0))
         self.info_note = ttk.Label(info, text="", style="Muted.TLabel", wraplength=480, justify="left")
         self.info_note.pack(anchor="w")
@@ -217,32 +233,77 @@ class TradeView(View):
             self.symbol.set(self.app.controller.cfg.symbols[0])
 
     def refresh(self, snap):
-        self.send_btn.state(["!disabled"] if snap and snap.state is EngineState.RUNNING else ["disabled"])
-        if snap is None:
+        cfg = self.app.controller.cfg
+        running = snap is not None and snap.state is EngineState.RUNNING
+        self.send_btn.state(["!disabled"] if running else ["disabled"])
+        short_ok = cfg.trading.allow_short
+        for key in ("short", "cover"):
+            self.action_buttons[key].state(["!disabled"] if short_ok else ["disabled"])
+        if not short_ok and self.action.get() in ("short", "cover"):
+            self.action.set("buy")
+        if snap is None or not running:
             self.info.set([])
-            self.info_note.configure(text="Kein laufender Lauf. Im Dashboard starten (Simulation braucht kein Konto).")
-            return
-        self.info_note.configure(text="")
+            self.preview.configure(text="")
+            self.info_note.configure(text=(
+                "Handeln geht nur, solange der Autopilot läuft: Übersicht → „Autopilot starten“. Der Autopilot kann "
+                "deine Käufe beim nächsten Signal wieder anpassen – wer nur selbst handeln will, wählt in den "
+                "Einstellungen (Experte → Strategie) „Nur manuell“."))
+            if snap is None:
+                return
+        else:
+            self.info_note.configure(text="")
         a = snap.account
         sym = self.symbol.get().strip()
         price, pts = snap.last_prices.get(sym, (None, None))
         pos = a.positions.get(sym)
+        from ..exchanges import venue_of, status
+        cur = {"EUR": "€", "USD": "$"}.get(a.currency, a.currency)
+        venue = venue_of(sym) if sym else None
+        open_, state = status(venue) if venue else (False, "")
         self.info.set([
-            ("Modus", snap.mode.label),
-            (f"Kurs {sym or '–'}", f"{fmt_price(price)}  ({local(pts)})" if price is not None else "–"),
-            ("Position", f"{display_qty(pos.qty, sym)} ({pos.direction})" if pos and pos.qty else "keine"),
-            ("Depotwert", fmt_money(a.equity, a.currency)),
-            ("Cash", fmt_money(a.cash, a.currency)),
-            ("Kaufkraft", fmt_money(a.buying_power, a.currency)),
+            ("Wert", f"{snap.names.get(sym, sym) or '–'}" + (f" · {venue.label}" if venue else "")),
+            ("Börse", f"{state} ({venue.hours_berlin()} deutsche Zeit)" if venue else "–",
+             "Außerhalb der Handelszeit wird der Auftrag zur nächsten Eröffnung ausgeführt."),
+            ("Kurs jetzt", f"{fmt_price(price)} {cur}  ({local(pts)})" if price is not None else "–"),
+            ("Im Bestand", f"{display_qty(pos.qty, sym)} Stück ({pos.direction})" if pos and pos.qty else "nichts"),
+            ("Bargeld", fmt_money(a.cash, a.currency)) if a.cash >= 0 else
+            ("Geliehen (Hebel)", fmt_money(-a.cash, a.currency), "Geld, das TRAID sich für Käufe geliehen hat – "
+                                                                "kostet Zinsen."),
+            ("Kaufkraft", fmt_money(a.buying_power, a.currency),
+             "So viel kannst du höchstens kaufen (Bargeld plus erlaubter Kredit)."),
             ("Hebel aktuell", f"{fmt_factor(a.leverage)} (höchstens {fmt_factor(snap.max_leverage, 1)})"
              if a.equity > 0 else "–"),
-            ("Short erlaubt", "ja" if self.app.controller.cfg.trading.allow_short else "nein"),
-            ("Markt", "geöffnet" if snap.market_open else "geschlossen"),
         ])
+        self._preview(price, a.currency)
+
+    def _preview(self, price, ccy: str) -> None:
+        """„Du kaufst ca. 3,1 Stück zu je 1.058,80 € = 3.282,28 € + ca. 1,00 € Gebühr“."""
+        from ..fees import get_fee_profile
+        from .wizard import parse_amount
+        try:
+            value = D(str(parse_amount(self.qty.get())))
+        except Exception:
+            self.preview.configure(text="")
+            return
+        if price is None or value <= 0:
+            self.preview.configure(text="")
+            return
+        price = D(str(price))
+        qty = value if self.qty_mode.get() == "qty" else value / price
+        notional = qty * price
+        fee = get_fee_profile(self.app.controller.cfg.fee_profile).fee(notional)
+        verb = {"buy": "kaufst", "sell": "verkaufst", "short": "verkaufst leer", "cover": "deckst ein"}[
+            self.action.get()]
+        sym = self.symbol.get().strip()
+        cur = {"EUR": "€", "USD": "$"}.get(ccy, ccy)
+        self.preview.configure(text=f"Vorschau: Du {verb} ca. {display_qty(qty, sym)} Stück zu je "
+                                    f"{fmt_price(price)} {cur} = {fmt_money(notional, ccy)} + ca. "
+                                    f"{fmt_money(fee, ccy)} Gebühr.")
 
     def _send(self):
+        from .wizard import parse_amount
         try:
-            value = D(self.qty.get())
+            value = D(str(parse_amount(self.qty.get())))      # deutsche Schreibweise: 1.000 / 0,5
             if value <= 0:
                 raise ValueError
         except ValueError:
@@ -456,7 +517,14 @@ class RiskView(View):
             self.cards[key] = c
         panel = ttk.Frame(self, style="Panel.TFrame", padding=14)
         panel.pack(fill="both", expand=True, pady=(12, 0))
-        ttk.Label(panel, text="Aktive Grenzen", style="H2.TLabel").pack(anchor="w")
+        head = ttk.Frame(panel, style="Inner.TFrame")
+        head.pack(fill="x")
+        ttk.Label(head, text="Aktive Grenzen", style="H2.TLabel").pack(side="left")
+        ttk.Button(head, text="Grenzen ändern …", command=self._edit).pack(side="right")
+        ttk.Label(panel, style="Muted.TLabel", wraplength=900, justify="left", text=(
+            "Schutzgrenzen legen fest, wie viel TRAID höchstens riskieren darf. Sie greifen automatisch – du musst "
+            "nichts tun. Wird eine Grenze erreicht, kauft TRAID nichts Neues mehr; Verkaufen bleibt immer erlaubt.")
+        ).pack(anchor="w", pady=(4, 0))
         self.limits = KeyValues(panel)
         self.limits.pack(anchor="w", fill="x", pady=(8, 0))
         self.lock = ttk.Label(panel, text="", style="Panel.TLabel", wraplength=700, justify="left")
@@ -464,9 +532,13 @@ class RiskView(View):
         self.reset_btn = ttk.Button(panel, text="Sperre aufheben", command=self._reset)
         self.reset_btn.pack(anchor="w")
         ttk.Label(panel, style="Muted.TLabel", wraplength=700, justify="left", text=(
-            "Grenzen änderst du unter Einstellungen > Risiko (gilt für den nächsten Lauf). "
-            "Ein Prozentlimit garantiert keinen Mindestdepotwert: Kurslücken können darüber hinausgehen.")
-        ).pack(anchor="w", pady=(16, 0))
+            "Ein Prozentlimit garantiert keinen Mindestdepotwert: Kurslücken (z. B. über Nacht) können darüber "
+            "hinausgehen.")).pack(anchor="w", pady=(16, 0))
+
+    def _edit(self):
+        """Zu den Grenzen in den Einstellungen (Reiter Experte)."""
+        self.app.show("settings")
+        self.app.settings_view._show_tab("experte")
 
     def _reset(self):
         if messagebox.askyesno("Sperre aufheben", "Risikosperre wirklich aufheben? Neue Positionen werden wieder erlaubt."):
@@ -482,19 +554,26 @@ class RiskView(View):
         r = cfg.risk
         dd_limit = drawdown_limit(self.app.controller.effective)
         self.limits.set([
-            ("Höchster Hebel", f"{fmt_factor(r.max_leverage, 1)} (gewünscht {fmt_factor(cfg.trading.leverage, 1)})"),
-            ("Leerverkauf", "erlaubt" if cfg.trading.allow_short else "gesperrt"),
-            ("Größte Position", f"{fmt_pct(r.max_position_pct, digits=0)} des Depotwerts"),
+            ("Höchster Hebel", f"{fmt_factor(r.max_leverage, 1)} (gewünscht {fmt_factor(cfg.trading.leverage, 1)})",
+             "Wie viel geliehenes Geld TRAID höchstens nutzen darf. 1,0× = nur dein eigenes Geld."),
+            ("Leerverkauf", "erlaubt" if cfg.trading.allow_short else "gesperrt",
+             "Auf fallende Kurse setzen (Short). Steigt der Kurs, sind die Verluste nach oben offen."),
+            ("Größte Position", f"{fmt_pct(r.max_position_pct, digits=0)} des Depotwerts",
+             "So viel vom Depot darf höchstens in einem einzigen Wert stecken."),
             ("Größter Orderwert", fmt_money(D(str(r.max_order_value)), cfg.currency) if r.max_order_value
-             else "keine Grenze"),
-            ("Tagesverlust-Stopp", fmt_pct(r.max_daily_loss_pct, digits=1)),
+             else "keine Grenze", "Kein einzelner Auftrag wird größer als dieser Betrag (bei Echtgeld Pflicht)."),
+            ("Tagesverlust-Stopp", fmt_pct(r.max_daily_loss_pct, digits=1),
+             "Fällt das Depot an einem Tag stärker, kauft TRAID bis morgen nichts Neues."),
             ("Rückgang-Stopp", f"{fmt_pct(dd_limit, digits=1)} (Sperre bis Freigabe)"
-             + (" – im Testbetrieb an die Risikostufe angepasst" if dd_limit > r.max_drawdown_pct else "")),
-            ("Orders pro Tag", str(r.max_orders_per_day)),
-            ("Höchstes Kursalter", f"{r.max_data_age_seconds} s"),
+             + (" – im Testbetrieb an die Risikostufe angepasst" if dd_limit > r.max_drawdown_pct else ""),
+             "Fällt das Depot so weit unter seinen Höchststand, sperrt TRAID neue Käufe, bis du sie hier freigibst."),
+            ("Orders pro Tag", str(r.max_orders_per_day), "Schutz vor Fehlern: mehr Aufträge am Tag werden blockiert."),
+            ("Höchstes Kursalter", f"{r.max_data_age_seconds} s",
+             "Ältere Kurse gelten als veraltet – dann wird nicht gekauft."),
             ("Stop-Loss je Position", fmt_pct(cfg.trading.stop_loss_pct, digits=1) if cfg.trading.use_stop_loss
-             else "aus"),
-            ("PDT-Schutz (USA)", "an" if r.pdt_protection else "aus"),
+             else "aus", "Verkauft einen Wert, wenn er so weit unter den Einstand fällt."),
+            ("PDT-Schutz (USA)", "an" if r.pdt_protection else "aus",
+             "US-Regel für Konten unter 25.000 $: höchstens 3 Tagesgeschäfte in 5 Tagen."),
         ])
         if snap is None:
             for c in self.cards.values():

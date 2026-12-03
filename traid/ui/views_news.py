@@ -43,6 +43,10 @@ class NewsView(View):
         self._bar = bar
         # Stimmung erscheint erst, wenn ein Wert da ist – sonst stünde hier eine leere Zeile
         self.mood = ttk.Label(self, text="", style="H2Bg.TLabel")
+        # Klartext: was TRAID mit Nachrichten macht – und was nicht
+        from .components import InfoBar
+        self.usage = InfoBar(self, app.pal)
+        self.usage.pack(fill="x", pady=(0, 8), after=bar)
         ttk.Label(self, style="MutedBg.TLabel", wraplength=1000, justify="left", text=(
             "Das Radar liest öffentliche Nachrichten-Feeds (Google News, Cointelegraph, CoinDesk) und markiert "
             "Alarm-Wörter (Hack, Klage, Verbot, Insolvenz …) und Hype-Wörter (ETF-Zulassung, Rekordhoch, Zuflüsse …). "
@@ -123,7 +127,24 @@ class NewsView(View):
         self._sig = None
         self.refresh(None)
 
+    def _usage_text(self) -> tuple[str, str]:
+        n = self.app.controller.cfg.news
+        maximal = int(self.app.controller.cfg.autopilot.profile) == 4
+        parts = []
+        if not n.enabled:
+            parts.append("Nachrichten-Radar ist AUS – Schlagzeilen beeinflussen das Handeln nicht (Einschalten: "
+                         "Einstellungen → Mehr).")
+        else:
+            parts.append("Nachrichten-Radar ist AN: Warnung im Verlauf und aufs Handy"
+                         + (" und 24 Stunden Kaufsperre bei Alarm-Häufung zu einem deiner Werte." if n.block_buys
+                            else ", aber keine Kaufsperre."))
+        parts.append("Gekauft wird NIE wegen einer Schlagzeile.")
+        if maximal:
+            parts.append("Stufe „Maximal“ nutzt die Internet-Stimmung (Angst-und-Gier-Index) für den Hebel.")
+        return " ".join(parts), ("sim" if n.enabled else "muted")
+
     def refresh(self, snap) -> None:
+        self.usage.set(*self._usage_text())
         radar = self._radar()
         items = radar.recent(48)
         if self.only_mine.get():
@@ -150,5 +171,6 @@ class NewsView(View):
             webbrowser.open(self._links[sel[0]])
 
     def on_palette(self, pal: dict) -> None:
+        self.usage.set_palette(pal)
         style = ttk.Style(self)
         style.configure("Treeview", font=ui_font(10))

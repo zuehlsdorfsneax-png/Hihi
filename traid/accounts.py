@@ -148,7 +148,8 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="microseconds")
 
 
-def create_account(name: str, mode: str = "paper", starting_cash: float = 0.0, theme: str | None = None) -> Account:
+def create_account(name: str, mode: str = "paper", starting_cash: float = 0.0, theme: str | None = None,
+                   preset: str | None = None) -> Account:
     """Neues Konto mit eigenen Einstellungen: Art (Simulation/Demokonto/Echtgeld) und Startkapital stehen sofort
     fest, Risikostufe & Co. fragt der Assistent beim ersten Öffnen ab."""
     if mode not in ("paper", "broker_paper", "live"):
@@ -168,6 +169,12 @@ def create_account(name: str, mode: str = "paper", starting_cash: float = 0.0, t
         cfg.starting_cash = float(starting_cash)
     if theme:
         cfg.theme = theme
+    if preset:                                 # Vergleichskonto: Risikostufe gleich fest, kein Assistent nötig
+        from .config import RISK_PRESETS
+        from .timetravel import apply_preset
+        cfg = apply_preset(cfg, preset)
+        account.needs_setup = False
+        account.risk = RISK_PRESETS[preset]["name"]
     save_config(cfg, account.folder / "settings.json")
     save_meta(account)
     return account

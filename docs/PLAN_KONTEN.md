@@ -47,7 +47,9 @@ Grundregeln bleiben:
 |---|---|
 | A1–A4 Konten, Anmeldung, dauerhaftes Depot, mehrere Fenster | ✅ Version 2.3.0 |
 | B1–B4 Einfache Übersicht, klare Wörter, Börse je Wert, Fenster passt sich an | ✅ Version 2.3.0 |
-| C, D, E | geplant für Version 2.4 |
+| C1–C2 Einstellungen mit Reitern, Echtgeld-Reiter | ✅ Version 2.4.0 |
+| D1–D2 Testbericht und Zeitreise-Bericht zum Weitergeben | ✅ Version 2.4.0 |
+| E1–E5 Risiko, Konten vergleichen, Nachrichten, Dashboard/Charts, Handel | ✅ Version 2.4.0 |
 | F, G, H | geplant für Version 2.5 |
 
 ---

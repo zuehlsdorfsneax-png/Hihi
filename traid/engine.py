@@ -968,6 +968,7 @@ class TradingEngine:
             if diff == 0:
                 return
         order = self._new_order(symbol, diff, tag, now)
+        order.reason = (reason or "")[:300]       # warum gekauft/verkauft – für Transaktionen und Testbericht
         self.emit("info", "strategy",
                   f"Signal {symbol}: Ziel {target:+.2f} ({reason}) -> {order.describe()}", ts=now)
         self._submit(order, ref_price, price_ts, now)
@@ -1970,7 +1971,25 @@ class TradingEngine:
                   {"path": str(path), "kind": "period_report", "title": a["title"], "currency": a["currency"],
                    "result": str(a["result"]), "return": str(a["return"]) if a["return"] is not None else "",
                    "equity": str(a["equity_end"]), "trades": len(a["fills"])})
+        if kind == "woche":
+            self._weekly_share_report()
         return True, str(path)
+
+    def _weekly_share_report(self) -> None:
+        """Jede Woche zusätzlich den Testbericht zum Weitergeben (Berichte/zum-weitergeben) – nie störend."""
+        try:
+            from .analysis_report import build_report, save_report
+            from .config import active_account
+            from .report import reports_dir
+            title = "Depot"
+            if active_account():
+                from .accounts import get_account
+                account = get_account(active_account())
+                title = account.name if account else title
+            text = build_report(self.store, self.run_id, title=title, cfg=self.cfg, snapshot=self.snapshot())
+            save_report(text, reports_dir() / "zum-weitergeben", f"{title}-woche")
+        except Exception:
+            log.exception("Testbericht zum Weitergeben fehlgeschlagen")
 
     def _record_start_prices(self) -> None:
         if not self.store or not self.run_id:
