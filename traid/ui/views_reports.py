@@ -26,6 +26,13 @@ def open_path(path: Path) -> None:
         messagebox.showinfo("Ordner", str(path))
 
 
+
+def _plain(line: str) -> str:
+    """Emoji älterer Berichte entfernen – die Farbe der Zeile und das Kennwort tragen die Bedeutung."""
+    for mark in ("❌ ", "⚠️ ", "✅ ", "ℹ️ ", "❌", "⚠️", "✅", "ℹ️"):
+        line = line.replace(mark, "")
+    return line
+
 class ReportsView(View):
     title = "Berichte"
 
@@ -34,14 +41,14 @@ class ReportsView(View):
         bar = ttk.Frame(self)
         bar.pack(fill="x", pady=(0, 8))
         ttk.Button(bar, text="Bericht für heute erstellen", style="Accent.TButton", command=self._make).pack(side="left")
-        ttk.Button(bar, text="📊 Wochenbericht", command=lambda: self._period("woche")).pack(side="left", padx=(8, 0))
-        ttk.Button(bar, text="📊 Monatsbericht", command=lambda: self._period("monat")).pack(side="left", padx=(8, 0))
+        ttk.Button(bar, text="Wochenbericht", command=lambda: self._period("woche")).pack(side="left", padx=(8, 0))
+        ttk.Button(bar, text="Monatsbericht", command=lambda: self._period("monat")).pack(side="left", padx=(8, 0))
         ttk.Button(bar, text="Berichte-Ordner öffnen", command=lambda: open_path(reports_dir())).pack(side="left", padx=8)
         ttk.Button(bar, text="Diagnosepaket erstellen …", command=self._diagnose).pack(side="right")
         ttk.Label(self, style="MutedBg.TLabel", wraplength=1000, justify="left", text=(
             "TRAID schreibt jeden Tag automatisch einen Bericht (nach Mitternacht für den Vortag und beim Stoppen): "
             "was gekauft/verkauft wurde, was schieflief – mit Tipps – und was der Autopilot daraus lernt. "
-            "Wochen- und Monatsberichte (📊, mit Grafik und Monatsrenditen) entstehen automatisch zum Wochen-/"
+            "Wochen- und Monatsberichte (mit Grafik und Monatsrenditen) entstehen automatisch zum Wochen-/"
             "Monatswechsel und öffnen sich im Browser – dort per Strg+P auch als PDF speicherbar. "
             "Das Diagnosepaket enthält Protokolle und Berichte ohne Schlüssel/Passwörter – zum Weitergeben bei Problemen."
         )).pack(anchor="w", pady=(0, 8))
@@ -91,8 +98,8 @@ class ReportsView(View):
             self._paths = paths
             self.listbox.delete(0, "end")
             for p in paths:
-                icon = "📊 " if p.suffix == ".html" else ""
-                self.listbox.insert("end", f"{icon}{p.stem}   ({p.parent.name[:6]})")
+                kind = "  · Grafik" if p.suffix == ".html" else ""
+                self.listbox.insert("end", f"{p.stem}   ({p.parent.name[:6]}){kind}")
         if not self._paths:
             self._render("# Noch keine Berichte\n\nBerichte entstehen automatisch täglich und beim Stoppen – "
                          "oder sofort mit „Bericht für heute erstellen“.")
@@ -128,13 +135,13 @@ class ReportsView(View):
             elif line.startswith("## "):
                 self.text.insert("end", clean[3:] + "\n", "h2")
             elif line.strip().startswith("- Tipp:"):
-                self.text.insert("end", "💡 " + clean.strip()[2:] + "\n", "tip")
-            elif "❌" in line:
-                self.text.insert("end", clean + "\n", "error")
-            elif "⚠️" in line:
-                self.text.insert("end", clean + "\n", "warn")
-            elif "✅" in line:
-                self.text.insert("end", clean + "\n", "ok")
+                self.text.insert("end", clean.strip()[2:] + "\n", "tip")
+            elif "❌" in line or line.startswith("- Fehler:"):          # ❌/⚠️/✅: ältere Berichte
+                self.text.insert("end", _plain(clean) + "\n", "error")
+            elif "⚠️" in line or line.startswith("- Achtung:"):
+                self.text.insert("end", _plain(clean) + "\n", "warn")
+            elif "✅" in line or line.startswith("- OK:"):
+                self.text.insert("end", _plain(clean) + "\n", "ok")
             elif line.startswith("_"):
                 self.text.insert("end", clean.strip("_") + "\n", "muted")
             else:

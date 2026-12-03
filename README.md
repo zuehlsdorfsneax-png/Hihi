@@ -154,6 +154,95 @@ Was geändert wurde:
 - Beides steht im Kassenbuch. Auch das Fortsetzen nach einem Absturz rechnet es korrekt nach.
 - **Budget-Deckel bei Broker-Konten:** Das bisherige Ergebnis von TRAID wird dauerhaft gespeichert (je Broker und Konto-Art). Ein Neustart „vergisst“ also keine Verluste. Anzeigen und zurücksetzen: *Einstellungen → Echtes Geld / Broker verbinden*.
 
+### Neu in Version 2.2: einheitliches Design nach Windows-11-Regeln – und weitere Rendite-Ideen gemessen
+
+**Design nach festen Regeln statt nach Gefühl.** Die Oberfläche folgt jetzt den Gestaltungsregeln von Microsoft für Windows 11 (Fluent 2), den Kontrast-Vorgaben der Barrierefreiheit (WCAG) und üblichen Regeln für Finanz-Tabellen. Zusätzlich wurden typische Merkmale von Oberflächen entfernt, die „zusammengewürfelt“ oder „KI-generiert“ wirken.
+
+| Regel | So setzt TRAID sie um |
+|---|---|
+| **Eine Schrift, feste Schriftgrößen** | Segoe UI Variable (Windows 11) bzw. Segoe UI (Windows 10). Nur sechs Größen: Beschriftung 9, Text 10, Untertitel 12, Kennzahl 18, Titel 21, Großanzeige 30 pt. |
+| **Ruhige Flächen, eine Akzentfarbe** | Grau-weiße bzw. dunkle Flächen, Windows-Blau als einzige Akzentfarbe. Grün, Rot und Gelb nur mit Bedeutung: Gewinn, Verlust, Warnung. |
+| **Lesbarer Kontrast** | Jede Kombination aus Schrift- und Flächenfarbe hat mindestens 4,5 : 1 (WCAG AA), in Hell und Dunkel. Ein Test prüft das bei jedem Build. |
+| **Nie nur Farbe** | Gewinn und Verlust immer mit Vorzeichen (+/−). Käufe und Verkäufe stehen als Wort da, der Farbstrich ist nur Zusatz – auch bei Rot-Grün-Schwäche lesbar. |
+| **Zahlen wie in Finanz-Programmen** | Rechtsbündig, deutsches Format (1.058,80 €). Kurse unter 1 € mit 4 Nachkommastellen. Stückzahlen bei Krypto bis 8, sonst höchstens 4 Nachkommastellen. Hebel als „1,2×“. |
+| **Ein Symbolsatz statt Emoji** | 19 eigene Linien-Symbole auf einem 16er-Raster mit gleicher Strichstärke, wie die Windows-Systemsymbole. Häkchen und Auswahlpunkte im Windows-11-Stil. Berichte schreiben „OK“, „Achtung“, „Fehler“ statt ✅ ⚠️ ❌. |
+| **Raster und Ausrichtung** | Abstände im 4-Pixel-Raster. In Tabellen stehen Texte links und Zahlen rechts, die Überschrift wie ihre Spalte. Textspalten wachsen mit dem Fenster, Zahlenspalten behalten ihre Breite. |
+| **Nichts halb abgeschnitten** | Übersicht und Zeitreise rollen, statt Inhalte zu quetschen (wichtig bei 125–150 % Windows-Skalierung). Listen zeigen nur ganze Zeilen. Zu lange Namen enden mit „…“, Beträge bleiben immer ganz sichtbar. |
+| **Klare Sprache** | Satzanfang groß, der Rest klein („Autopilot starten“). Der Seitentitel heißt wie der Eintrag in der Seitenleiste. Deutsche Monatsnamen in Diagrammen (Mär, Mai, Okt, Dez). |
+| **Leere Flächen erklären sich** | Ein leeres Diagramm sagt, was zu tun ist, z. B. „Noch kein Backtest – links einstellen und „Backtest starten“ drücken“. |
+
+**Was sich sichtbar ändert:**
+- **Übersicht:** Die Kennzahl-Karten stehen in einer Reihe. Die letzten Käufe und Verkäufe erscheinen als Liste mit Datum, Name und Betrag; Stückzahl und Kurs zeigt ein Tooltip.
+- **Zeitreise:** Neue Kopfkarte mit Datum und Uhrzeit, Status, vier Kennzahlen und Fortschrittsbalken. Die Schnellwahl (vor 1 Jahr, 2022 Bärenmarkt …) besteht aus kleinen Knöpfen. Nach dem Ende zeigt die Uhr das richtige Enddatum.
+- **Expertenansicht:** Kontext beim Handel und Risikogrenzen stehen als übersichtliche Liste „Begriff – Wert“. Hebel überall als „×“, Kurse und Stückzahlen nach denselben Regeln.
+- **Korrekturen:** Beim Schließen einer Position wird die exakte Stückzahl verkauft, nicht die gerundete Anzeige. Die Bildlaufleiste verschwindet wieder, wenn eine Seite kürzer wird.
+
+**Typische Merkmale von „Vibe-Code“-Oberflächen – und was TRAID stattdessen macht:**
+
+| Merkmal | Bei TRAID |
+|---|---|
+| Emoji und gemischte Sonderzeichen als Symbole | ein eigener, einheitlicher Symbolsatz |
+| Viele kräftige Farben, jede Karte bunt | neutrale Flächen, eine Akzentfarbe |
+| Zahlen linksbündig, wechselnde Nachkommastellen, „1.1666x“ | rechtsbündig, feste Regeln, „1,17×“ |
+| Abgeschnittene Texte, gequetschte Karten | Rollseiten, ganze Zeilen, „…“ |
+| Englische Reste und „Title Case“ | deutsche Begriffe, Satzanfang groß |
+| Leere weiße Flächen ohne Hinweis | leere Zustände mit nächstem Schritt |
+
+**Weitere Rendite-Ideen gemessen** (Regel wie immer: übernommen wird nur, was über mehrere Körbe **und** ab 2022 besser ist). Rendite pro Jahr, in Klammern größter Einbruch:
+
+| Idee | Bisher | Mit der Idee | Entscheidung |
+|---|---|---|---|
+| **Halloween-Regel** („Sell in May“): Mai–Oktober ohne Aktien und Aktien-ETFs (12 Stufen-Zeiträume, `research/turbo.py`) | Ø 13,2 % (−19 %) | 10,5 % (−18 %); halbe Aktienquote 11,9 %; mit 2 % Zins auf das freie Geld 11,5 % | verworfen |
+| dieselbe Regel je Stufe | Ausgewogen 9,6 %, ab 2022 12,9 % · Wachstum 14,1 %, ab 2022 13,9 % · Turbo 32,5 %, ab 2022 17,0 % | 7,9 %, ab 2022 8,9 % · 8,2 %, ab 2022 8,5 % · 31,1 %, ab 2022 16,0 % | verworfen (überall weniger) |
+| dieselbe Regel bei reinem Halten (S&P 500 ab 2000, Welt ab 2014, US-Mix ab 2004, DAX-Aktien ab 2000) | 8,1 % (−42 %) | 5,8 % (−30 %) | verworfen: weniger Einbruch, aber deutlich weniger Rendite |
+| **Kurzfristiges Krypto-Momentum** (Rendite der letzten 3–4 Wochen, wöchentlich bzw. täglich; 6 Krypto-Körbe, Kraken-Gebühren) | Supertrend 48,0 % (−43 %) | 21 Tage wöchentlich 17,4 % (−65 %); 28 Tage wöchentlich 26,5 % (−59 %); 28 Tage täglich 29,8 % (−51 %) | verworfen |
+| **Stopp im Tagesverlauf** statt Verkauf zur nächsten Eröffnung (Kraken-Stopp-Auftrag, Supertrend-Linie, 6 Krypto-Zeiträume, `research/intraday_stop.py`) | 44,6 % (−60 %) | 26,9 % (−63 %); mit Wiedereinstieg am Folgetag 35,1 % (−64 %) | verworfen: Stopps lösen in kurzen Ausschlägen aus und kaufen teurer zurück |
+| **Umschicht-Schwelle** 5 / 20 / 30 % statt 10 % (12 Stufen-Zeiträume) | 21,3 %, nach Steuern 18,3 % | 21,1 / 21,3 / 21,1 %, nach Steuern 18,0 / 18,2 / 18,1 % | bestätigt: 10 % bleibt |
+
+**Nicht nachgebaut, mit Grund:**
+- **„Leverage for the Long Run“** (Hebel nur über der 200-Tage-Linie): steckt im Kern schon in Turbo und Maximal – dort gibt es Hebel nur im Aufwärtstrend.
+- **Schwankungs-gesteuerte Depots** (weniger investieren, wenn der Markt unruhig ist): Eine große Nachprüfung (Cederburg u. a. 2020) fand außerhalb der Original-Daten keinen Vorteil. In TRAID 1.8 als „Positionsgröße nach Marktunruhe“ gemessen und verworfen.
+- **VIX-Laufzeitstruktur** als Warnsignal: Die Studien widersprechen sich, und für Xetra-ETFs und Krypto gibt es kein passendes Gegenstück.
+- **Zinsen auf das freie Geld** bringen bei 2 % rund +0,4 Prozentpunkte (13,6 % statt 13,2 %). Die Einstellung gibt es seit Version 1.8.
+
+**Ergebnis:** Keine neue Idee war besser. Deine Risikostufen handeln **unverändert**. Vergangene Ergebnisse sind keine Vorhersage, und Gewinn ist nie garantiert.
+
+**Quellen:**
+- Design:
+  - [Fluent 2: Typografie](https://fluent2.microsoft.design/typography)
+  - [Typografie in Windows 11](https://learn.microsoft.com/en-us/windows/apps/design/signature-experiences/typography)
+  - [Farbe in Windows 11](https://learn.microsoft.com/en-us/windows/apps/design/signature-experiences/color)
+  - [Geometrie in Windows 11 (Raster, Ecken)](https://learn.microsoft.com/en-us/windows/apps/design/signature-experiences/geometry)
+  - [Segoe Fluent Icons (Systemsymbole)](https://learn.microsoft.com/en-us/windows/apps/design/style/segoe-fluent-icons-font)
+  - [Was eine App unter Windows 11 gut macht](https://learn.microsoft.com/windows/apps/get-started/make-apps-great-for-windows)
+  - [WCAG 2.1: Mindestkontrast 1.4.3](https://www.w3.org/WAI/WCAG21/Understanding/contrast-minimum.html)
+  - [Lesbare Dashboards (Oracle)](https://docs.oracle.com/en/cloud/saas/planning-budgeting-cloud/pfusa/db_design_readability.html)
+  - [Tipps für Zahlentabellen (Tableau)](https://www.tableau.com/blog/if-you-must-use-text-table-follow-these-5-design-tips-53766)
+- „Vibe-Code“-Merkmale:
+  - [7 Signs a UI Has Been Vibe Coded (Fountain Institute)](https://www.thefountaininstitute.com/blog/signs-vibe-coded-ui)
+  - [How to avoid that vibe-coded look](https://robotsonpayroll.substack.com/p/how-to-avoid-that-vibe-coded-look)
+  - [Why AI-generated UIs look off (DEV)](https://dev.to/kiwibreaksme/why-ai-generated-uis-look-off-and-the-one-principle-that-fixes-it-4j20)
+  - [How to detect AI slop in your design](https://github.com/Laith0003/ux-skill/wiki/How-to-detect-AI-slop-in-your-design)
+- Halloween-Regel:
+  - [Andrade/Chhaochharia/Fuerst 2013: „Sell in May and Go Away“ Just Won't Go Away](https://rpc.cfainstitute.org/research/financial-analysts-journal/2013/sell-in-may-and-go-away-just-wont-go-away)
+  - [Bouman/Jacobsen 2002: The Halloween Indicator (SSRN 76248)](https://www.tias.edu/docs/default-source/Kennisartikelen/ssrn-id76248.pdf?sfvrsn=2)
+- Krypto-Momentum:
+  - [Liu/Tsyvinski: Risks and Returns of Cryptocurrency (NBER w24877)](https://www.nber.org/system/files/working_papers/w24877/w24877.pdf)
+  - [Liu/Tsyvinski/Wu: Common Risk Factors in Cryptocurrency](https://cowles.yale.edu/sites/default/files/2022-10/LiuTsyvinskiWu2019%20COMMON%20RISK%20FACTORS.pdf)
+- Umschicht-Schwelle:
+  - [NBIM: No-trade band rebalancing rules](https://www.nbim.no/contentassets/8cb41f89dce345f5a6a295238f7872fb/no-trade-band-rebalancing-rules-expected-returns-and-transaction-costs.pdf)
+  - [Rebalancing mit Kosten (Financial Markets and Portfolio Management 2022)](https://link.springer.com/article/10.1007/s11408-022-00419-6)
+- Schwankungs-gesteuerte Depots:
+  - [Cederburg/O'Doherty/Wang/Yan 2020: On the performance of volatility-managed portfolios](https://www.lehigh.edu/~xuy219/research/COWY.pdf)
+  - [Zusammenfassung bei Alpha Architect](https://alphaarchitect.com/does-portfolio-timing-based-on-volatility-signals-outperform-buy-and-hold/)
+- Hebel über der 200-Tage-Linie:
+  - [Leverage for the Long Run (Gayed/Bilello)](https://www.hvst.com/posts/leverage-for-the-long-run-XWaT5kmZ)
+  - [Nachprüfung bei CXO Advisory](https://www.cxoadvisory.com/volatility-effects/leveraging-the-u-s-stock-market-based-on-sma-rules/)
+- VIX-Laufzeitstruktur:
+  - [VIX-Laufzeitstruktur als Signal (JRFM 2019)](https://mdpi.com/1911-8074/12/3/113)
+  - [Doppeltes VIX-Signal (QuantConnect)](https://www.quantconnect.com/research/21143/harvesting-the-volatility-risk-premium-with-a-dual-vix-signal/)
+- Ohne Link: Kaminski/Lo, „When do stop-loss rules stop losses?“ (Journal of Financial Markets 2014).
+
 ### Neu in Version 2.1: Ideen aus anderen Trading-Programmen und aus der Forschung – nachgebaut und gemessen
 
 TRAID wurde mit bekannten Trading-Programmen und veröffentlichten Strategien verglichen. Die vielversprechenden Ideen wurden nachgebaut und mit denselben Kursen und Kosten gemessen wie die bisherigen Regeln. Übernommen wird nur, was über mehrere Körbe **und** ab 2022 messbar besser ist.
@@ -260,7 +349,7 @@ TRAID wurde mit bekannten Trading-Programmen und veröffentlichten Strategien ve
 
 ### Neu in Version 2.0: Zeitreise, neue Oberfläche, Uhr im Sekundentakt
 
-**Zeitreise** (neu in der Seitenleiste ⏱): TRAID ab einem Tag deiner Wahl im Zeitraffer zuschauen.
+**Zeitreise** (neu in der Seitenleiste): TRAID ab einem Tag deiner Wahl im Zeitraffer zuschauen.
 - **So geht es:** Startdatum wählen oder eine Schnellwahl drücken (vor 1 Jahr, 2022 Bärenmarkt, 2020 Corona-Crash, 2018). Dazu Enddatum, Startgeld und Strategie („Meine Einstellungen“ oder eine Risikostufe), dann „Zeitreise starten“.
 - **Tempo:** 1× (1 Tag in 5 Sekunden), 5× (1 Tag pro Sekunde), 25×, 100× oder Maximum. Pause, Weiter und Stopp jederzeit; das Tempo lässt sich während der Fahrt ändern.
 - **Echter Ablauf ohne Blick in die Zukunft:** Es läuft derselbe Programmablauf wie im Testbetrieb. Die Kursquelle gibt nur heraus, was damals schon bekannt war: Tageskerzen erst nach Börsenschluss, während der Sitzung nur den Eröffnungskurs, Xetra mit 15 Minuten Verzögerung.
@@ -271,7 +360,7 @@ TRAID wurde mit bekannten Trading-Programmen und veröffentlichten Strategien ve
 **Neue Oberfläche:**
 - **Design:** ruhigere Farben im hellen und dunklen Design, Seitenleiste mit Symbolen, farbige Kennzahl-Karten, Mini-Kurve im Depot-Feld, Diagramme mit Fläche.
 - **Kopfzeile:** Die **Uhr läuft im Sekundentakt**. Daneben steht, ob die Börse offen ist und wie frisch die Kurse sind („Kurse gerade eben / vor 3 Min.“).
-- **„Deine Werte“** ist jetzt eine Tabelle: Name, Status (Gehalten / Short / Hebel / Auftrag zur Eröffnung), Stück, Einstand, **Kurs jetzt**, Veränderung heute, Wert, Gewinn in € und %, Anteil am Depot.
+- **„Deine Werte“** ist jetzt eine Tabelle: Name, Status (Gehalten / Short / Hebel / Auftrag offen), Stück, Einstand, **Kurs jetzt**, Veränderung heute, Wert, Gewinn in € und %, Anteil am Depot.
 - **Live-Kurse:** Während ein Lauf aktiv ist, holt TRAID die Kurse für die Anzeige **alle 20 Sekunden** (handeln tut es weiter nach seiner Regel). Eine Kursänderung blinkt kurz grün oder rot.
 - **Lesbarkeit:** Schriftfarbe auf farbigen Flächen passt sich an (dunkle Schrift im dunklen Design).
 
@@ -284,7 +373,7 @@ TRAID wurde mit bekannten Trading-Programmen und veröffentlichten Strategien ve
 | Kurslücke nach unten zur Eröffnung kaufen | −8 % bis +3 % | |
 | Monatswechsel (Kauf kurz vor Monatsende) | +1 % bis +7 % | |
 
-Nichts davon schlägt Halten oder die Trendregel: Tägliches Hin und Her frisst die Kosten. TRAIDs Tagesregeln arbeiten bereits so: Sie entscheiden nach Börsenschluss und schicken den Auftrag **zur Eröffnung** (in „Deine Werte“ als „Auftrag zur Eröffnung“ zu sehen).
+Nichts davon schlägt Halten oder die Trendregel: Tägliches Hin und Her frisst die Kosten. TRAIDs Tagesregeln arbeiten bereits so: Sie entscheiden nach Börsenschluss und schicken den Auftrag **zur Eröffnung** (in „Deine Werte“ als „Auftrag offen“ zu sehen).
 
 ### Neu in Version 1.9: Stufe „Maximal“ – Hebel, Short und Internet-Stimmung
 
@@ -495,7 +584,7 @@ Auswahl: Assistent oder *Einstellungen → Schnellwahl „Turbo (max. Rendite)�
 | **Eigene Aktien per Suche** | Einstellungen → „Wert suchen …“ | Namen eintippen (z. B. „Apple“), TRAID zeigt Treffer mit Börse und bevorzugt Euro-Handelsplätze (Xetra `APC.DE`). Übernommen werden nur Werte mit Euro-Kursen und mindestens 60 Handelstagen Historie; Haken „Eigene Werte“ setzt der Dialog selbst. |
 | **KI-Kandidat (Gradient Boosting)** | Strategie `gbm_trend`, Autopilot-Parameter `ml` | Lernendes Modell schätzt, ob der Kurs in einem Monat höher steht (monatlich neu trainiert, nur Vergangenheitsdaten). **Gemessen: Ø 4,2 % pro Jahr gegenüber 8,5 % beim Halten**; der Autopilot wählt es als Kandidat praktisch nie – deshalb nicht voreingestellt (Zahlen in Abschnitt 2b). |
 | **Handy-Benachrichtigung** | Einstellungen → Benachrichtigungen | **ntfy** (App, ohne Konto; zufälliger Themenname wie ein Passwort) oder **Telegram-Bot** (Token in der Windows-Anmeldeinformationsverwaltung, „Chat suchen“ findet die Chat-ID). Wählbar: Käufe/Verkäufe, Probleme, Tages-/Wochen-/Monatsbericht. Höchstens 30 Nachrichten pro Stunde, Doppeltes wird unterdrückt; Netzprobleme stören den Handel nie. |
-| **Wochen-/Monatsbericht** | Berichte → 📊 | HTML mit Depotwert-Kurve (Maus zeigt Werte), Monatsrenditen-Tabelle (bereinigt um Ein-/Auszahlungen), Käufen/Verkäufen, Auffälligkeiten und Steuern. Entsteht automatisch zum Wochen-/Monatswechsel; im Browser per Strg+P als PDF speicherbar. |
+| **Wochen-/Monatsbericht** | Berichte → „Wochenbericht“ / „Monatsbericht“ | HTML mit Depotwert-Kurve (Maus zeigt Werte), Monatsrenditen-Tabelle (bereinigt um Ein-/Auszahlungen), Käufen/Verkäufen, Auffälligkeiten und Steuern. Entsteht automatisch zum Wochen-/Monatswechsel; im Browser per Strg+P als PDF speicherbar. |
 | **Symbol neben der Uhr** | Einstellungen → Extras | Schließen des Fensters lässt den Autopiloten im Infobereich weiterlaufen. Menü: Öffnen, Pause/Fortsetzen, NOT-AUS, Beenden. Hinweise erscheinen dann als Windows-Benachrichtigung. |
 | **Mehrere Testdepots** | Einstellungen → Extras, Ansicht „Vergleich“ | Weitere Risikostufen („Nur sehr sicher“ … „Auch mal Risiko“) laufen virtuell mit gleichem Startbetrag und denselben echten Kursen mit. Kurse werden geteilt abgefragt (schont Yahoo). Vergleichstabelle und gemeinsame Kurve. |
 | **Xetra-Echtzeit über IBKR** | Einstellungen → Kursquelle „Interactive Brokers“ | Kurse direkt aus TWS/IB Gateway (eigene, nur lesende API-Verbindung) statt ~15 Min. verzögert – auch im Testbetrieb mit virtuellem Geld. Braucht das IBKR-Marktdaten-Abo für Xetra. |

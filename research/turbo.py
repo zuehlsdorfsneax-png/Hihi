@@ -80,6 +80,11 @@ for tag, warm, meas in (("16-26", "2015-04-01", "2016-05-02"), ("18-26", "2015-0
              (f"Welt+Anl m{tag}", ["EUNL.DE", "EUNH.DE"], "XETRA", f"2014-06-11>{meas}")]
 
 
+#: keine Aktien (für die Halloween-Regel): Anleihen, Geldmarkt, Gold, Rohstoffe
+NON_EQUITY = {"EUNH", "IEF", "TLT", "TIP", "BIL", "SHV", "XEON", "SXRM", "IS04", "IUST", "SXRL", "DBXP", "EXX6", "IBCI",
+              "XUTD", "4GLD", "GLD", "EXXY", "DBC"}
+
+
 def parse(spec):
     head, _, overlay = spec.partition("|")
     name, _, ps = head.partition(":")
@@ -133,6 +138,8 @@ def run(setname, symbols, market, start, spec):
     if "borrow" in ov:
         cfg.financing.borrow_rate_pa = ov.pop("borrow")
     rawsig = ov.pop("rawsig", 0)
+    season = ov.pop("season", None)                # Halloween-Regel: Mai–Oktober Aktien × season
+    season_scope = int(ov.pop("season_scope", 1))  # 1 = nur Aktien, 2 = auch Krypto
     if ov.pop("taxhold", 0):
         cfg.tax.hold_for_tax_free = True
     lev = ov.pop("lev", 1.0)
@@ -181,6 +188,23 @@ def run(setname, symbols, market, start, spec):
                 return _inner(ctx, ctx.universe.get(ctx.symbol) or [_raw[ctx.symbol].get(b.ts, b) for b in bars])
             return _inner(ctx, [_raw[ctx.symbol].get(b.ts, b) for b in bars])
         strat.on_bar = on_bar
+    if season is not None:
+        # „Sell in May“ (Bouman/Jacobsen 2002; Andrade/Chhaochharia/Fuerst 2013): Mai–Oktober den Aktienanteil
+        # verkleinern; Anleihen, Geldmarkt, Gold und Rohstoffe bleiben unverändert (Krypto nur mit season_scope=2)
+        import dataclasses
+        inner_s = strat.on_bar
+
+        def on_bar_season(ctx, bars, _inner=inner_s):
+            sig = _inner(ctx, bars)
+            if sig is None or sig.target is None or sig.target <= 0 or not 5 <= bars[-1].ts.month <= 10:
+                return sig
+            crypto = "-" in ctx.symbol
+            equity = not crypto and ctx.symbol.upper().split(".")[0] not in NON_EQUITY
+            if equity or (crypto and season_scope >= 2):
+                return dataclasses.replace(sig, target=sig.target * season,
+                                           reason=f"{sig.reason} · Mai–Oktober ×{season:g}")
+            return sig
+        strat.on_bar = on_bar_season
     eng = TradingEngine(cfg, make_sim_broker(cfg, cal), None, strat, store=None, calendar=cal)
     r = eng.run_backtest(bars)
     m = r.metrics

@@ -48,7 +48,8 @@ class Finding:
 
     @property
     def icon(self) -> str:
-        return {"ok": "✅", "info": "ℹ️", "warn": "⚠️", "error": "❌"}.get(self.level, "•")
+        """Kennwort statt Emoji: „Fehler“, „Achtung“, „Info“, „OK“ – lesbar auch ohne Farbe."""
+        return {"ok": "OK", "info": "Info", "warn": "Achtung", "error": "Fehler"}.get(self.level, "Info")
 
 
 def reports_dir(run_id: str | None = None) -> Path:
@@ -263,7 +264,7 @@ def render_markdown(a: dict, journal: list[dict] | None = None) -> str:
     lines.append(f"- {a['orders']} Aufträge, davon {a['rejected']} abgelehnt; {a['events']} Protokolleinträge")
     lines += ["", "## Was lief schief? (Auffälligkeiten mit Tipps)"]
     for f in a["findings"]:
-        lines.append(f"- {f.icon} **{f.title}**" + (f" – {f.detail}" if f.detail else ""))
+        lines.append(f"- {f.icon}: **{f.title}**" + (f" – {f.detail}" if f.detail else ""))
         if f.tip:
             lines.append(f"  - Tipp: {f.tip}")
     lines += ["", "## Was lief gut?"]

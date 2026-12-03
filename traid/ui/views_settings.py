@@ -136,20 +136,22 @@ class StrategyView(View):
         res = ttk.Frame(right, style="Panel.TFrame", padding=10)
         res.pack(fill="x")
         ttk.Label(res, text="Ergebnisse (nach Kosten)", style="H2.TLabel").pack(anchor="w")
-        self.table = Table(res, [("name", "Strategie", 190, "w"), ("end", "Endwert", 95, "e"),
-                                 ("ret", "Rendite", 70, "e"), ("dd", "Rückgang", 70, "e"),
-                                 ("sharpe", "Sharpe", 50, "e"), ("trades", "Trades", 50, "e"),
-                                 ("win", "Treffer", 60, "e"), ("fees", "Kosten", 75, "e")], height=4)
+        self.table = Table(res, [("name", "Strategie", 150, "w"), ("end", "Endwert", 90, "e"),
+                                 ("ret", "Rendite", 66, "e"), ("dd", "Rückgang", 76, "e"),
+                                 ("sharpe", "Sharpe", 58, "e"), ("trades", "Trades", 56, "e"),
+                                 ("win", "Treffer", 60, "e"), ("fees", "Kosten", 72, "e")], height=4)
         self.table.pack(fill="x", pady=(6, 0))
-        chart_panel = ttk.Frame(right, style="Panel.TFrame", padding=10)
-        chart_panel.pack(fill="both", expand=True, pady=(12, 0))
-        self.chart = EquityChart(chart_panel, app.pal, height=3.2)
-        self.chart.pack(fill="both", expand=True)
+        # Hinweis zuerst unten festmachen, damit er bei kleinen Fenstern nicht abgeschnitten wird
         self.note = ttk.Label(right, style="MutedBg.TLabel", wraplength=560, justify="left", text=(
             "Ein Backtest zeigt, wie eine Regel in der Vergangenheit nach Kosten abgeschnitten hätte – "
             "keine Garantie für die Zukunft. Signale entstehen nach Balkenschluss, Ausführung frühestens zum "
             "nächsten Eröffnungskurs (keine Zukunftsdaten)."))
-        self.note.pack(anchor="w", pady=(8, 0))
+        self.note.pack(side="bottom", anchor="w", pady=(8, 0))
+        chart_panel = ttk.Frame(right, style="Panel.TFrame", padding=10)
+        chart_panel.pack(fill="both", expand=True, pady=(12, 0))
+        self.chart = EquityChart(chart_panel, app.pal, height=3.2,
+                                 empty_text="Noch kein Backtest – links einstellen und „Backtest starten“ drücken")
+        self.chart.pack(fill="both", expand=True)
         self._results = []
         self.load_from_config()
 
@@ -341,7 +343,7 @@ class SettingsView(View):
                              command=lambda: self._strategy_choice("ap_turbo"))
         cb.pack(anchor="w")
         ToolTip(cb, TURBO_TEXT + "\n" + PRESET_FACTS["turbo"], lambda: self.app.pal)
-        cb = ttk.Checkbutton(flags, text="Maximal: Hebel 2x nur in Gier-Phasen (Internet-Stimmung)",
+        cb = ttk.Checkbutton(flags, text="Maximal: Hebel 2× nur in Gier-Phasen (Internet-Stimmung)",
                              variable=self.v["ap_max"], command=lambda: self._strategy_choice("ap_max"))
         cb.pack(anchor="w")
         ToolTip(cb, MAXIMAL_TEXT + "\n" + PRESET_FACTS["maximal"], lambda: self.app.pal)
@@ -355,7 +357,7 @@ class SettingsView(View):
         btn_row = ttk.Frame(fr, style="Inner.TFrame")
         ttk.Button(btn_row, text="Einrichtungsassistent öffnen …", command=self.app.open_wizard).pack(side="left")
         ttk.Button(btn_row, text="Echtes Geld / Broker verbinden …", command=self.app.open_connect).pack(side="left", padx=8)
-        ttk.Button(btn_row, text="🔍 Wert suchen …", command=self._open_search).pack(side="left")
+        ttk.Button(btn_row, text="Wert suchen …", command=self._open_search).pack(side="left")
         btn_row.grid(row=f.row, column=1, sticky="w", pady=(6, 0))
         f.row += 1
 
@@ -565,7 +567,7 @@ class SettingsView(View):
             word += " · Turbo"
         if self.v["ap_max"].get():
             word += " · Maximal"
-        self.risk_label.configure(text="★" * level + "☆" * (5 - level) + f"  {word}")
+        self.risk_label.configure(text=f"Risikostufe {level} von 5 · {word}")
 
     def on_show(self):
         self._apply_visibility()
@@ -592,7 +594,7 @@ class SettingsView(View):
                                      f"Speicherort: {store}")
         from ..credentials import get_secret
         if hasattr(self, "tg_info"):
-            self.tg_info.configure(text="gespeichert ✔" if get_secret("TELEGRAM_BOT_TOKEN") else "nicht gesetzt")
+            self.tg_info.configure(text="gespeichert" if get_secret("TELEGRAM_BOT_TOKEN") else "nicht gesetzt")
 
     def load_from_config(self):
         c = self.app.controller.cfg
@@ -832,7 +834,7 @@ class SettingsView(View):
 
         def work():
             ok, msg = self.app.controller.test_notification(cfg)
-            self.after(0, lambda: self.nt_msg.configure(text=("✔ " if ok else "✖ ") + msg))
+            self.after(0, lambda: self.nt_msg.configure(text=msg, foreground=self.app.pal["pos" if ok else "neg"]))
         threading.Thread(target=work, daemon=True).start()
 
     def _manage_pin(self):
@@ -841,7 +843,7 @@ class SettingsView(View):
 
     def _update_pin_info(self):
         from .. import pin as pinlib
-        self.pin_label.configure(text="🔒 PIN ist gesetzt" if pinlib.has_pin() else "keine PIN gesetzt")
+        self.pin_label.configure(text="PIN ist gesetzt" if pinlib.has_pin() else "keine PIN gesetzt")
 
     @staticmethod
     def _needs_pin(old: AppConfig, new: AppConfig) -> bool:

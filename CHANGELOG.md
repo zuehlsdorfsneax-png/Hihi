@@ -1,5 +1,35 @@
 # Änderungen
 
+## 2.2.0 – 03.12.2026 – Einheitliches Design nach Windows-11-Regeln, weitere Rendite-Ideen gemessen
+- **Design-System** (README „Neu in Version 2.2“, mit Quellen):
+  - eine Schrift (Segoe UI Variable / Segoe UI), sechs feste Schriftgrößen, 4-Pixel-Raster
+  - neutrale Flächen, eine Akzentfarbe; Grün/Rot/Gelb nur mit Bedeutung
+  - alle Schrift-/Flächen-Kombinationen mit Kontrast ≥ 4,5 : 1 (WCAG AA), automatisch getestet
+  - eigener Symbolsatz (19 Linien-Symbole) statt Emoji; Häkchen und Auswahlpunkte im Windows-11-Stil;
+    Berichte mit „OK“/„Achtung“/„Fehler“ statt Emoji
+  - Zahlen rechtsbündig im deutschen Format, Kurse unter 1 € mit 4 Nachkommastellen, Krypto-Stückzahlen bis 8,
+    sonst bis 4 Nachkommastellen, Hebel als „1,2×“; Gewinn/Verlust immer mit Vorzeichen
+  - deutsche Monatsnamen in Diagrammen; leere Diagramme sagen, was zu tun ist
+- **Übersicht und Zeitreise:**
+  - Seiten rollen statt zu quetschen (125–150 % Windows-Skalierung)
+  - neue Liste der Käufe/Verkäufe: nur ganze Zeilen, lange Namen mit „…“, Betrag immer sichtbar
+  - Zeitreise mit Kopfkarte (Uhr, Status, Kennzahlen, Fortschritt), Uhr zeigt nach dem Ende das richtige Datum
+  - Anteil-Balken senkrecht mittig und in voller Zellbreite
+- **Expertenansicht:** Kontext beim Handel und Risikogrenzen als Liste „Begriff – Wert“; Seitentitel wie in der
+  Seitenleiste.
+- **Korrekturen:**
+  - Position schließen verkauft die exakte Stückzahl statt der gerundeten Anzeige
+  - Rollseiten passen sich an, wenn Inhalt wächst oder schrumpft
+  - Symbol-Bilder gelten je Fenster (kein „image does not exist“ nach einem zweiten Tk-Fenster)
+  - Nachrichten: Stimmungszeile erscheint erst mit einem Wert
+- **Gemessen und verworfen:**
+  - Halloween-Regel („Sell in May“): Ø 10,5 % statt 13,2 % p. a., in jeder Stufe weniger
+  - kurzfristiges Krypto-Momentum (3–4 Wochen): 17,4–29,8 % statt 48,0 % p. a.
+  - Stopp im Tagesverlauf statt Verkauf zur Eröffnung: 26,9 % / 35,1 % statt 44,6 % p. a.
+- **Bestätigt:** Umschicht-Schwelle 10 % (5/20/30 % nicht besser).
+- **Forschung:** `research/intraday_stop.py`; in `research/turbo.py` Overlay `season`/`season_scope` (Halloween-Regel).
+- **Tests:** `tests/test_design_v22.py` (Kontrast, Symbole, Zahlenformate, Listen, Rollseiten, Themenwechsel).
+
 ## 2.1.0 – 03.12.2026 – Ideen aus anderen Programmen und aus der Forschung, nachgebaut und gemessen
 - **Ergebnis:** Keine der zehn Ideen war besser als die bisherigen Regeln – die Risikostufen handeln unverändert
   (README „Neu in Version 2.1“, mit Quellen).

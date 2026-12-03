@@ -37,7 +37,7 @@ def parse_amount(text: str) -> float:
 
 
 def stars_text(level: int, word: str) -> str:
-    return "★" * level + "☆" * (5 - level) + f"  {word}"
+    return f"Risikostufe {level} von 5 · {word}"
 
 
 class SetupWizard(tk.Toplevel):
@@ -118,7 +118,7 @@ class SetupWizard(tk.Toplevel):
         fee = profile.fee(per_position)
         if per_position <= 0 or fee / per_position < D("0.02"):
             return ""
-        return (f"⚠ Bei {fmt_money(D(str(budget)))} verteilt auf ca. 4 Werte kostet jede Order "
+        return (f"Hinweis: Bei {fmt_money(D(str(budget)))} verteilt auf ca. 4 Werte kostet jede Order "
                 f"{fmt_money(fee)} = {fee / per_position * 100:.0f} % des Einsatzes. Für einen Test mit "
                 "Kleinstbeträgen „Gebührenfrei (Test)“ wählen – sonst fressen Gebühren alles auf.")
 
@@ -243,7 +243,7 @@ class SetupWizard(tk.Toplevel):
                         command=lambda: self._choice(self.v_turbo, self.v_max)).pack(anchor="w")
         ttk.Label(self.body, text=f"{TURBO_TEXT} {PRESET_FACTS['turbo']}", style="Muted.TLabel", wraplength=700,
                   justify="left").pack(anchor="w", padx=(24, 0))
-        ttk.Checkbutton(self.body, text="Maximal: Hebel 2x nur in Gier-Phasen (Internet-Stimmung)", variable=self.v_max,
+        ttk.Checkbutton(self.body, text="Maximal: Hebel 2× nur in Gier-Phasen (Internet-Stimmung)", variable=self.v_max,
                         command=lambda: self._choice(self.v_max, self.v_turbo)).pack(anchor="w")
         ttk.Label(self.body, text=f"{MAXIMAL_TEXT} {PRESET_FACTS['maximal']}", style="Muted.TLabel", wraplength=700,
                   justify="left").pack(anchor="w", padx=(24, 0))

@@ -400,7 +400,7 @@ class Supertrend(Strategy):
               0, 3),
         Param("vol_target", 0.0, "Ziel-Schwankung p. a. (0 = aus; z. B. 0,6 = Position kleiner, wenn wilder)", 0.0, 3.0),
         # Stimmung/Aufmerksamkeit im Internet (nur Krypto; traid/data/sentiment.py) – 0 = aus
-        Param("base_size", 1.0, "Normale Long-Größe (mit Hebel 2: 0,5 = 1x, 1,0 = 2x)", 0.1, 1.0),
+        Param("base_size", 1.0, "Normale Long-Größe (mit Hebel 2: 0,5 = 1×, 1,0 = 2×)", 0.1, 1.0),
         Param("fng_exit", 0, "Verkaufen bei Angst-und-Gier-Index ≥ (extreme Gier)", 0, 100),
         Param("fng_entry", 0, "Kein Neukauf bei Angst-und-Gier-Index ≥", 0, 100),
         Param("fng_fear", 0, "Kaufen bei extremer Angst (Index ≤), auch im Abwärtstrend", 0, 100),

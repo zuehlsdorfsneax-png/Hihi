@@ -240,10 +240,10 @@ def render_html(a: dict) -> str:
                   f"<tbody>{''.join(trades)}</tbody></table>") if trades else \
         '<p class="muted">Keine Käufe oder Verkäufe – der Autopilot sah keinen Grund umzuschichten.</p>'
     if a["problems"]:
-        prob = "".join(f"<li>⚠️ {e(t)} <span class='muted'>({n}× in {a['days']} Tagesberichten)</span></li>"
+        prob = "".join(f"<li><b>Achtung:</b> {e(t)} <span class='muted'>({n}× in {a['days']} Tagesberichten)</span></li>"
                        for t, n in sorted(a["problems"].items(), key=lambda x: -x[1]))
     else:
-        prob = f"<li>✅ Keine Auffälligkeiten in {a['days']} Tagesberichten.</li>" if a["days"] else \
+        prob = f"<li>Keine Auffälligkeiten in {a['days']} Tagesberichten.</li>" if a["days"] else \
             "<li class='muted'>Keine Tagesberichte im Zeitraum.</li>"
     tax_html = ""
     if a["tax"] is not None:
@@ -287,11 +287,11 @@ def forward_html(a: dict) -> str:
         return ""
     live, sim = float(a["return"]), float(fw["sim_return"])
     diff, verdict = forward_verdict(live, sim)
-    icon = "✅" if abs(diff) <= 3 else "⚠️"
+    icon = "Im Rahmen:" if abs(diff) <= 3 else "Achtung:"
     return ("<h2>Vorwärtstest: echt gegen Simulation</h2><ul>"
             f"<li>Dieser Lauf im Monat: <b>{fmt_pct(live, True)}</b></li>"
             f"<li>Simulation derselben Strategie mit denselben Kursen: <b>{fmt_pct(sim, True)}</b></li>"
-            f"<li>{icon} Abweichung {diff:+.1f} Prozentpunkte – {html.escape(verdict)}</li></ul>"
+            f"<li><b>{icon}</b> Abweichung {diff:+.1f} Prozentpunkte – {html.escape(verdict)}</li></ul>"
             "<p class='muted small'>Kleine Abweichungen sind normal: Ausführungszeitpunkt und -kurs, Gebühren "
             "(Limit/Maker statt Market), Kursverzögerung, Neustarts, Mindestmengen. Weicht es über mehrere Monate "
             "deutlich ab, stimmt etwas nicht (Diagnosepaket senden). Erst wenn es über Monate passt, das "

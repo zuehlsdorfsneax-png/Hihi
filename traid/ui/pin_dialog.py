@@ -5,6 +5,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from .. import pin as pinlib
+from .theme import ui_font
 
 
 class PinPrompt(tk.Toplevel):
@@ -19,10 +20,10 @@ class PinPrompt(tk.Toplevel):
         self.resizable(False, False)
         frame = ttk.Frame(self, style="Inner.TFrame", padding=20)
         frame.pack(fill="both", expand=True)
-        ttk.Label(frame, text="🔒  PIN erforderlich", style="H2.TLabel").pack(anchor="w")
+        ttk.Label(frame, text="PIN erforderlich", style="H2.TLabel").pack(anchor="w")
         ttk.Label(frame, text=reason, style="Panel.TLabel", wraplength=360, justify="left").pack(anchor="w", pady=(6, 10))
         self.var = tk.StringVar()
-        entry = ttk.Entry(frame, textvariable=self.var, show="•", width=16, font=("Segoe UI", 14))
+        entry = ttk.Entry(frame, textvariable=self.var, show="•", width=16, font=ui_font(14))
         entry.pack(anchor="w")
         self.msg = ttk.Label(frame, text="", style="Muted.TLabel")
         self.msg.pack(anchor="w", pady=(6, 0))

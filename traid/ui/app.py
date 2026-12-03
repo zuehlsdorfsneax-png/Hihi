@@ -45,7 +45,7 @@ class LiveConfirmDialog(tk.Toplevel):
         cfg = app.controller.effective
         frame = ttk.Frame(self, style="Inner.TFrame", padding=20)
         frame.pack(fill="both", expand=True)
-        ttk.Label(frame, text="⚠  ECHTGELD", style="Badge.live.TLabel").pack(anchor="w")
+        ttk.Label(frame, text="Echtgeld", style="Badge.live.TLabel").pack(anchor="w")
         r = cfg.risk
         text = (
             f"TRAID wird gleich selbstständig Aufträge mit ECHTEM GELD über {cfg.broker.upper()} senden.\n\n"
@@ -108,14 +108,17 @@ class LiveConfirmDialog(tk.Toplevel):
 
 
 class TraidApp(tk.Tk):
-    NAV_SIMPLE = [("overview", "⌂   Übersicht"), ("charts", "↗   Charts"), ("timetravel", "⏱   Zeitreise"),
-                  ("compare", "⇄   Vergleich"), ("news", "☰   Nachrichten"), ("reports", "▤   Berichte"),
-                  ("activity", "◷   Verlauf"), ("settings", "⚙   Einstellungen")]
-    NAV_EXPERT = [("overview", "⌂   Übersicht"), ("dashboard", "▦   Dashboard"), ("charts", "↗   Charts"),
-                  ("trade", "⇅   Handel"), ("positions", "≡   Positionen"), ("transactions", "☷   Transaktionen"),
-                  ("strategies", "⚑   Strategien & Backtest"), ("timetravel", "⏱   Zeitreise"),
-                  ("risk", "⚠   Risiko"), ("compare", "⇄   Vergleich"), ("news", "☰   Nachrichten"),
-                  ("reports", "▤   Berichte"), ("activity", "◷   Aktivität"), ("settings", "⚙   Einstellungen")]
+    #: Navigation: (Ansicht, Text, Symbol aus icons.py) – ein Symbolsatz, keine gemischten Unicode-Zeichen
+    NAV_SIMPLE = [("overview", "Übersicht", "home"), ("charts", "Charts", "chart"),
+                  ("timetravel", "Zeitreise", "clock"), ("compare", "Vergleich", "swap"),
+                  ("news", "Nachrichten", "news"), ("reports", "Berichte", "doc"),
+                  ("activity", "Verlauf", "pulse"), ("settings", "Einstellungen", "gear")]
+    NAV_EXPERT = [("overview", "Übersicht", "home"), ("dashboard", "Dashboard", "grid"), ("charts", "Charts", "chart"),
+                  ("trade", "Handel", "trade"), ("positions", "Positionen", "list"),
+                  ("transactions", "Transaktionen", "receipt"), ("strategies", "Strategien & Backtest", "target"),
+                  ("timetravel", "Zeitreise", "clock"), ("risk", "Risiko", "shield"), ("compare", "Vergleich", "swap"),
+                  ("news", "Nachrichten", "news"), ("reports", "Berichte", "doc"), ("activity", "Aktivität", "pulse"),
+                  ("settings", "Einstellungen", "gear")]
 
     def __init__(self, controller: Controller | None = None):
         super().__init__()
@@ -149,22 +152,27 @@ class TraidApp(tk.Tk):
 
     # ------------------------------------------------------------------ Aufbau
     def _build(self):
-        self.sidebar = ttk.Frame(self, style="Sidebar.TFrame", padding=(10, 16))
+        from .components import NavItem
+        from .theme import L, M, S, XL, px
+        self.sidebar = ttk.Frame(self, style="Sidebar.TFrame", padding=(S, L, S, M), width=px(236))
         self.sidebar.pack(side="left", fill="y")
-        ttk.Label(self.sidebar, text="TRAID", style="Brand.TLabel").pack(anchor="w", padx=8)
-        ttk.Label(self.sidebar, text="AUTOPILOT FÜR DEIN DEPOT", style="BrandSub.TLabel").pack(anchor="w", padx=9,
-                                                                                         pady=(0, 18))
+        self.sidebar.pack_propagate(False)
+        ttk.Label(self.sidebar, text="TRAID", style="Brand.TLabel").pack(anchor="w", padx=M)
+        ttk.Label(self.sidebar, text="Autopilot für dein Depot", style="BrandSub.TLabel").pack(anchor="w", padx=M,
+                                                                                              pady=(0, XL))
         self.nav_frame = ttk.Frame(self.sidebar, style="Sidebar.TFrame")
         self.nav_frame.pack(fill="x")
         self.nav_buttons = {}
-        self.expert_btn = ttk.Button(self.sidebar, text="", style="Nav.TButton", command=self.toggle_expert)
-        self.expert_btn.pack(side="bottom", fill="x", pady=(0, 10))
-        ttk.Label(self.sidebar, text=f"Version {__version__}\nDaten: {app_home()}", style="SidebarMuted.TLabel",
-                  wraplength=170, justify="left").pack(side="bottom", anchor="w", padx=8, pady=(0, 10))
+        self.expert_btn = NavItem(self.sidebar, self.pal, "", "panel", self.toggle_expert)
+        self.expert_btn.pack(side="bottom", fill="x", pady=(S, 0))
+        self.version_label = ttk.Label(self.sidebar, text=f"Version {__version__}", style="SidebarMuted.TLabel")
+        self.version_label.pack(side="bottom", anchor="w", padx=M)
+        from .widgets import ToolTip
+        ToolTip(self.version_label, f"Daten und Protokolle: {app_home()}", lambda: self.pal)
 
         main = ttk.Frame(self)
         main.pack(side="left", fill="both", expand=True)
-        header = ttk.Frame(main, padding=(18, 14, 18, 0))
+        header = ttk.Frame(main, padding=(24, 16, 24, 0))
         header.pack(fill="x")
         self.title_label = ttk.Label(header, text="", style="Title.TLabel")
         self.title_label.pack(side="left")
@@ -206,19 +214,21 @@ class TraidApp(tk.Tk):
         self.show("overview")
 
     def _build_nav(self):
+        from .components import NavItem
         for w in self.nav_frame.winfo_children():
             w.destroy()
         self.nav_buttons = {}
         expert = self.controller.cfg.ui_expert
-        for key, label in (self.NAV_EXPERT if expert else self.NAV_SIMPLE):
+        self.nav_labels = {key: label for key, label, _ in (self.NAV_EXPERT if expert else self.NAV_SIMPLE)}
+        for key, label, icon_name in (self.NAV_EXPERT if expert else self.NAV_SIMPLE):
             if key == "compare" and not self.controller.cfg.extras.compare and not expert:
                 continue                     # einfache Ansicht: nur wenn Vergleichsdepots eingerichtet sind
-            b = ttk.Button(self.nav_frame, text=label, style="Nav.TButton", command=lambda k=key: self.show(k))
+            b = NavItem(self.nav_frame, self.pal, label, icon_name, lambda k=key: self.show(k))
             b.pack(fill="x", pady=1)
             self.nav_buttons[key] = b
-        self.expert_btn.configure(text="◧  Einfache Ansicht" if expert else "◨  Expertenansicht")
+        self.expert_btn.configure_text("Einfache Ansicht" if expert else "Expertenansicht")
         if self.current in self.nav_buttons:
-            self.nav_buttons[self.current].configure(style="NavActive.TButton")
+            self.nav_buttons[self.current].set_selected(True)
 
     def toggle_expert(self):
         cfg = self.controller.cfg
@@ -229,6 +239,8 @@ class TraidApp(tk.Tk):
         self.settings_view.load_from_config()
         if self.current not in self.nav_buttons:
             self.show("overview")
+        else:
+            self.title_label.configure(text=self.nav_labels.get(self.current, self.views[self.current].title))
 
     def open_wizard(self):
         if self.controller.is_running:
@@ -258,13 +270,14 @@ class TraidApp(tk.Tk):
         if self.current:
             self.views[self.current].pack_forget()
             if self.current in self.nav_buttons:
-                self.nav_buttons[self.current].configure(style="Nav.TButton")
+                self.nav_buttons[self.current].set_selected(False)
         self.current = key
         view = self.views[key]
         view.pack(fill="both", expand=True)
         if key in self.nav_buttons:
-            self.nav_buttons[key].configure(style="NavActive.TButton")
-        self.title_label.configure(text=view.title)
+            self.nav_buttons[key].set_selected(True)
+        # Seitentitel = Name in der Navigation (z. B. „Verlauf“ in der einfachen Ansicht)
+        self.title_label.configure(text=self.nav_labels.get(key, view.title))
         view.on_show()
         view.refresh(self.controller.snapshot())
 
@@ -272,6 +285,8 @@ class TraidApp(tk.Tk):
         self.pal = apply_theme(self, name)
         self.clock_pill.set_palette(self.pal)
         self.market_pill.set_palette(self.pal)
+        for item in (*self.nav_buttons.values(), self.expert_btn):
+            item.set_palette(self.pal)
         for v in self.views.values():
             v.on_palette(self.pal)
         self.views[self.current].refresh(self.controller.snapshot())
@@ -422,19 +437,19 @@ class TraidApp(tk.Tk):
         cfg = self.controller.cfg
         mode = snap.mode if snap else cfg.mode_enum
         kind = {Mode.LIVE: "live", Mode.BROKER_PAPER: "paper"}.get(mode, "sim")
-        self.mode_badge.configure(text=f"  {mode.label.upper()}  ", style=f"Badge.{kind}.TLabel")
+        self.mode_badge.configure(text=mode.label, style=f"Badge.{kind}.TLabel")
         if snap:
             state = snap.state.label
             if self.controller.is_running is False and snap.state in (EngineState.RUNNING, EngineState.PAUSED):
                 state = "Beendet"
-            self.market_pill.set("●  Börse offen" if snap.market_open else "●  Börse geschlossen",
+            self.market_pill.set("Börse offen" if snap.market_open else "Börse geschlossen",
                                  "pos" if snap.market_open else "muted")
             age = (datetime.now(snap.ts.tzinfo) - snap.ts).total_seconds() if snap.ts.tzinfo else 0
             fresh = "gerade eben" if age < 90 else f"vor {int(age // 60)} Min." if age < 3600 else \
                 f"um {local(snap.ts, '%H:%M')}"
             self.state_label.configure(text=f"{state} · Kurse {fresh}")
         else:
-            self.market_pill.set("●  Bereit", "muted")
+            self.market_pill.set("Bereit", "muted")
             self.state_label.configure(text="Verbinde …" if self.controller.is_running else "Noch kein Lauf")
         try:
             self.views[self.current].refresh(snap)

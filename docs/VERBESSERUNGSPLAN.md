@@ -15,7 +15,7 @@ Kein Schritt kann Gewinn garantieren. Vergangene Ergebnisse sind keine Vorhersag
 - [x] **Download:** [TRAID-Setup.exe](https://github.com/zuehlsdorfsneax-png/Hihi/releases/latest/download/TRAID-Setup.exe) – jede neue Version wird automatisch als Release veröffentlicht.
 - [ ] **TRAID im Testbetrieb laufen lassen** mit der Stufe deiner Wahl. Dazu unter *Einstellungen → Extras* Vergleichsdepots „Ausgewogen“, „Auch mal Risiko“ und „Turbo“ ankreuzen. So siehst du alle Stufen nebeneinander mit echten Kursen.
 - [ ] PC: Energiesparmodus aus, „Symbol neben der Uhr“ an, Handy-Benachrichtigung (ntfy) einrichten.
-- [ ] Wöchentlich den 📊 Wochenbericht ansehen. Auffälligkeiten mit dem Diagnosepaket melden.
+- [ ] Wöchentlich den Wochenbericht ansehen (*Berichte → Wochenbericht*). Auffälligkeiten mit dem Diagnosepaket melden.
 
 **Ergebnis:** Gewissheit, dass Programm, PC und Internet stabil laufen, plus erste echte Vergleichswerte.
 
@@ -56,6 +56,17 @@ Sortiert nach erwartetem Nutzen. Jede Idee wird gemessen und nur übernommen, we
 | 7 | ✅ Kraken-Gebührenprofil, Mindestmengen vor dem Senden, kein „Staub“ |
 | 8 | ✅ IBKR: Krypto über Xetra-ETNs (VBTC.DE, ZETH.DE) |
 | + | ✅ Echtgeld ab 10 € über Kraken, nur eigene Bestände, Testauftrag ohne Ausführung |
+
+**Stand Version 2.2.0 (03.12.2026)** – weitere Ideen aus der Forschung (README „Neu in Version 2.2“):
+
+| Punkt | Ergebnis |
+|---|---|
+| Halloween-Regel („Sell in May“) | ❌ verworfen – Ø 10,5 % statt 13,2 % p. a.; bei reinem Halten weniger Einbruch, aber 5,8 % statt 8,1 % |
+| Kurzfristiges Krypto-Momentum (3–4 Wochen) | ❌ verworfen – 17,4–29,8 % statt 48,0 % p. a. (Supertrend) |
+| Stopp im Tagesverlauf (Kraken-Stopp-Auftrag) | ❌ verworfen – 26,9 % bzw. 35,1 % statt 44,6 % p. a. |
+| Umschicht-Schwelle 5/20/30 % | ℹ️ nicht besser – 10 % bleibt |
+| Hebel über der 200-Tage-Linie, Schwankungs-Steuerung, VIX-Signal | ℹ️ nicht nachgebaut – schon in Turbo enthalten bzw. in Studien außerhalb der Stichprobe ohne Vorteil |
+| Oberfläche | ✅ einheitliches Design nach Windows-11-Regeln, Kontrast WCAG AA, Symbolsatz statt Emoji |
 
 **Stand Version 2.1.0 (03.12.2026)** – Ideen aus anderen Programmen (Freqtrade, TradingView, Composer, Grid-Bots) und veröffentlichte Strategien (README „Neu in Version 2.1“):
 

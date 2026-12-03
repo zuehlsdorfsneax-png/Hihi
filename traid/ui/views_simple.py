@@ -10,8 +10,8 @@ from ..models import Side
 from ..money import fmt_money, fmt_pct, fmt_qty
 from . import texts
 from .views_main import View, local
-from .theme import contrast_fg, ui_font
-from .widgets import EquityChart, PriceChart, ToolTip
+from .theme import L, M, S, XS, px, type_font, ui_font
+from .widgets import PriceChart, ScrollFrame, ToolTip
 
 
 class OverviewView(View):
@@ -19,34 +19,40 @@ class OverviewView(View):
 
     def __init__(self, parent, app):
         super().__init__(parent, app)
-        # Statusband
-        self.status = tk.Label(self, text="", anchor="w", padx=14, pady=8, font=ui_font(11, True))
+        from .components import HoldingsTable, InfoBar, Sparkline, StatCard, TradeList
+        # unten fest: Knopfleiste (zuerst packen, damit sie nie abgeschnitten wird); darüber eine rollbare Seite –
+        # bei kleinen Fenstern oder 125–150 % Windows-Skalierung wird gerollt statt gequetscht
+        bar = ttk.Frame(self)
+        bar.pack(side="bottom", fill="x", pady=(12, 0))
+        self.page = ScrollFrame(self, app.pal, stretch=True, autohide=True)
+        self.page.pack(fill="both", expand=True)
+        body = self.page.inner
+        # Hinweisleiste (wie die InfoBar von Windows 11): Farbe nur, wenn es etwas zu beachten gibt
+        self.status = InfoBar(body, app.pal)
         self.status.pack(fill="x")
-
-        from .components import HoldingsTable, Sparkline, StatCard
-        top = ttk.Frame(self)
-        top.pack(fill="x", pady=(12, 0))
+        top = ttk.Frame(body)
+        top.pack(fill="x", pady=(M, 0))
         big = tk.Frame(top, bg=app.pal["panel"], highlightbackground=app.pal["border"], highlightthickness=1)
-        big.pack(side="left", fill="both", expand=True)
         self.big = big
-        self.big_stripe = tk.Frame(big, bg=app.pal["accent"], width=5)
-        self.big_stripe.pack(side="left", fill="y")
-        inner = tk.Frame(big, bg=app.pal["panel"], padx=18, pady=12)
+        inner = tk.Frame(big, bg=app.pal["panel"], padx=L + 4, pady=M)
         inner.pack(side="left", fill="both", expand=True)
         self.big_inner = inner
-        self.big_title = tk.Label(inner, text="DEIN DEPOT", font=ui_font(8, True), anchor="w")
+        self.big_title = tk.Label(inner, text="Dein Depot", font=type_font("body_strong"), anchor="w")
         self.big_title.pack(anchor="w")
         row = tk.Frame(inner, bg=app.pal["panel"])
         row.pack(fill="x")
         self.big_row = row
-        self.value = tk.Label(row, text="–", font=ui_font(28, True), anchor="w")
+        self.value = tk.Label(row, text="–", font=type_font("display"), anchor="w")
         self.value.pack(side="left")
-        self.spark = Sparkline(row, app.pal, width=240, height=52)
-        self.spark.pack(side="right", padx=(16, 0))
-        self.gain = tk.Label(inner, text="", font=ui_font(12, True), anchor="w")
-        self.gain.pack(anchor="w")
-        self.sub = tk.Label(inner, text="", font=ui_font(9), anchor="w")
-        self.sub.pack(anchor="w", pady=(2, 0))
+        self.spark = Sparkline(row, app.pal, width=200, height=52)
+        self.spark.pack(side="right", fill="x", expand=True, padx=(16, 0))
+        self.gain = tk.Label(inner, text="", font=type_font("subtitle"), anchor="w", justify="left")
+        self.gain.pack(anchor="w", fill="x")
+        self.sub = tk.Label(inner, text="", font=type_font("caption"), anchor="w", justify="left")
+        self.sub.pack(anchor="w", fill="x", pady=(2, 0))
+        # lange Zeilen umbrechen statt abschneiden, wenn die Karte schmal wird
+        inner.bind("<Configure>", lambda e: [w.configure(wraplength=max(e.width - 2 * (L + 4), 120))
+                                             for w in (self.gain, self.sub)])
         self.c_today = StatCard(top, app.pal, "Heute", "paper", tip="Veränderung seit Handelsbeginn heute")
         self.c_invested = StatCard(top, app.pal, "Investiert", "accent",
                                    tip="Anteil des Depots, der gerade in Wertpapieren steckt")
@@ -57,13 +63,12 @@ class OverviewView(View):
                                   "persönlichen Satz auf realisierte Gewinne in diesem Jahr nach Sparerpauschbetrag, "
                                   "plus Steuer, die beim Verkauf aller Werte heute anfiele. Keine Steuerberatung – "
                                   "einstellbar unter Einstellungen.")
-        for c in (self.c_today, self.c_invested, self.c_costs, self.c_tax):
-            c.pack(side="left", fill="y", padx=(12, 0))
+        # Kennzahlen zuerst (von rechts) packen: wird es eng, gibt die große Karte nach (Mini-Kurve schrumpft)
+        for c in (self.c_tax, self.c_costs, self.c_invested, self.c_today):
+            c.pack(side="right", fill="y", padx=(M, 0))
+        big.pack(side="left", fill="both", expand=True)
 
-        # unten fest: Knopfleiste und Werte (zuerst packen, damit sie nie abgeschnitten werden)
-        bar = ttk.Frame(self)
-        bar.pack(side="bottom", fill="x", pady=(12, 0))
-        hold = ttk.Frame(self, style="Panel.TFrame", padding=10)
+        hold = ttk.Frame(body, style="Panel.TFrame", padding=10)
         hold.pack(side="bottom", fill="x", pady=(12, 0))
         head = ttk.Frame(hold, style="Inner.TFrame")
         head.pack(fill="x")
@@ -74,34 +79,34 @@ class OverviewView(View):
         self.holdings = HoldingsTable(hold, app.pal)
         self.holdings.pack(fill="x", pady=(6, 0))
 
-        middle = ttk.Frame(self)
+        middle = ttk.Frame(body)
         middle.pack(fill="both", expand=True, pady=(12, 0))
-        left = ttk.Frame(middle, style="Panel.TFrame", padding=14)
+        left = ttk.Frame(middle, style="Panel.TFrame", padding=(L, M))
         left.pack(side="left", fill="both", expand=False)
-        self.report_hint = tk.Label(left, text="", anchor="w", cursor="hand2", font=ui_font(10, True))
+        self.report_hint = tk.Label(left, text="", anchor="w", cursor="hand2", font=type_font("body_strong"))
         self.report_hint.pack(side="bottom", anchor="w", fill="x", pady=(10, 0))
         self.report_hint.bind("<Button-1>", lambda e: self.app.show("reports"))
         ttk.Label(left, text="Was macht TRAID gerade?", style="H2.TLabel").pack(anchor="w")
-        self.explain = tk.Text(left, wrap="word", borderwidth=0, highlightthickness=0, width=58, height=12,
-                               font=ui_font(10), cursor="arrow")
+        self.explain = tk.Text(left, wrap="word", borderwidth=0, highlightthickness=0, width=58, height=7,
+                               font=type_font("body"), cursor="arrow", spacing1=1, spacing3=3)
+        # Bildlaufleiste nur, wenn der Text nicht ganz hineinpasst (statt abgeschnittener letzter Zeile)
+        self.explain_sb = ttk.Scrollbar(left, orient="vertical", command=self.explain.yview)
+        self.explain.configure(yscrollcommand=self._explain_scrolled)
         self.explain.pack(fill="both", expand=True, pady=(8, 0))
-        right = ttk.Frame(middle, style="Panel.TFrame", padding=10)
-        right.pack(side="left", fill="both", expand=True, padx=(12, 0))
-        self.trades = tk.Frame(right)
-        self.trades.pack(side="bottom", anchor="w", fill="x", pady=(6, 0))
-        ttk.Label(right, text="Letzte Käufe und Verkäufe", style="H2.TLabel").pack(side="bottom", anchor="w",
-                                                                                 pady=(8, 0))
-        ttk.Label(right, text="Entwicklung deines Depots", style="H2.TLabel").pack(anchor="w")
-        self.chart = EquityChart(right, app.pal, height=2.0)
-        self.chart.empty_text = "Die Kurve entsteht ab dem Start – der Depotwert wird laufend erfasst."
-        self.chart.pack(fill="both", expand=True)
+        # rechts: letzte Käufe/Verkäufe. Der Depotverlauf steht als Mini-Kurve oben in „Dein Depot“ und groß unter
+        # „Charts“ – ein zweites, gestauchtes Diagramm hier wäre auf Laptop-Bildschirmen nur ein schmaler Streifen.
+        right = ttk.Frame(middle, style="Panel.TFrame", padding=(L, M))
+        right.pack(side="left", fill="both", expand=True, padx=(M, 0))
+        ttk.Label(right, text="Letzte Käufe und Verkäufe", style="H2.TLabel").pack(anchor="w")
+        self.trades = TradeList(right, app.pal, "Noch keine Käufe oder Verkäufe.", height=px(150))
+        self.trades.pack(anchor="w", fill="both", expand=True, pady=(S, 0))
 
-        self.btn_start = ttk.Button(bar, text="▶  Autopilot starten", style="Accent.TButton", command=app.start_run)
-        self.btn_pause = ttk.Button(bar, text="⏸  Pause", command=self._toggle_pause)
-        self.btn_stop = ttk.Button(bar, text="■  Stopp", command=app.stop_run)
-        self.btn_sell = ttk.Button(bar, text="Alles verkaufen", command=app.flatten_all)
-        self.btn_setup = ttk.Button(bar, text="⚙  Einrichten …", command=app.open_wizard)
-        self.btn_cash = ttk.Button(bar, text="± Testbetrag ändern …", command=self._cash)
+        self.btn_start = ttk.Button(bar, text="Autopilot starten", style="Accent.TButton", command=app.start_run)
+        self.btn_pause = ttk.Button(bar, text="Pause", command=self._toggle_pause)
+        self.btn_stop = ttk.Button(bar, text="Stopp", command=app.stop_run)
+        self.btn_sell = ttk.Button(bar, text="Alles verkaufen …", command=app.flatten_all)
+        self.btn_setup = ttk.Button(bar, text="Einrichten …", command=app.open_wizard)
+        self.btn_cash = ttk.Button(bar, text="Testbetrag ändern …", command=self._cash)
         ToolTip(self.btn_cash, "Virtuelles Geld nachlegen oder abheben (nur im Testbetrieb). Zählt nicht als "
                                "Gewinn oder Verlust.", lambda: self.app.pal)
         for b in (self.btn_start, self.btn_pause, self.btn_stop, self.btn_sell):
@@ -141,15 +146,16 @@ class OverviewView(View):
             from ..report import list_reports, load_journal
             reports = list_reports()
             if not reports:
-                self.report_hint.configure(text="📄 Noch kein Tagesbericht – entsteht automatisch.", fg=pal["muted"],
-                                           bg=pal["panel"])
+                self.report_hint.configure(text="Noch kein Tagesbericht – er entsteht automatisch.", fg=pal["muted"],
+                                           bg=pal["panel"], font=type_font("caption"))
                 return
             latest = reports[0]
             entry = next((j for j in reversed(load_journal(latest.parent.name)) if j.get("day") == latest.stem), {})
             problems = entry.get("problems", [])
-            text = (f"⚠ Bericht {latest.stem}: {len(problems)} Auffälligkeit(en) – ansehen →" if problems
-                    else f"✓ Bericht {latest.stem}: keine Probleme – ansehen →")
-            self.report_hint.configure(text=text, fg=pal["warn"] if problems else pal["pos"], bg=pal["panel"])
+            text = (f"Bericht {latest.stem}: {len(problems)} Auffälligkeit(en) – ansehen" if problems
+                    else f"Bericht {latest.stem}: keine Probleme – ansehen")
+            self.report_hint.configure(text=text, fg=pal["warn"] if problems else pal["accent"], bg=pal["panel"],
+                                       font=type_font("body_strong"))
         except Exception:
             pass
 
@@ -160,23 +166,28 @@ class OverviewView(View):
         else:
             self.app.controller.pause()
 
+    def _explain_scrolled(self, first, last) -> None:
+        self.explain_sb.set(first, last)
+        # nur einblenden (Ausblenden beim nächsten neuen Text) – sonst kann die Leiste beim Umbrechen flackern
+        if (float(first) > 0 or float(last) < 1) and not self.explain_sb.winfo_manager():
+            self.explain_sb.pack(side="right", fill="y", pady=(8, 0), before=self.explain)
+
     def on_palette(self, pal):
-        self.chart.set_palette(pal)
+        self.page.set_palette(pal)
         for w in (self.big, self.big_inner, self.big_row, self.value, self.gain, self.sub, self.big_title):
             w.configure(bg=pal["panel"])
         self.big.configure(highlightbackground=pal["border"])
-        self.big_stripe.configure(bg=pal["accent"])
+        self.status.set_palette(pal)
         self.value.configure(fg=pal["fg"])
         self.big_title.configure(fg=pal["muted"])
         self.sub.configure(fg=pal["muted"])
         self.spark.set_palette(pal)
         for c in (self.c_today, self.c_invested, self.c_costs, self.c_tax):
             c.set_palette(pal)
-        self.trades.configure(bg=pal["panel"])
+        self.trades.set_palette(pal)
         self.explain.configure(bg=pal["panel"], fg=pal["fg"])
         self._explained = None
         self.holdings.set_palette(pal)
-        self._tsig = None
         self._sig = None
 
     def refresh(self, snap):
@@ -185,18 +196,17 @@ class OverviewView(View):
         cfg = ctl.cfg
         running = ctl.is_running
         text, tone = texts.status_line(snap, cfg, running)
-        bg = {"muted": pal["border"], "warn": pal["warn"], "neg": pal["neg"]}.get(tone, pal.get(tone, pal["accent"]))
-        fg = pal["fg"] if tone == "muted" else contrast_fg(bg)
-        self.status.configure(text=text, bg=bg, fg=fg)
+        self.status.set(text, tone)
         self.btn_start.state(["disabled"] if running else ["!disabled"])
         for b in (self.btn_pause, self.btn_stop, self.btn_sell):
             b.state(["!disabled"] if running and snap else ["disabled"])
         if snap:
-            self.btn_pause.configure(text="▶  Fortsetzen" if snap.state is EngineState.PAUSED else "⏸  Pause")
+            self.btn_pause.configure(text="Fortsetzen" if snap.state is EngineState.PAUSED else "Pause")
         explanation = "\n\n".join("• " + line for line in texts.explain(snap, cfg))
         if explanation != getattr(self, "_explained", None):
             self._explained = explanation
             top = self.explain.yview()[0]
+            self.explain_sb.pack_forget()
             self.explain.configure(state="normal")
             self.explain.delete("1.0", "end")
             self.explain.insert("end", explanation)
@@ -211,7 +221,6 @@ class OverviewView(View):
             for c in (self.c_today, self.c_invested, self.c_costs, self.c_tax):
                 c.set("–")
             self.spark.set([])
-            self.chart.plot([])
             self._render_holdings(None)
             self._render_trades(None)
             return
@@ -235,7 +244,6 @@ class OverviewView(View):
                          f"Gebühren {fmt_money(a.fees_paid, ccy)}")
         self._render_tax(snap)
         self.spark.set([float(v) for _, v in snap.equity_curve[-400:]])
-        self.chart.plot([("Depotwert", snap.equity_curve, "line1")])
         self._render_holdings(snap)
         self._render_trades(snap)
 
@@ -267,24 +275,8 @@ class OverviewView(View):
             self.quote_note.configure(text="")
 
     def _render_trades(self, snap):
-        pal = self.app.pal
-        lines = texts.trade_lines(snap, limit=5) if snap else []
-        sig = tuple(lines) + (id(pal),)
-        if sig == getattr(self, "_tsig", None):
-            return
-        self._tsig = sig
-        for w in self.trades.winfo_children():
-            w.destroy()
-        if not lines:
-            tk.Label(self.trades, text="Noch keine Käufe oder Verkäufe.", bg=pal["panel"], fg=pal["muted"]).pack(anchor="w")
-            return
-        for text, tone in lines:
-            row = tk.Frame(self.trades, bg=pal["panel"])
-            row.pack(fill="x", pady=1)
-            tk.Label(row, text="▲" if tone == "pos" else "▼", bg=pal[f"{tone}_soft"], fg=pal[tone],
-                     font=ui_font(9, True), width=2).pack(side="left")
-            tk.Label(row, text=text, bg=pal["panel"], fg=pal["fg"], anchor="w", justify="left",
-                     wraplength=760).pack(side="left", padx=(6, 0))
+        # so viele, wie in die Karte passen (TradeList blendet überzählige Zeilen aus)
+        self.trades.set_rows(texts.trade_rows(snap, limit=12) if snap else [])
 
 
 class ChartView(View):

@@ -27,14 +27,14 @@ class CompareView(View):
                                          ("pnl", "Ergebnis", 110, "e"), ("pct", "in %", 80, "e"),
                                          ("dd", "Größter Rückgang", 130, "e"), ("trades", "Käufe/Verkäufe", 110, "e"),
                                          ("strategy", "Autopilot wählt gerade", 260, "w")):
-            self.table.heading(col, text=text)
+            self.table.heading(col, text=text, anchor=anchor)
             self.table.column(col, width=width, anchor=anchor)
         self.table.pack(fill="x")
         panel = ttk.Frame(self, style="Panel.TFrame", padding=10)
         panel.pack(fill="both", expand=True, pady=(12, 0))
         ttk.Label(panel, text="Depotwert im Vergleich", style="H2.TLabel").pack(anchor="w")
-        self.chart = EquityChart(panel, app.pal, height=3.0)
-        self.chart.empty_text = "Vergleichsdepots unter Einstellungen → Extras ankreuzen und den Autopiloten starten."
+        self.chart = EquityChart(panel, app.pal, height=3.0, empty_text="Vergleichsdepots unter Einstellungen → Extras "
+                                 "ankreuzen und den Autopiloten starten.")
         self.chart.pack(fill="both", expand=True)
         self._sig = None
 

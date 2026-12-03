@@ -1,6 +1,7 @@
 """Wiederverwendbare Bausteine: Kennzahlkarte, Tabelle, Kapitalkurve, Formularzeilen."""
 from __future__ import annotations
 
+import re
 import tkinter as tk
 from datetime import datetime
 from tkinter import ttk
@@ -12,8 +13,10 @@ from matplotlib.ticker import FuncFormatter
 
 
 class Card(ttk.Frame):
+    """Kennzahl-Karte (Dashboard) – gleiche Maße und Schrift wie components.StatCard."""
+
     def __init__(self, parent, title: str, hint: str = ""):
-        super().__init__(parent, style="Panel.TFrame", padding=(14, 10))
+        super().__init__(parent, style="Panel.TFrame", padding=(16, 12))
         ttk.Label(self, text=title, style="Muted.TLabel").pack(anchor="w")
         self.value = ttk.Label(self, text="–", style="KPI.TLabel")
         self.value.pack(anchor="w", pady=(2, 0))
@@ -35,8 +38,9 @@ class Table(ttk.Frame):
         self.keys = [c[0] for c in columns]
         self.tree = ttk.Treeview(self, columns=self.keys, show="headings", height=height, selectmode="browse")
         for key, title, width, anchor in columns:
-            self.tree.heading(key, text=title, command=lambda k=key: self._sort(k))
-            self.tree.column(key, width=width, anchor=anchor, stretch=True)
+            self.tree.heading(key, text=title, anchor=anchor, command=lambda k=key: self._sort(k))
+            # Textspalten nehmen den freien Platz; Zahlenspalten behalten ihre Breite (Köpfe nicht abgeschnitten)
+            self.tree.column(key, width=width, minwidth=min(width, 60), anchor=anchor, stretch=anchor == "w")
         vsb = ttk.Scrollbar(self, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=vsb.set)
         self.tree.grid(row=0, column=0, sticky="nsew")
@@ -75,7 +79,7 @@ class Table(ttk.Frame):
         items = [(self.tree.set(i, key), i) for i in self.tree.get_children("")]
 
         def conv(v):
-            text = str(v).replace("€", "").replace("$", "").replace("%", "").replace("x", "").strip()
+            text = str(v).replace("€", "").replace("$", "").replace("%", "").replace("×", "").replace("x", "").strip()
             text = text.replace(".", "").replace(",", ".").replace("+", "")
             try:
                 return (0, float(text))
@@ -96,12 +100,68 @@ class Table(ttk.Frame):
         self.tree.tag_configure("info", foreground=pal["fg"])
 
 
+class KeyValues(ttk.Frame):
+    """Zweispaltige Liste „Bezeichnung – Wert“ in der normalen Schrift (statt eines Textblocks in Festbreitenschrift)."""
+
+    def __init__(self, parent):
+        super().__init__(parent, style="Inner.TFrame")
+        self.columnconfigure(1, weight=1)
+        self._cells: list[tuple[ttk.Label, ttk.Label]] = []
+
+    def set(self, items: list[tuple[str, str]]) -> None:
+        for i, (key, value) in enumerate(items):
+            if i == len(self._cells):
+                k = ttk.Label(self, style="Key.TLabel")
+                v = ttk.Label(self, style="Panel.TLabel", justify="left", wraplength=640)
+                k.grid(row=i, column=0, sticky="nw", padx=(0, 24), pady=2)
+                v.grid(row=i, column=1, sticky="nw", pady=2)
+                self._cells.append((k, v))
+            self._cells[i][0].configure(text=key)
+            self._cells[i][1].configure(text=value)
+        for k, v in self._cells[len(items):]:
+            k.destroy()
+            v.destroy()
+        del self._cells[len(items):]
+
+
 def _euro(v, _pos=None) -> str:
     return f"{v:,.0f}".replace(",", ".")
 
 
+_MONTHS_DE = {"Mar": "Mär", "May": "Mai", "Oct": "Okt", "Dec": "Dez"}
+_MONTH_RE = re.compile(r"\b(" + "|".join(_MONTHS_DE) + r")\b")
+
+
+def _de(text: str) -> str:
+    return _MONTH_RE.sub(lambda m: _MONTHS_DE[m.group(1)], text)
+
+
+class GermanDateFormatter(ConciseDateFormatter):
+    """Knappe Datumsachse mit deutschen Monatsnamen und Tag-Monat-Reihenfolge (5. Mär statt Mar-05)."""
+
+    def __init__(self, locator):
+        super().__init__(locator, formats=["%Y", "%b", "%d.", "%H:%M", "%H:%M", "%S.%f"],
+                         zero_formats=["", "%Y", "%b", "%d. %b", "%H:%M", "%H:%M"],
+                         offset_formats=["", "%Y", "%b %Y", "%d. %b %Y", "%d. %b %Y", "%d. %b %Y %H:%M"])
+
+    def format_ticks(self, values):
+        return [_de(t) for t in super().format_ticks(values)]
+
+    def get_offset(self):
+        return _de(super().get_offset())
+
+    def __call__(self, x, pos=None):
+        return _de(super().__call__(x, pos))
+
+
+def date_axis(ax) -> None:
+    locator = AutoDateLocator()
+    ax.xaxis.set_major_locator(locator)
+    ax.xaxis.set_major_formatter(GermanDateFormatter(locator))
+
+
 class EquityChart(ttk.Frame):
-    def __init__(self, parent, pal: dict, height: float = 3.0):
+    def __init__(self, parent, pal: dict, height: float = 3.0, empty_text: str | None = None):
         super().__init__(parent, style="Inner.TFrame")
         self.pal = pal
         self.fig = Figure(figsize=(7, height), dpi=100)
@@ -109,19 +169,19 @@ class EquityChart(ttk.Frame):
         self.canvas = FigureCanvasTkAgg(self.fig, master=self)
         self.canvas.get_tk_widget().pack(fill="both", expand=True)
         self._signature = None
-        self.empty_text = "Noch keine Daten – Lauf starten oder Backtest ausführen"
+        self.empty_text = empty_text or "Noch keine Daten – Lauf starten oder Backtest ausführen"
         self._style_axes()
+        self.plot([])                                   # leerer Zustand mit Hinweis statt nackter 0–1-Achsen
 
     def _style_axes(self) -> None:
         pal = self.pal
         self.fig.patch.set_facecolor(pal["chart_bg"])
         self.ax.set_facecolor(pal["chart_bg"])
-        for side in ("top", "right"):
+        for side in ("top", "right", "left"):             # nur waagerechte Hilfslinien, keine Rahmen (wenig Tinte)
             self.ax.spines[side].set_visible(False)
-        for side in ("left", "bottom"):
-            self.ax.spines[side].set_color(pal["border"])
-        self.ax.tick_params(colors=pal["muted"], labelsize=8)
-        self.ax.grid(True, color=pal["chart_grid"], linewidth=0.8)
+        self.ax.spines["bottom"].set_color(pal["border"])
+        self.ax.tick_params(colors=pal["muted"], labelsize=9, length=0)
+        self.ax.grid(True, axis="y", color=pal["chart_grid"], linewidth=0.8)
         self.ax.yaxis.set_major_formatter(FuncFormatter(_euro))
 
     def set_palette(self, pal: dict) -> None:
@@ -151,10 +211,8 @@ class EquityChart(ttk.Frame):
                 self.ax.fill_between(xs, ys, [lo - (max(ys) - lo) * 0.05] * len(ys), color=color, alpha=0.10,
                                      linewidth=0)
         if has_data:
-            locator = AutoDateLocator()
-            self.ax.xaxis.set_major_locator(locator)
-            self.ax.xaxis.set_major_formatter(ConciseDateFormatter(locator))
-            leg = self.ax.legend(loc="upper left", fontsize=8, frameon=False)
+            date_axis(self.ax)
+            leg = self.ax.legend(loc="upper left", fontsize=9, frameon=False)
             for text in leg.get_texts():
                 text.set_color(self.pal["fg"])
         else:
@@ -163,7 +221,7 @@ class EquityChart(ttk.Frame):
             self.ax.set_xticks([])
             self.ax.set_yticks([])
         if title:
-            self.ax.set_title(title, loc="left", fontsize=10, color=self.pal["fg"], fontweight="bold")
+            self.ax.set_title(title, loc="left", fontsize=11, color=self.pal["fg"], fontweight="semibold")
         self.fig.tight_layout()
         self.canvas.draw_idle()
 
@@ -181,7 +239,7 @@ class Form:
                                                                     padx=(0, 10), pady=3)
         widget.grid(row=self.row, column=1, sticky="ew", pady=3)
         if hint:
-            ttk.Label(self.parent, text=hint, style="Muted.TLabel", wraplength=320).grid(
+            ttk.Label(self.parent, text=hint, style="Muted.TLabel", wraplength=260).grid(
                 row=self.row, column=2, sticky="w", padx=(10, 0))
         self.row += 1
         return widget
@@ -193,29 +251,83 @@ class Form:
 
 
 class ScrollFrame(ttk.Frame):
-    """Vertikal scrollbarer Bereich (für lange Formulare)."""
+    """Vertikal scrollbarer Bereich.
 
-    def __init__(self, parent, pal: dict):
+    ``stretch``: der Inhalt ist mindestens so hoch wie der sichtbare Bereich – Karten mit ``expand`` wachsen in großen
+    Fenstern mit; in kleinen Fenstern (oder bei 125–150 % Windows-Skalierung) rollt die Seite, statt Inhalte zu
+    quetschen und abzuschneiden. ``autohide``: Bildlaufleiste nur, wenn der Inhalt nicht ganz hineinpasst."""
+
+    def __init__(self, parent, pal: dict, stretch: bool = False, autohide: bool = False):
         super().__init__(parent)
-        self.canvas = tk.Canvas(self, highlightthickness=0, bg=pal["bg"])
+        self.stretch, self.autohide = stretch, autohide
+        self.canvas = tk.Canvas(self, highlightthickness=0, bg=pal["bg"], yscrollincrement=24)
         self.vsb = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
-        self.inner = ttk.Frame(self.canvas)
-        self.inner.bind("<Configure>", lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
-        self._win = self.canvas.create_window((0, 0), window=self.inner, anchor="nw")
-        self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(self._win, width=e.width))
+        if stretch:
+            # Die Höhe NICHT fest setzen (sonst meldet Tk keine Größenänderung des Inhalts mehr: wächst er, wird er
+            # gequetscht; schrumpft er, rollt man ins Leere). Stattdessen gibt ein unsichtbarer Abstandhalter die
+            # sichtbare Höhe als Mindesthöhe vor – der Halter ist so hoch wie das Größere von beiden.
+            self._holder = ttk.Frame(self.canvas)
+            self._strut = ttk.Frame(self._holder, width=1, height=1)
+            self._strut.pack(side="left", fill="y")
+            self._strut_h = 1
+            self.inner = ttk.Frame(self._holder)
+            self.inner.pack(side="left", fill="both", expand=True)
+            window = self._holder
+        else:
+            self.inner = ttk.Frame(self.canvas)
+            window = self.inner
+        self._win = self.canvas.create_window((0, 0), window=window, anchor="nw")
+        window.bind("<Configure>", lambda e: self._sync())
+        self.canvas.bind("<Configure>", lambda e: self._sync())
         self.canvas.configure(yscrollcommand=self.vsb.set)
+        if not autohide:
+            self.vsb.pack(side="right", fill="y")
         self.canvas.pack(side="left", fill="both", expand=True)
-        self.vsb.pack(side="right", fill="y")
         self.canvas.bind_all("<MouseWheel>", self._wheel, add="+")
-        self.canvas.bind_all("<Button-4>", lambda e: self._scroll(-1), add="+")
-        self.canvas.bind_all("<Button-5>", lambda e: self._scroll(1), add="+")
+        self.canvas.bind_all("<Button-4>", lambda e: self._scroll(e, -1), add="+")
+        self.canvas.bind_all("<Button-5>", lambda e: self._scroll(e, 1), add="+")
 
-    def _scroll(self, units: int) -> None:
-        if self.winfo_ismapped():
+    def _sync(self) -> None:
+        width, visible = self.canvas.winfo_width(), self.canvas.winfo_height()
+        need = self.inner.winfo_reqheight()
+        if self.stretch:
+            if visible > 1 and visible != self._strut_h:
+                self._strut_h = visible
+                self._strut.configure(height=visible)    # Mindesthöhe = sichtbare Höhe
+            self.canvas.itemconfigure(self._win, width=width)
+            self.canvas.configure(scrollregion=(0, 0, width, max(visible, need)))
+        else:
+            self.canvas.itemconfigure(self._win, width=width)
+            self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+        if self.autohide and visible > 1:
+            overflow = need > visible + 1
+            if overflow and not self.vsb.winfo_manager():
+                self.vsb.pack(side="right", fill="y", before=self.canvas)
+            elif not overflow and self.vsb.winfo_manager():
+                self.vsb.pack_forget()
+                self.canvas.yview_moveto(0)
+
+    def _mine(self, widget) -> bool:
+        """Mausrad gilt dieser Fläche: sichtbar, gleiches Fenster und kein eigener Bildlauf des Widgets darunter."""
+        if not self.winfo_ismapped() or not isinstance(widget, tk.Misc):
+            return False
+        try:
+            if widget.winfo_toplevel() is not self.winfo_toplevel():
+                return False
+            if isinstance(widget, (tk.Text, tk.Listbox, ttk.Treeview)):
+                first, last = widget.yview()
+                if first > 0 or last < 1:              # Liste/Text rollt selbst
+                    return False
+        except tk.TclError:
+            return False
+        return True
+
+    def _scroll(self, event, units: int) -> None:
+        if self._mine(event.widget):
             self.canvas.yview_scroll(units, "units")
 
     def _wheel(self, event) -> None:
-        if self.winfo_ismapped():
+        if self._mine(event.widget):
             self.canvas.yview_scroll(int(-event.delta / 120) or (-1 if event.delta > 0 else 1), "units")
 
     def set_palette(self, pal: dict) -> None:
@@ -240,8 +352,10 @@ class ToolTip:
         self.tip = tk.Toplevel(self.widget)
         self.tip.wm_overrideredirect(True)
         self.tip.wm_geometry(f"+{x}+{y}")
+        from .theme import type_font
         tk.Label(self.tip, text=self.text, justify="left", wraplength=340, bg=pal["panel"], fg=pal["fg"],
-                 relief="solid", borderwidth=1, padx=8, pady=6).pack()
+                 highlightthickness=1, highlightbackground=pal["stroke"], borderwidth=0, padx=10, pady=7,
+                 font=type_font("caption")).pack()
 
     def _hide(self, _event=None):
         if self.tip:
@@ -260,14 +374,23 @@ class Toast:
             self.win.attributes("-topmost", True)
         except tk.TclError:
             pass
-        bar = pal.get(tone, pal["accent"])
-        frame = tk.Frame(self.win, bg=pal["panel"], highlightbackground=bar, highlightthickness=2)
+        # wie eine Windows-Benachrichtigung: neutrale Karte, feine Linie, Symbol in der Signalfarbe
+        frame = tk.Frame(self.win, bg=pal["panel"], highlightbackground=pal["stroke"], highlightthickness=1)
         frame.pack(fill="both", expand=True)
-        from .theme import ui_font
-        tk.Label(frame, text=title, bg=pal["panel"], fg=bar, font=ui_font(10, True),
-                 anchor="w").pack(fill="x", padx=12, pady=(8, 0))
+        from .icons import icon
+        from .theme import px, type_font
+        name = {"pos": "success", "neg": "error", "warn": "warning", "live": "error"}.get(tone, "info")
+        color = pal.get({"success": "pos", "error": "neg", "warning": "warn"}.get(name, "accent"), pal["accent"])
+        img = icon(name, px(16), color, on=pal["panel"])
+        head = tk.Frame(frame, bg=pal["panel"])
+        head.pack(fill="x", padx=16, pady=(12, 0))
+        if img is not None:
+            tk.Label(head, image=img, bg=pal["panel"]).pack(side="left", padx=(0, 8))
+            self._img = img
+        tk.Label(head, text=title, bg=pal["panel"], fg=pal["fg"], font=type_font("body_strong"),
+                 anchor="w").pack(side="left", fill="x")
         tk.Label(frame, text=text, bg=pal["panel"], fg=pal["fg"], wraplength=320, justify="left",
-                 anchor="w").pack(fill="x", padx=12, pady=(2, 10))
+                 font=type_font("body"), anchor="w").pack(fill="x", padx=16, pady=(4, 14))
         self.win.update_idletasks()
         Toast._open = [t for t in Toast._open if t.win.winfo_exists()]
         offset = sum(t.win.winfo_height() + 8 for t in Toast._open)
@@ -310,12 +433,11 @@ class PriceChart(ttk.Frame):
         ax.clear()
         self.fig.patch.set_facecolor(pal["chart_bg"])
         ax.set_facecolor(pal["chart_bg"])
-        for side in ("top", "right"):
+        for side in ("top", "right", "left"):
             ax.spines[side].set_visible(False)
-        for side in ("left", "bottom"):
-            ax.spines[side].set_color(pal["border"])
-        ax.tick_params(colors=pal["muted"], labelsize=8)
-        ax.grid(True, color=pal["chart_grid"], linewidth=0.8)
+        ax.spines["bottom"].set_color(pal["border"])
+        ax.tick_params(colors=pal["muted"], labelsize=9, length=0)
+        ax.grid(True, axis="y", color=pal["chart_grid"], linewidth=0.8)
         if len(points) < 2:
             ax.text(0.5, 0.5, "Noch keine Kursdaten", ha="center", va="center", color=pal["muted"],
                     transform=ax.transAxes)
@@ -334,15 +456,13 @@ class PriceChart(ttk.Frame):
                     label=f"{sma}-Tage-Durchschnitt" if sma == 200 else f"Durchschnitt {sma}")
         if buys:
             ax.scatter([b[0] for b in buys], [float(b[1]) for b in buys], marker="^", s=70, color=pal["pos"],
-                       zorder=5, label="Kauf", edgecolors="white", linewidths=0.6)
+                       zorder=5, label="Kauf", edgecolors=pal["chart_bg"], linewidths=0.8)
         if sells:
             ax.scatter([s[0] for s in sells], [float(s[1]) for s in sells], marker="v", s=70, color=pal["neg"],
-                       zorder=5, label="Verkauf", edgecolors="white", linewidths=0.6)
-        locator = AutoDateLocator()
-        ax.xaxis.set_major_locator(locator)
-        ax.xaxis.set_major_formatter(ConciseDateFormatter(locator))
-        ax.set_title(title, loc="left", fontsize=10, color=pal["fg"], fontweight="bold")
-        leg = ax.legend(loc="upper left", fontsize=8, frameon=False)
+                       zorder=5, label="Verkauf", edgecolors=pal["chart_bg"], linewidths=0.8)
+        date_axis(ax)
+        ax.set_title(title, loc="left", fontsize=11, color=pal["fg"], fontweight="semibold")
+        leg = ax.legend(loc="upper left", fontsize=9, frameon=False)
         for text in leg.get_texts():
             text.set_color(pal["fg"])
         self.fig.tight_layout()

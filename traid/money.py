@@ -113,3 +113,24 @@ def fmt_qty(value) -> str:
     if value == value.to_integral_value():
         return f"{int(value)}"
     return f"{value.normalize():f}".replace(".", ",")
+
+
+def fmt_price(value) -> str:
+    """Kurs im deutschen Format ohne Währung: 2 Nachkommastellen, bei Kleinstkursen (< 1) mehr – 1.058,80 / 0,4712."""
+    if value is None:
+        return "–"
+    value = D(value)
+    size = abs(value)
+    digits = 2 if size >= 1 else (4 if size >= D("0.01") else 6)
+    text = f"{size:,.{digits}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return f"{'-' if value < 0 else ''}{text}"
+
+
+def fmt_factor(value, digits: int = 2) -> str:
+    """Faktor wie Hebel im deutschen Format: 1,17×"""
+    if value is None:
+        return "–"
+    value = float(value)
+    if value in (float("inf"), float("-inf")):
+        return "∞"
+    return f"{value:.{digits}f}".replace(".", ",") + "×"

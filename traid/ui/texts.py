@@ -59,16 +59,16 @@ def status_line(snap: EngineSnapshot | None, cfg: AppConfig, running: bool) -> t
     mode = cfg.mode_enum
     who = "Der Autopilot" if cfg.autopilot.enabled else "TRAID"
     if not running and (snap is None or snap.state in (EngineState.STOPPED, EngineState.IDLE)):
-        return f"■  {who} ist aus. Mit „Autopilot starten“ geht es los.", "muted"
+        return f"{who} ist aus. Mit „Autopilot starten“ geht es los.", "muted"
     if snap is None:
-        return "…  Verbinde und lade Kurse …", "muted"
+        return "Verbinde und lade Kurse …", "muted"
     if snap.state is EngineState.PAUSED:
-        return f"⏸  {who} ist pausiert – es werden keine Aufträge gesendet.", "warn"
+        return f"{who} ist pausiert – es werden keine Aufträge gesendet.", "warn"
     if snap.risk.get("locked"):
-        return f"⛔  Schutzgrenze erreicht: {snap.risk.get('lock_reason')}", "neg"
+        return f"Schutzgrenze erreicht: {snap.risk.get('lock_reason')}", "neg"
     tone = {Mode.LIVE: "live", Mode.BROKER_PAPER: "paper"}.get(mode, "sim")
     market = "Börse offen" if snap.market_open else "Börse geschlossen"
-    return f"●  {who} handelt {MODE_PLAIN.get(mode, '')}  ·  {market}", tone
+    return f"{who} handelt {MODE_PLAIN.get(mode, '')} · {market}", tone
 
 
 def next_check_text(snap: EngineSnapshot, cfg: AppConfig) -> str:
@@ -98,7 +98,7 @@ def explain(snap: EngineSnapshot | None, cfg: AppConfig) -> list[str]:
             level, word = risk_level(ap)
             names = ", ".join(ASSET_CLASSES[a]["name"] for a in ap.assets if a in ASSET_CLASSES)
             extra = [RISK_FLAGS[k][0] for k in RISK_FLAGS if getattr(ap, k)]
-            lines.append(f"Autopilot mit Risiko „{word}“ ({'★' * level}): darf {names} kaufen"
+            lines.append(f"Autopilot mit Risiko „{word}“ (Stufe {level} von 5): darf {names} kaufen"
                          + (f"; zusätzlich: {', '.join(extra)}" if extra else "")
                          + (". " + TURBO_TEXT if is_turbo(ap) else ". " + MAXIMAL_TEXT if is_maximal(ap) else
                             ". Er wählt Strategie, Aufteilung und Zeitpunkt selbst."))
@@ -188,22 +188,47 @@ def holding_rows(snap: EngineSnapshot) -> list[dict]:
             pct = None
             state = "nicht investiert"
         if is_real_pending(snap, sym, snap.pending.get(sym)):
-            state += " · Auftrag zur Eröffnung"
+            state += " · Auftrag offen"
         rows.append({"symbol": sym, "name": short_name(snap, sym), "qty": pos.qty if pos else 0,
                      "price": price, "value": value, "share": share, "pnl": pnl, "pct": pct, "state": state,
                      "reason": reason})
     return rows
 
 
+def display_qty(qty, symbol: str = "") -> str:
+    """Stückzahl lesbar: Krypto bis 8 Nachkommastellen (kleine Mengen), sonst höchstens 4 – gleiche Regel überall."""
+    q = Decimal(str(qty))
+    digits = 8 if "-" in symbol else 4
+    q = q.quantize(Decimal(1).scaleb(-digits)).normalize()
+    return fmt_qty(q)
+
+
 def trade_lines(snap: EngineSnapshot, limit: int = 6) -> list[tuple[str, str]]:
+    """Letzte Käufe/Verkäufe als ausführlicher Text (Text, Farbton)."""
     out = []
     ccy = snap.account.currency
     for f in reversed(snap.recent_fills[-limit:]):
         verb = "Gekauft" if f.side is Side.BUY else "Verkauft"
-        when = f.ts.astimezone().strftime("%d.%m. %H:%M") if f.ts.tzinfo else f.ts.strftime("%d.%m. %H:%M")
-        text = (f"{when}  {verb} {fmt_qty(f.qty)} × {short_name(snap, f.symbol, 30)} zu {fmt_money(f.price, ccy)}"
-                f"  (zusammen {fmt_money(f.qty * f.price, ccy)})")
+        ts = f.ts.astimezone() if f.ts.tzinfo else f.ts
+        text = (f"{ts:%d.%m. %H:%M}  {verb} {display_qty(f.qty, f.symbol)} × {short_name(snap, f.symbol, 30)} zu "
+                f"{fmt_money(f.price, ccy)}  (zusammen {fmt_money(f.qty * f.price, ccy)})")
         out.append((text, "pos" if f.side is Side.BUY else "neg"))
+    return out
+
+
+def trade_rows(snap: EngineSnapshot, limit: int = 12, with_year: bool = False) -> list[tuple[str, str, str, str, str]]:
+    """Letzte Käufe/Verkäufe für eine schmale Liste: (Zeitpunkt, „Kauf Name“, Betrag, Farbton, Details).
+    Der Betrag steht rechtsbündig und bleibt sichtbar; Stückzahl und Kurs stehen in den Details (Tooltip)."""
+    out = []
+    ccy = snap.account.currency
+    for f in reversed(snap.recent_fills[-limit:]):
+        ts = f.ts.astimezone() if f.ts.tzinfo else f.ts
+        buy = f.side is Side.BUY
+        name = short_name(snap, f.symbol, 34)
+        detail = (f"{'Gekauft' if buy else 'Verkauft'} am {ts:%d.%m.%Y %H:%M}: {display_qty(f.qty, f.symbol)} × "
+                  f"{name} zu {fmt_money(f.price, ccy)}")
+        out.append((f"{ts:%d.%m.%y}" if with_year else f"{ts:%d.%m. %H:%M}", f"{'Kauf' if buy else 'Verkauf'} {name}",
+                    fmt_money(f.qty * f.price, ccy), "pos" if buy else "neg", detail))
     return out
 
 

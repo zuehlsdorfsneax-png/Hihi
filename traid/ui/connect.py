@@ -238,7 +238,7 @@ class ConnectDialog(tk.Toplevel):
     def _show(self, r: dict):
         self.test_btn.state(["!disabled"])
         if not r["ok"]:
-            self._say(f"✖ Verbindung fehlgeschlagen\n\n{r['error']}\n\nTipp: {r['hint']}", "neg")
+            self._say(f"Verbindung fehlgeschlagen\n\n{r['error']}\n\nTipp: {r['hint']}", "neg")
             return
         kind = "Demokonto (Paper)" if r["paper"] else "ECHTES GELD"
         ccy = r["currency"]
@@ -247,15 +247,15 @@ class ConnectDialog(tk.Toplevel):
             parts = [f"{s} ≥ {fmt_money(v, ccy)}" for s, v in r["minimums"].items()]
             mins = "\nMindestauftrag je Wert: " + ", ".join(parts)
             if r.get("too_small"):
-                mins += (f"\n⚠ Budget zu klein für {', '.join(r['too_small'])} (je Wert {fmt_money(r['per_symbol'], ccy)}) – "
+                mins += (f"\nAchtung: Budget zu klein für {', '.join(r['too_small'])} (je Wert {fmt_money(r['per_symbol'], ccy)}) – "
                          "Budget erhöhen oder weniger Werte ankreuzen.")
         if r.get("can_withdraw") is True:
-            mins += ("\n\n⚠ ACHTUNG: Dieser API-Schlüssel darf GELD AUSZAHLEN. Bitte bei Kraken unter Einstellungen → API "
+            mins += ("\n\nACHTUNG: Dieser API-Schlüssel darf GELD AUSZAHLEN. Bitte bei Kraken unter Einstellungen → API "
                      "das Recht „Auszahlen/Withdraw“ entfernen oder einen neuen Schlüssel ohne dieses Recht anlegen. "
                      "TRAID braucht es nie – gestohlen könnte damit jemand dein Guthaben abziehen.")
         elif r.get("can_withdraw") is False:
-            mins += "\n✔ Schlüssel ohne Auszahlungsrecht (gut so)."
-        self._say(f"✔ Verbunden mit {r['broker'].upper()} – Konto {r['account']} – {kind}{mins}\n\n"
+            mins += "\nSchlüssel ohne Auszahlungsrecht (gut so)."
+        self._say(f"Verbunden mit {r['broker'].upper()} – Konto {r['account']} – {kind}{mins}\n\n"
                   f"Depotwert:  {fmt_money(r['equity'], ccy)}\nCash:       {fmt_money(r['cash'], ccy)}\n"
                   f"Kaufkraft:  {fmt_money(r['buying_power'], ccy)}\nPositionen: {r['positions']}\n\n"
                   f"TRAID nutzt davon höchstens den Budget-Deckel von {self.v_cap.get()} €. "
@@ -305,13 +305,13 @@ class ConnectDialog(tk.Toplevel):
 
         def work():
             ok, msg = self.app.controller.trial_trade(cfg)
-            self.after(0, lambda: (self.trial_btn.state(["!disabled"]), self._say(("✔ " if ok else "✖ ") + msg,
+            self.after(0, lambda: (self.trial_btn.state(["!disabled"]), self._say(msg,
                                                                                     "pos" if ok else "neg")))
         threading.Thread(target=work, daemon=True).start()
 
     def _order_result(self, ok: bool, msg: str):
         self.order_btn.state(["!disabled"])
-        self._say(("✔ " if ok else "✖ ") + msg + ("\n\nSchlüssel, Handelsrecht und Mindestmenge passen. Es wurde nichts "
+        self._say(msg + ("\n\nSchlüssel, Handelsrecht und Mindestmenge passen. Es wurde nichts "
                                                  "gekauft." if ok else ""), "pos" if ok else "neg")
 
     def _apply(self):

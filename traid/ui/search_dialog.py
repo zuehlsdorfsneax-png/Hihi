@@ -47,7 +47,7 @@ class SearchDialog(tk.Toplevel):
             self.tree.column(col, width=width, anchor="w")
         self.tree.pack(fill="x", padx=20)
         self.tree.bind("<Double-Button-1>", lambda e: self._add())
-        ttk.Button(self, text="＋ Ausgewählten Wert übernehmen", command=self._add).pack(anchor="w", padx=20, pady=6)
+        ttk.Button(self, text="Ausgewählten Wert übernehmen", command=self._add).pack(anchor="w", padx=20, pady=6)
         ttk.Label(self, text="Deine eigenen Werte", style="H2.TLabel").pack(anchor="w", padx=20, pady=(10, 4))
         self.mine = tk.Listbox(self, height=6, borderwidth=0, highlightthickness=0, bg=app.pal["panel"],
                                fg=app.pal["fg"], selectbackground=app.pal["select"], selectforeground=app.pal["fg"])

@@ -237,7 +237,7 @@ CRYPTO_ETN = {"BTC-EUR": "VBTC.DE", "ETH-EUR": "ZETH.DE"}
 RISK_FLAGS = {
     "allow_short": ("Auf fallende Kurse setzen (Short)",
                     "Krypto: Gewinn auch im Abwärtsmarkt; Leihgebühren, Verlust theoretisch unbegrenzt."),
-    "allow_leverage": ("Hebel bis 2x", "Doppelte Gewinne und Verluste, Kreditzinsen; Zwangsverkauf möglich."),
+    "allow_leverage": ("Hebel bis 2×", "Doppelte Gewinne und Verluste, Kreditzinsen; Zwangsverkauf möglich."),
     "short_term": ("Auch kurzfristige Strategien", "Mehr Käufe/Verkäufe; in Tests meist schlechter nach Kosten."),
 }
 
@@ -383,8 +383,8 @@ TURBO_TEXT = ("Turbo: Supertrend je Wert (Nachlaufstopp nach Schwankung) über e
               "Nasdaq-100, mit Hebel nur im Aufwärtstrend und Gewinnsicherung. Ziel: möglichst hohe Rendite – "
               "Einbrüche von 30 % und mehr sind möglich, kein Ergebnis ist garantiert.")
 
-MAXIMAL_TEXT = ("Maximal: Nasdaq-100 und Krypto mit Supertrend je Wert. Hebel 2x nur, wenn das Internet in Gier-"
-                "Stimmung ist (Krypto-Angst-und-Gier-Index ≥ 60) und der Trend steigt – sonst 1x. Krypto auch short, "
+MAXIMAL_TEXT = ("Maximal: Nasdaq-100 und Krypto mit Supertrend je Wert. Hebel 2× nur, wenn das Internet in Gier-"
+                "Stimmung ist (Krypto-Angst-und-Gier-Index ≥ 60) und der Trend steigt – sonst 1×. Krypto auch short, "
                 "wenn der Kurs unter dem von vor 12 Monaten liegt. Ohne Gewinnsicherung. Höchste gemessene Rendite, "
                 "aber Einbrüche um 50 % sind möglich. Kein Ergebnis ist garantiert. Hebel nur im Testbetrieb oder bei "
                 "IBKR (bei Kraken ohne Hebel – Margin-Zinsen dort zu teuer).")

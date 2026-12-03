@@ -10,7 +10,7 @@ from tkinter import ttk
 from .theme import ui_font
 from .views_main import View
 
-MOOD = {"alarm": "🔴 Alarm", "hype": "🟢 Hype", "gemischt": "🟠 gemischt", "neutral": ""}
+MOOD = {"alarm": "Alarm", "hype": "Hype", "gemischt": "gemischt", "neutral": ""}
 
 
 def fng_word(value: float) -> str:
@@ -36,12 +36,13 @@ class NewsView(View):
         self.fetch_btn = ttk.Button(bar, text="Jetzt abrufen", style="Accent.TButton", command=self._fetch)
         self.fetch_btn.pack(side="left")
         self.only_mine = tk.BooleanVar(value=True)
-        ttk.Checkbutton(bar, text="nur meine Werte", variable=self.only_mine,
+        ttk.Checkbutton(bar, text="nur meine Werte", variable=self.only_mine, style="Bg.TCheckbutton",
                         command=lambda: self.refresh(None)).pack(side="left", padx=12)
         self.status = ttk.Label(bar, text="", style="MutedBg.TLabel")
         self.status.pack(side="left", padx=8)
-        self.mood = ttk.Label(self, text="", style="H2.TLabel")
-        self.mood.pack(anchor="w", pady=(2, 2))
+        self._bar = bar
+        # Stimmung erscheint erst, wenn ein Wert da ist – sonst stünde hier eine leere Zeile
+        self.mood = ttk.Label(self, text="", style="H2Bg.TLabel")
         ttk.Label(self, style="MutedBg.TLabel", wraplength=1000, justify="left", text=(
             "Das Radar liest öffentliche Nachrichten-Feeds (Google News, Cointelegraph, CoinDesk) und markiert "
             "Alarm-Wörter (Hack, Klage, Verbot, Insolvenz …) und Hype-Wörter (ETF-Zulassung, Rekordhoch, Zuflüsse …). "
@@ -57,7 +58,7 @@ class NewsView(View):
         for col, label, width, stretch in (("zeit", "Zeit", 90, False), ("wert", "Wert", 70, False),
                                            ("signal", "Signal", 110, False), ("titel", "Schlagzeile", 640, True),
                                            ("quelle", "Quelle", 150, False)):
-            self.tree.heading(col, text=label)
+            self.tree.heading(col, text=label, anchor="w")
             self.tree.column(col, width=width, stretch=stretch, anchor="w")
         sb = ttk.Scrollbar(frame, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb.set)
@@ -115,8 +116,10 @@ class NewsView(View):
         self.status.configure(text=f"{count} neue Schlagzeilen" + (f" · Fehler: {err[:120]}" if err else ""))
         if fng is not None:
             self.mood.configure(text=f"Internet-Stimmung Krypto (Angst-und-Gier-Index): {fng:.0f} – {fng_word(fng)}"
-                                     + (" · Maximal handelt jetzt mit Hebel 2x" if fng >= 60 else
-                                        " · Maximal handelt jetzt ohne Hebel (1x)"))
+                                     + (" · Maximal handelt jetzt mit Hebel 2×" if fng >= 60 else
+                                        " · Maximal handelt jetzt ohne Hebel (1×)"))
+            if not self.mood.winfo_manager():
+                self.mood.pack(anchor="w", pady=(2, 6), after=self._bar)
         self._sig = None
         self.refresh(None)
 

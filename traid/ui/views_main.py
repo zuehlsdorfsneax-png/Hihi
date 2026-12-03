@@ -4,14 +4,15 @@ from __future__ import annotations
 import csv
 import tkinter as tk
 from datetime import datetime, timezone
-from decimal import Decimal
 from tkinter import filedialog, messagebox, ttk
 
 from ..engine import EngineSnapshot, EngineState, ManualOrderRequest
 from ..models import Event, Mode, OrderType, Side, TimeInForce
 from ..config import drawdown_limit
-from ..money import D, fmt_money, fmt_pct, fmt_qty
-from .widgets import Card, EquityChart, Form, Table
+from ..money import D, fmt_factor, fmt_money, fmt_pct, fmt_price
+from .texts import display_qty
+from .theme import type_font
+from .widgets import Card, EquityChart, Form, KeyValues, Table
 
 
 def local(ts: datetime | None, fmt: str = "%d.%m.%Y %H:%M:%S") -> str:
@@ -32,7 +33,7 @@ class View(ttk.Frame):
     title = ""
 
     def __init__(self, parent, app):
-        super().__init__(parent, padding=(18, 14))
+        super().__init__(parent, padding=(24, 16))
         self.app = app
 
     def refresh(self, snap: EngineSnapshot | None) -> None:  # pragma: no cover - Standard
@@ -74,9 +75,9 @@ class DashboardView(View):
 
         controls = ttk.Frame(self)
         controls.pack(fill="x", pady=(12, 0))
-        self.btn_start = ttk.Button(controls, text="▶ Start", style="Accent.TButton", command=app.start_run)
-        self.btn_pause = ttk.Button(controls, text="⏸ Pause", command=self._toggle_pause)
-        self.btn_stop = ttk.Button(controls, text="■ Stopp", command=app.stop_run)
+        self.btn_start = ttk.Button(controls, text="Start", style="Accent.TButton", command=app.start_run)
+        self.btn_pause = ttk.Button(controls, text="Pause", command=self._toggle_pause)
+        self.btn_stop = ttk.Button(controls, text="Stopp", command=app.stop_run)
         self.btn_flat = ttk.Button(controls, text="Alles schließen", command=app.flatten_all)
         self.btn_kill = ttk.Button(controls, text="NOT-AUS", style="Danger.TButton", command=app.kill_switch)
         for b in (self.btn_start, self.btn_pause, self.btn_stop, self.btn_flat):
@@ -119,23 +120,21 @@ class DashboardView(View):
             self.chart.plot([], "")
             self.signals.set_rows([])
             return
-        self.btn_pause.configure(text="▶ Fortsetzen" if snap.state is EngineState.PAUSED else "⏸ Pause")
+        self.btn_pause.configure(text="Fortsetzen" if snap.state is EngineState.PAUSED else "Pause")
         a = snap.account
         ccy = a.currency
         self.cards["equity"].set(fmt_money(a.equity, ccy), f"Start {fmt_money(a.deposits, ccy)}")
         self.cards["pnl"].set(fmt_money(a.net_pnl, ccy, signed=True),
-                              f"{fmt_pct(a.net_pnl_pct, signed=True)} · realisiert {fmt_money(a.realized_pnl, ccy, True)}"
-                              f" · offen {fmt_money(a.unrealized_pnl, ccy, True)}", tone(a.net_pnl))
+                              f"{fmt_pct(a.net_pnl_pct, signed=True)} · offen {fmt_money(a.unrealized_pnl, ccy, True)}",
+                              tone(a.net_pnl))
         self.cards["cash"].set(fmt_money(a.cash, ccy), f"Kaufkraft {fmt_money(a.buying_power, ccy)}",
                                "neg" if a.cash < 0 else None)
-        self.cards["exposure"].set(f"{fmt_money(a.long_value, ccy)}",
-                                   f"Short {fmt_money(a.short_value, ccy)} · Kosten {fmt_money(a.fees_paid + a.financing_paid, ccy)}")
+        self.cards["exposure"].set(f"{fmt_money(a.long_value, ccy)}", f"Short {fmt_money(a.short_value, ccy)}")
         lev = a.leverage
-        lev_text = "∞" if lev == Decimal("Infinity") else f"{lev:.2f}x"
-        self.cards["lev"].set(lev_text, f"erlaubt {snap.max_leverage:.1f}x",
+        self.cards["lev"].set(fmt_factor(lev), f"erlaubt {fmt_factor(snap.max_leverage, 1)}",
                               "neg" if lev > snap.max_leverage else None)
         dd = snap.risk.get("drawdown") or 0
-        self.cards["dd"].set(fmt_pct(dd), "aktuell vom Höchststand" + (" · GESPERRT" if snap.risk.get("locked") else ""),
+        self.cards["dd"].set(fmt_pct(dd), "vom Höchststand" + (" · gesperrt" if snap.risk.get("locked") else ""),
                              "neg" if snap.risk.get("locked") else None)
         self.chart.plot([("Depotwert", snap.equity_curve, "line1")])
         self.chart_hint.configure(text=f"Stand {local(snap.ts, '%H:%M:%S')} · Lauf {snap.run_id or '–'}")
@@ -144,10 +143,9 @@ class DashboardView(View):
             price, pts = snap.last_prices.get(symbol, (None, None))
             target, reason = snap.signals.get(symbol, (None, ""))
             pos = snap.account.positions.get(symbol)
-            rows.append((symbol, f"{price}" if price is not None else "–", local(pts),
-                         fmt_qty(pos.qty) if pos else "0",
-                         "–" if target is None else f"{target:+.2f}", reason))
-            tags.append("pos" if target and target > 0 else ("neg" if target and target < 0 else "info"))
+            rows.append((symbol, fmt_price(price), local(pts), display_qty(pos.qty, symbol) if pos else "0",
+                         "–" if target is None else fmt_pct(target, True, 0), reason))
+            tags.append("info")                      # Zeilen neutral: Vorzeichen zeigt die Richtung
         self.signals.set_rows(rows, tags)
 
 
@@ -200,15 +198,18 @@ class TradeView(View):
         info = ttk.Frame(outer, style="Panel.TFrame", padding=16)
         info.pack(side="left", fill="both", expand=True, padx=(12, 0))
         ttk.Label(info, text="Kontext", style="H2.TLabel").pack(anchor="w")
-        self.info = ttk.Label(info, text="", style="Panel.TLabel", justify="left")
-        self.info.pack(anchor="w", pady=(8, 0))
+        self.info = KeyValues(info)
+        self.info.pack(anchor="w", fill="x", pady=(8, 0))
+        self.info_note = ttk.Label(info, text="", style="Muted.TLabel", wraplength=480, justify="left")
+        self.info_note.pack(anchor="w")
+        ttk.Label(info, text="Hinweise", style="Panel.TLabel", font=type_font("body_strong")).pack(
+            anchor="w", pady=(24, 0))
         ttk.Label(info, style="Muted.TLabel", wraplength=480, justify="left", text=(
-            "Hinweise\n"
             "• Jede Order läuft durch dieselbe Risikoprüfung wie die Automatik (Hebel, Cash, Tagesverlust).\n"
             "• Short = Verkauf geliehener Aktien; Gewinn bei fallenden Kursen, Verlust theoretisch unbegrenzt.\n"
             "• Hebel > 1 bedeutet Kredit: Sollzinsen fallen an und ein Margin Call kann zwangsweise schließen.\n"
             "• Läuft eine Strategie, kann sie deine Position beim nächsten Signal wieder anpassen. "
-            "Für reines Handtrading Strategie 'Nur manuell' wählen.")).pack(anchor="w", pady=(16, 0))
+            "Für reines Handtrading Strategie „Nur manuell“ wählen.")).pack(anchor="w", pady=(4, 0))
 
     def on_show(self):
         self.symbol_box.configure(values=self.app.controller.cfg.symbols)
@@ -218,24 +219,26 @@ class TradeView(View):
     def refresh(self, snap):
         self.send_btn.state(["!disabled"] if snap and snap.state is EngineState.RUNNING else ["disabled"])
         if snap is None:
-            self.info.configure(text="Kein laufender Lauf. Im Dashboard starten (Simulation braucht kein Konto).")
+            self.info.set([])
+            self.info_note.configure(text="Kein laufender Lauf. Im Dashboard starten (Simulation braucht kein Konto).")
             return
+        self.info_note.configure(text="")
         a = snap.account
         sym = self.symbol.get().strip()
         price, pts = snap.last_prices.get(sym, (None, None))
         pos = a.positions.get(sym)
-        lines = [
-            f"Modus:            {snap.mode.label}",
-            f"Kurs {sym or '–'}:  {price if price is not None else '–'}  ({local(pts)})",
-            f"Position:         {fmt_qty(pos.qty) + ' (' + pos.direction + ')' if pos else 'keine'}",
-            f"Depotwert:        {fmt_money(a.equity, a.currency)}",
-            f"Cash:             {fmt_money(a.cash, a.currency)}",
-            f"Kaufkraft:        {fmt_money(a.buying_power, a.currency)}",
-            f"Hebel aktuell:    {a.leverage:.2f}x (max {snap.max_leverage:.1f}x)" if a.equity > 0 else "Hebel: –",
-            f"Short erlaubt:    {'ja' if self.app.controller.cfg.trading.allow_short else 'nein'}",
-            f"Markt:            {'geöffnet' if snap.market_open else 'geschlossen'}",
-        ]
-        self.info.configure(text="\n".join(lines), font=("Consolas", 10))
+        self.info.set([
+            ("Modus", snap.mode.label),
+            (f"Kurs {sym or '–'}", f"{fmt_price(price)}  ({local(pts)})" if price is not None else "–"),
+            ("Position", f"{display_qty(pos.qty, sym)} ({pos.direction})" if pos and pos.qty else "keine"),
+            ("Depotwert", fmt_money(a.equity, a.currency)),
+            ("Cash", fmt_money(a.cash, a.currency)),
+            ("Kaufkraft", fmt_money(a.buying_power, a.currency)),
+            ("Hebel aktuell", f"{fmt_factor(a.leverage)} (höchstens {fmt_factor(snap.max_leverage, 1)})"
+             if a.equity > 0 else "–"),
+            ("Short erlaubt", "ja" if self.app.controller.cfg.trading.allow_short else "nein"),
+            ("Markt", "geöffnet" if snap.market_open else "geschlossen"),
+        ])
 
     def _send(self):
         try:
@@ -271,7 +274,7 @@ class TradeView(View):
         if not ok:
             return
         success, msg = self.app.controller.manual_order(req)
-        self.result.configure(text=("✔ " if success else "✖ ") + msg)
+        self.result.configure(text=msg, foreground=self.app.pal["pos" if success else "neg"])
 
 
 # ====================================================================== Positionen
@@ -304,10 +307,10 @@ class PositionsView(View):
         ccy = snap.account.currency
         for sym, p in sorted(snap.account.positions.items()):
             pct = (p.last_price - p.avg_price) / p.avg_price * (1 if p.qty > 0 else -1) if p.avg_price and p.last_price else None
-            rows.append((sym, p.direction, fmt_qty(p.qty), f"{p.avg_price:.4f}",
-                         f"{p.last_price}" if p.last_price else "–", fmt_money(p.market_value, ccy),
+            rows.append((sym, p.direction, display_qty(p.qty, sym), fmt_price(p.avg_price),
+                         fmt_price(p.last_price) if p.last_price else "–", fmt_money(p.market_value, ccy),
                          fmt_money(p.unrealized_pnl, ccy, True), fmt_pct(pct, True) if pct is not None else "–"))
-            tags.append(tone(p.unrealized_pnl) or "info")
+            tags.append("info")                      # neutral: Gewinn/Verlust steht mit Vorzeichen in der Zeile
             iids.append(sym)
         self.table.set_rows(rows, tags, iids)
         a = snap.account
@@ -319,12 +322,18 @@ class PositionsView(View):
         if not values:
             messagebox.showinfo("Position schließen", "Bitte zuerst eine Position auswählen.")
             return
-        symbol, direction, qty = values[0], values[1], values[2]
-        action = "sell" if direction == "Long" else "cover"
-        if not messagebox.askyesno("Position schließen", f"{symbol}: {direction} {qty} zum Marktpreis schließen?"):
+        symbol, direction = values[0], values[1]
+        snap = self.app.controller.snapshot()
+        pos = snap.account.positions.get(symbol) if snap else None
+        if pos is None or not pos.qty:
+            messagebox.showinfo("Position schließen", "Diese Position ist bereits geschlossen.")
             return
-        ok, msg = self.app.controller.manual_order(
-            ManualOrderRequest(symbol, action, qty=abs(D(qty.replace(",", ".")))))
+        qty = abs(pos.qty)                           # genaue Menge – die Anzeige ist gerundet
+        action = "sell" if pos.qty > 0 else "cover"
+        if not messagebox.askyesno("Position schließen",
+                                   f"{symbol}: {direction} {display_qty(qty, symbol)} zum Marktpreis schließen?"):
+            return
+        ok, msg = self.app.controller.manual_order(ManualOrderRequest(symbol, action, qty=qty))
         if not ok:
             messagebox.showwarning("Position schließen", msg)
 
@@ -382,10 +391,10 @@ class TransactionsView(View):
             qty, price = D(r["qty"]), D(r["price"])
             pnl = D(r["realized_pnl"]) if r["realized_pnl"] else None
             rows.append((local(datetime.fromisoformat(r["ts"])), r["symbol"],
-                         "Kauf" if r["side"] == "buy" else "Verkauf", fmt_qty(qty), f"{price}",
+                         "Kauf" if r["side"] == "buy" else "Verkauf", display_qty(qty, r["symbol"]), fmt_price(price),
                          fmt_money(qty * price, ccy), fmt_money(D(r["fee"]), ccy),
                          fmt_money(pnl, ccy, True) if pnl else "", r["tag"] or ""))
-            tags.append(tone(pnl) or "info")
+            tags.append("info")
         self.fills.set_rows(rows, tags)
         self._fill_rows = rows
         status_map = {"Ausgeführt": ("filled",), "Offen": ("open", "new", "partially_filled"),
@@ -398,10 +407,10 @@ class TransactionsView(View):
             if wanted and o.status.value not in wanted:
                 continue
             orows.append((local(o.created_at), o.id, o.symbol, "Kauf" if o.side is Side.BUY else "Verkauf",
-                          fmt_qty(o.qty), o.type.value, o.status.value,
-                          f"{o.avg_fill_price}" if o.avg_fill_price else "", o.reason))
-            otags.append({"rejected": "error", "filled": "trade", "canceled": "muted", "expired": "muted"}
-                         .get(o.status.value, "info"))
+                          display_qty(o.qty, o.symbol), o.type.value, o.status.value,
+                          fmt_price(o.avg_fill_price) if o.avg_fill_price else "", o.reason))
+            # Farbe nur für Abweichungen: abgelehnt rot, storniert/abgelaufen grau – Ausgeführtes neutral
+            otags.append({"rejected": "error", "canceled": "muted", "expired": "muted"}.get(o.status.value, "info"))
         self.orders.set_rows(orows, otags)
 
     def _export(self):
@@ -448,8 +457,8 @@ class RiskView(View):
         panel = ttk.Frame(self, style="Panel.TFrame", padding=14)
         panel.pack(fill="both", expand=True, pady=(12, 0))
         ttk.Label(panel, text="Aktive Grenzen", style="H2.TLabel").pack(anchor="w")
-        self.limits = ttk.Label(panel, text="", style="Panel.TLabel", justify="left", font=("Consolas", 10))
-        self.limits.pack(anchor="w", pady=(8, 0))
+        self.limits = KeyValues(panel)
+        self.limits.pack(anchor="w", fill="x", pady=(8, 0))
         self.lock = ttk.Label(panel, text="", style="Panel.TLabel", wraplength=700, justify="left")
         self.lock.pack(anchor="w", pady=(14, 6))
         self.reset_btn = ttk.Button(panel, text="Sperre aufheben", command=self._reset)
@@ -472,20 +481,21 @@ class RiskView(View):
         cfg = self.app.controller.cfg
         r = cfg.risk
         dd_limit = drawdown_limit(self.app.controller.effective)
-        self.limits.configure(text="\n".join([
-            f"Max. Hebel:            {r.max_leverage:.1f}x   (gewünscht {cfg.trading.leverage:.1f}x)",
-            f"Leerverkauf:           {'erlaubt' if cfg.trading.allow_short else 'gesperrt'}",
-            f"Max. Position:         {r.max_position_pct * 100:.0f} % des Depotwerts",
-            f"Max. Orderwert:        {fmt_money(D(str(r.max_order_value)), cfg.currency) if r.max_order_value else 'keine Grenze'}",
-            f"Tagesverlust-Stopp:    {r.max_daily_loss_pct * 100:.1f} %",
-            f"Drawdown-Stopp:        {dd_limit * 100:.1f} % (Sperre bis Freigabe)"
-            + (" – im Testbetrieb an die Risikostufe angepasst" if dd_limit > r.max_drawdown_pct else ""),
-            f"Orders pro Tag:        {r.max_orders_per_day}",
-            f"Max. Kursalter:        {r.max_data_age_seconds} s",
-            f"Stop-Loss je Position: {cfg.trading.stop_loss_pct * 100:.1f} %" if cfg.trading.use_stop_loss else
-            "Stop-Loss je Position: aus",
-            f"PDT-Schutz (USA):      {'an' if r.pdt_protection else 'aus'}",
-        ]))
+        self.limits.set([
+            ("Höchster Hebel", f"{fmt_factor(r.max_leverage, 1)} (gewünscht {fmt_factor(cfg.trading.leverage, 1)})"),
+            ("Leerverkauf", "erlaubt" if cfg.trading.allow_short else "gesperrt"),
+            ("Größte Position", f"{fmt_pct(r.max_position_pct, digits=0)} des Depotwerts"),
+            ("Größter Orderwert", fmt_money(D(str(r.max_order_value)), cfg.currency) if r.max_order_value
+             else "keine Grenze"),
+            ("Tagesverlust-Stopp", fmt_pct(r.max_daily_loss_pct, digits=1)),
+            ("Rückgang-Stopp", f"{fmt_pct(dd_limit, digits=1)} (Sperre bis Freigabe)"
+             + (" – im Testbetrieb an die Risikostufe angepasst" if dd_limit > r.max_drawdown_pct else "")),
+            ("Orders pro Tag", str(r.max_orders_per_day)),
+            ("Höchstes Kursalter", f"{r.max_data_age_seconds} s"),
+            ("Stop-Loss je Position", fmt_pct(cfg.trading.stop_loss_pct, digits=1) if cfg.trading.use_stop_loss
+             else "aus"),
+            ("PDT-Schutz (USA)", "an" if r.pdt_protection else "aus"),
+        ])
         if snap is None:
             for c in self.cards.values():
                 c.set("–", "")
@@ -493,19 +503,19 @@ class RiskView(View):
             self.reset_btn.state(["disabled"])
             return
         rs = snap.risk
-        self.cards["dd"].set(fmt_pct(rs.get("drawdown") or 0), f"Grenze {dd_limit * 100:.0f} %",
+        self.cards["dd"].set(fmt_pct(rs.get("drawdown") or 0), f"Grenze {fmt_pct(dd_limit, digits=0)}",
                              "neg" if (rs.get("drawdown") or 0) > 0 else None)
         day = rs.get("daily_pnl_pct") or 0
-        self.cards["day"].set(fmt_pct(day, True), f"Grenze -{r.max_daily_loss_pct * 100:.1f} %", tone(day))
+        self.cards["day"].set(fmt_pct(day, True), f"Grenze {fmt_pct(-r.max_daily_loss_pct, digits=1)}", tone(day))
         a = snap.account
-        self.cards["lev"].set(f"{a.leverage:.2f}x" if a.equity > 0 else "–",
+        self.cards["lev"].set(fmt_factor(a.leverage) if a.equity > 0 else "–",
                               f"Brutto {fmt_money(a.gross_exposure, a.currency)}")
         self.cards["orders"].set(str(rs.get("orders_today", 0)), f"Daytrades 5 Tage: {rs.get('day_trades_5d', 0)}")
         if rs.get("locked"):
-            self.lock.configure(text=f"⛔ GESPERRT: {rs.get('lock_reason')}", foreground=self.app.pal["neg"])
+            self.lock.configure(text=f"Gesperrt: {rs.get('lock_reason')}", foreground=self.app.pal["neg"])
             self.reset_btn.state(["!disabled"])
         else:
-            self.lock.configure(text="✔ Keine Sperre aktiv", foreground=self.app.pal["pos"])
+            self.lock.configure(text="Keine Sperre aktiv", foreground=self.app.pal["pos"])
             self.reset_btn.state(["disabled"])
 
 
