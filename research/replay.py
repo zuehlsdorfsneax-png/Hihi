@@ -19,7 +19,7 @@ from pathlib import Path
 logging.disable(logging.CRITICAL)
 os.environ.setdefault("TRAID_HOME", tempfile.mkdtemp(prefix="traid-replay-"))
 
-from traid.config import AppConfig, RISK_PRESETS, effective_config  # noqa: E402
+from traid.config import AppConfig, RISK_PRESETS, apply_risk_preset, effective_config  # noqa: E402
 from traid.data.csv_provider import load_csv  # noqa: E402
 from traid.engine import EngineState, TradingEngine  # noqa: E402
 from traid.factory import make_calendar, make_sim_broker  # noqa: E402
@@ -50,14 +50,9 @@ def build(preset: str, savings: float, short: bool = False):
         eff = effective_config(cfg)
         eff.fee_profile = "kraken"
         return eff
-    p = RISK_PRESETS[preset]
     cfg = AppConfig(starting_cash=10000.0, fee_profile="trade_republic")
-    cfg.autopilot.assets = list(p["assets"])
-    for f in ("allow_short", "allow_leverage", "short_term"):
-        setattr(cfg.autopilot, f, p[f])
+    apply_risk_preset(cfg.autopilot, preset)
     cfg.autopilot.allow_short = cfg.autopilot.allow_short or short
-    cfg.autopilot.profile = p.get("profile", 1)
-    cfg.autopilot.protection = p.get("protection", 0.0)
     cfg.savings.amount = savings
     return effective_config(cfg)
 

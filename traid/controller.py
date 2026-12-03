@@ -258,20 +258,13 @@ class Controller:
     def compare_config(self, key: str) -> AppConfig:
         """Virtuelles Depot mit der Risikostufe ``key`` (gleicher Startbetrag, echte Kurse)."""
         import copy
-        from .config import RISK_PRESETS
-        preset = RISK_PRESETS[key]
+        from .config import apply_risk_preset
         c = copy.deepcopy(self.cfg)
         start = c.starting_cash if c.mode_enum is Mode.PAPER else (c.trading.capital_limit or c.starting_cash)
         c.mode, c.broker, c.data_provider = Mode.PAPER.value, "simulator", "yahoo"
         c.starting_cash = float(start) if start and start > 0 else 10000.0
         c.trading.capital_limit = 0.0
-        c.autopilot.enabled = True
-        c.autopilot.assets = list(preset["assets"])
-        for flag in ("allow_short", "allow_leverage", "short_term"):
-            setattr(c.autopilot, flag, bool(preset[flag]))
-        c.autopilot.profile = preset.get("profile", 1)
-        if "protection" in preset:
-            c.autopilot.protection = preset["protection"]
+        apply_risk_preset(c.autopilot, key)
         return effective_config(c)
 
     def _new_compare_engine(self, cfg: AppConfig, data) -> TradingEngine:

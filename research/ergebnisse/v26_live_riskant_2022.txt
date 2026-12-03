@@ -1,0 +1,11 @@
+
+=== Live-Simulation riskant 2022-01-03 – 2026-11-30 (8965 Abfragen, 88 s) ===
+Strategie supertrend {}, Hebel 1.0, Gewinnsicherung 0.0, Sparplan 0.0 €/Monat
+Einzahlungen 10000.00 €, Depotwert 15691.86 € (x1.57, ca. 9.6 % p. a. ohne Zeitgewichtung), Gebühren 549.00 €, Zinsen 0.00 €
+Größter Rückgang (live): −14.1 %
+Ausführungen 549, Aufträge 549, abgelehnt 0
+Fehler im Protokoll: 0
+Warnungen (häufigste): [('IS3N.DE', 2), ('EUNL.DE', 2), ('4GLD.DE', 2)]
+Kassenbuch = Cash: True  (10785.15 vs 10785.15)
+Offene Aufträge am Ende: 0, wartende Signale: ['4GLD.DE', 'ALV.DE', 'DTE.DE', 'EUNL.DE', 'IS3N.DE', 'MUV2.DE', 'SAP.DE', 'SIE.DE']
+Berichte geschrieben: 1795 Tages-, 256 Wochen-, 58 Monatsberichte

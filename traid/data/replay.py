@@ -4,6 +4,8 @@ heraus, was damals schon bekannt war.
 * Tageskerzen sind erst nach Sitzungsende fertig – während der Sitzung gibt es nur den Eröffnungskurs.
 * Xetra-Kurse kommen wie bei Yahoo ~15 Minuten verzögert.
 * Krypto: Tageskerze 00:00–24:00 UTC.
+* Optional (Zeitreise „wie im echten Leben“): ein zufälliger, aber zur Tageskerze passender Kursverlauf innerhalb
+  des Tages – von der Eröffnung zum Schluss, nie über Tageshoch oder unter Tagestief.
 
 So entscheidet TRAID in der Zeitreise genau wie im Live-Betrieb – ohne Blick in die Zukunft.
 """
@@ -20,12 +22,30 @@ class ReplayProvider(DataProvider):
     name = "replay"
     notice = "Zeitreise: historische Kurse, Tag für Tag freigegeben"
 
-    def __init__(self, bars: dict[str, list[Bar]], calendars: dict, clock, names: dict[str, str] | None = None):
+    def __init__(self, bars: dict[str, list[Bar]], calendars: dict, clock, names: dict[str, str] | None = None,
+                 intraday=None):
         self.bars = bars
         self.ts = {s: [b.ts for b in v] for s, v in bars.items()}
         self.cal = calendars
         self.clock = clock
         self.names = names or {}
+        #: optional (Zeitreise „wie im echten Leben“): Kursverlauf innerhalb des Tages statt nur Eröffnungskurs
+        self.intraday = intraday
+
+    def _session(self, symbol: str, bar: Bar) -> tuple[datetime, datetime]:
+        if "-" in symbol:
+            return bar.ts, bar.ts + timedelta(days=1)
+        cal = self.cal["us" if bar.ts.hour >= 12 else "de"]
+        return cal.session_bounds(cal.session_date(bar.ts))
+
+    def _running(self, symbol: str, b: Bar, asof: datetime) -> Bar:
+        """Laufende Sitzung: ohne Tagesverlauf nur der Eröffnungskurs, sonst der Kurs zu diesem Moment."""
+        if self.intraday is None:
+            return Bar(symbol, b.ts, b.open, b.open, b.open, b.open, b.volume, final=False)
+        start, end = self._session(symbol, b)
+        frac = (asof - start).total_seconds() / max((end - start).total_seconds(), 1.0)
+        price, high, low = self.intraday.at(symbol, b, frac)
+        return Bar(symbol, b.ts, b.open, high, low, price, b.volume, final=False)
 
     def _session_end(self, symbol: str, bar: Bar) -> datetime:
         if "-" in symbol:                                   # Krypto: Tageskerze 00:00–24:00 UTC
@@ -52,8 +72,8 @@ class ReplayProvider(DataProvider):
                 break
             if self._session_end(symbol, b) <= asof:
                 out.append(b)
-            else:                                           # laufende Sitzung: nur Eröffnungskurs bekannt
-                out.append(Bar(symbol, b.ts, b.open, b.open, b.open, b.open, b.volume, final=False))
+            else:                                           # laufende Sitzung (Eröffnungs- bzw. aktueller Kurs)
+                out.append(self._running(symbol, b, asof))
         return out
 
     def last_close(self, symbol: str) -> float | None:

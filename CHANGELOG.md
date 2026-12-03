@@ -1,5 +1,26 @@
 # Änderungen
 
+## 2.6.0 – 03.12.2026 – Stufe „Clever“, Anteil im Risiko, Zeitreise wie im echten Leben
+- **Stufe „Clever (30 % Maximal, Rest sicher)“:**
+  - Maximal-Regel mit 30 % des Geldes, Rest Bargeld
+  - Live-Simulation 2018–2026: 72.302 € (−16,3 %) statt 26.216 € (Ausgewogen) bzw. 39.045 € (Auch mal Risiko)
+  - 2022–2026: 23.157 € (−12,7 %) statt 18.877 € bzw. 15.692 €
+- **„Anteil im Risiko“:**
+  - neue Einstellung (`autopilot.risk_share` → `trading.risk_share`): Positionsgröße × Anteil
+  - Gesamtrisiko sinkt entsprechend
+  - alte Konfigurations-Hashes unverändert (Standardwert zählt nicht)
+- **Gemeinsame Hilfen** `apply_risk_preset` / `matching_preset` statt fünf Kopien (Assistent, Einstellungen, Konten,
+  Vergleichsdepots, Zeitreise, Bericht, Forschung).
+- **Zeitreise „wie im echten Leben“** (`Realism`, `RandomExecution`):
+  - Kurs im Tagesverlauf (Brownsche Brücke innerhalb Hoch/Tief), schwankende Spanne und Kursrutsch,
+    Abfragezeit ±15 Min.
+  - Startzahl im Bericht; „5 Durchläufe vergleichen“ zeigt die Spanne
+- **Oberfläche:** Schnellwahl zweispaltig, Assistent skaliert mit, Erklärtexte umbrochen.
+- **Forschung:**
+  - Overlays `scale=` (auch Shorts) und `noshort=1`, Sätze `P:clever …`
+  - Ergebnisse `research/ergebnisse/v26_*.txt`
+- **Tests:** `tests/test_clever_v26.py`.
+
 ## 2.5.0 – 03.12.2026 – Handy-Webseite, E-Mail, Anlageklassen USA/Europa/Asien, Messungen
 - **Handy-Webseite** (`traid/webapp.py`):
   - kleine Seite im Heimnetz: Wert, plus/minus, Bestand mit Börse, letzte Käufe/Verkäufe; Autopilot anhalten

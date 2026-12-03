@@ -1,0 +1,11 @@
+
+=== Live-Simulation clever 2018-01-02 – 2026-11-30 (16275 Abfragen, 168 s) ===
+Strategie supertrend {'short_mom': 365, 'short_mult': 2.0, 'short_crypto': 1, 'base_size': 0.5, 'fng_boost': 60, 'sent_all': 1}, Hebel 2.0, Gewinnsicherung 0.0, Sparplan 0.0 €/Monat
+Einzahlungen 10000.00 €, Depotwert 72302.23 € (x7.23, ca. 24.9 % p. a. ohne Zeitgewichtung), Gebühren 838.00 €, Zinsen 5023.33 €
+Größter Rückgang (live): −16.3 %
+Ausführungen 838, Aufträge 838, abgelehnt 0
+Fehler im Protokoll: 0
+Warnungen (häufigste): [('SXRV.DE', 5), ('ETH-EUR', 1)]
+Kassenbuch = Cash: True  (93036.31 vs 93036.31)
+Offene Aufträge am Ende: 0, wartende Signale: ['SXRV.DE']
+Berichte geschrieben: 3258 Tages-, 465 Wochen-, 106 Monatsberichte

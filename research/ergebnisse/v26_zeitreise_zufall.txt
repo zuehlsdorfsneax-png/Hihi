@@ -1,0 +1,6 @@
+clever 11 fertig 22929.84 DD 0.129 
+clever 22 fertig 22825.16 DD 0.129 
+clever 33 fertig 22940.93 DD 0.129 
+clever 44 fertig 22976.67 DD 0.128 
+clever 55 fertig 22876.94 DD 0.127 
+clever exakt fertig 23156.7 DD 0.127 

@@ -805,7 +805,9 @@ class TradingEngine:
         equity = self._sizing_equity(snap)
         if equity <= 0:
             return ZERO
-        budget = equity * weight
+        # Anteil im Risiko (Stufe „Clever“): nur dieser Teil des Depots folgt der Strategie, der Rest bleibt Bargeld
+        share = D(str(min(max(float(self.cfg.trading.risk_share or 1.0), 0.0), 1.0)))
+        budget = equity * weight * share
         value = budget * self.leverage * D(str(abs(target)))
         shorts_open = any(p.qty < 0 for s, p in snap.positions.items() if s != symbol)
         if self.leverage > 1 or target < 0 or shorts_open:

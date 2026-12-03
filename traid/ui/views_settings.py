@@ -7,7 +7,8 @@ from tkinter import filedialog, messagebox, ttk
 
 from ..config import (ASSET_CLASSES, FLAG_FACTS, INTERVALS, MAXIMAL_TEXT, PRESET_FACTS, PRESETS, PROFILE_TEXT,
                       PROTECTION_OPTIONS,
-                      RISK_FLAGS, RISK_PRESETS, STYLES, TURBO_TEXT, AppConfig, AutopilotConfig, risk_level)
+                      RISK_FLAGS, RISK_PRESETS, RISK_SHARE_OPTIONS, STYLES, TURBO_TEXT, AppConfig, AutopilotConfig,
+                      risk_level)
 from ..credentials import HAVE_KEYRING, alpaca_keys, mask, set_secret
 from ..fees import FEE_PROFILES
 from ..models import Mode
@@ -329,7 +330,7 @@ class SettingsView(View):
         quick = ttk.Frame(fr, style="Inner.TFrame")
         for i, (key, preset) in enumerate(RISK_PRESETS.items()):
             ttk.Button(quick, text=preset["name"], command=lambda k=key: self._risk_preset(k)).grid(
-                row=i // 3, column=i % 3, sticky="we", padx=(0, 6), pady=(0, 4))
+                row=i // 2, column=i % 2, sticky="we", padx=(0, 6), pady=(0, 4))   # 2 Spalten: nichts abgeschnitten
         f.add("Schnellwahl Risiko", quick)
         assets = ttk.Frame(fr, style="Inner.TFrame")
         for i, (key, ac) in enumerate(ASSET_CLASSES.items()):
@@ -360,6 +361,10 @@ class SettingsView(View):
         f.add("Gesamtrisiko", self.risk_label)
         combo(f, fr, "ap_protect", "Gewinnsicherung", [label for label, _ in PROTECTION_OPTIONS.values()],
               "Begrenzt Verluste vom Jahreshoch; kostet etwas Rendite", width=40)
+        share_box = combo(f, fr, "ap_share", "Anteil im Risiko", [label for label, _ in RISK_SHARE_OPTIONS.values()],
+                          "Nur dieser Teil folgt der Strategie, der Rest bleibt Bargeld (so arbeitet „Clever“)",
+                          width=40)
+        share_box.bind("<<ComboboxSelected>>", lambda e: self._update_risk())
         check(f, fr, "ap_auto", "Automatisch starten", "beim Öffnen von TRAID losgehen (nicht bei Echtgeld)")
         check(f, fr, "ap_notify", "Hinweise", "Hinweisfenster bei Käufen, Verkäufen und Warnungen")
         btn_row = ttk.Frame(fr, style="Inner.TFrame")
@@ -652,17 +657,25 @@ class SettingsView(View):
         self.v["ap_max"].set(preset.get("profile") == 4)
         if "protection" in preset:
             self.v["ap_protect"].set(PROTECTION_OPTIONS[preset["protection"]][0])
+        self.v["ap_share"].set(RISK_SHARE_OPTIONS[float(preset.get("risk_share", 1.0))][0])
         self._update_risk()
+
+    def _share_value(self) -> float:
+        label = self.v["ap_share"].get() if "ap_share" in self.v else ""
+        return next((val for val, (text, _) in RISK_SHARE_OPTIONS.items() if text == label), 1.0)
 
     def _update_risk(self):
         ap = AutopilotConfig(assets=[k for k in ASSET_CLASSES if self.v[f"asset_{k}"].get()])
         for k in RISK_FLAGS:
             setattr(ap, k, bool(self.v[f"flag_{k}"].get()))
+        ap.risk_share = self._share_value()
         level, word = risk_level(ap)
         if self.v["ap_turbo"].get():
             word += " · Turbo"
         if self.v["ap_max"].get():
             word += " · Maximal"
+        if ap.risk_share < 0.99:
+            word += f" · nur {fmt_pct(ap.risk_share, digits=0)} im Risiko"
         self.risk_label.configure(text=f"Risikostufe {level} von 5 · {word}")
 
     def on_show(self):
@@ -799,6 +812,8 @@ class SettingsView(View):
             v[f"flag_{key}"].set(bool(getattr(c.autopilot, key)))
         v["ap_protect"].set(PROTECTION_OPTIONS.get(round(c.autopilot.protection, 2), PROTECTION_OPTIONS[0.0])[0])
         v["ap_turbo"].set(int(c.autopilot.profile) == 3)
+        share = RISK_SHARE_OPTIONS.get(round(float(c.autopilot.risk_share or 1.0), 2))
+        v["ap_share"].set(share[0] if share else RISK_SHARE_OPTIONS[1.0][0])
         v["ap_max"].set(int(c.autopilot.profile) == 4)
         self._update_risk()
         v["ap_auto"].set(c.autopilot.auto_start)
@@ -904,6 +919,7 @@ class SettingsView(View):
         c.autopilot.assets = [k for k in ASSET_CLASSES if v[f"asset_{k}"].get()]
         c.autopilot.protection = next(val for val, (label, _) in PROTECTION_OPTIONS.items()
                                       if label == v["ap_protect"].get())
+        c.autopilot.risk_share = self._share_value()
         for key in RISK_FLAGS:
             setattr(c.autopilot, key, bool(v[f"flag_{key}"].get()))
         if v["ap_max"].get():

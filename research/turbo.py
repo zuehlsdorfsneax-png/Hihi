@@ -40,6 +40,7 @@ SETS = [
     ("P:riskant ab 2022", None, "XETRA", "2022-01-03|2026-12-01"),
     ("P:maximal ab 2022", None, "XETRA", "2022-01-03|2026-12-01"), ("P:maximal 18-21", None, "XETRA", "2018-01-02|2021-12-31"),
     ("P:sicher ab 2022", None, "XETRA", "2022-01-03|2026-12-01"),
+    ("P:clever ab 2022", None, "XETRA", "2022-01-03|2026-12-01"), ("P:clever 18-21", None, "XETRA", "2018-01-02|2021-12-31"),
     ("P:wachstum ab 2022", None, "XETRA", "2022-01-03|2026-12-01"),
     ("Krypto BTC+ETH 2017", ["BTC-EUR", "ETH-EUR"], "24/7", None),
     ("Krypto BTC+ETH ab 2022", ["BTC-EUR", "ETH-EUR"], "24/7", "2022-01-03|2026-12-01"),
@@ -116,11 +117,9 @@ def run(setname, symbols, market, start, spec):
     if symbols is None:
         key = setname[2:].split(" ")[0] if setname.startswith("P:") else "riskant"
         key, *extra = key.split("+")              # „P:ausgewogen+asien“ = Stufe plus zusätzliche Anlageklasse(n)
-        p = RISK_PRESETS[key]
-        ap = AppConfig().autopilot
-        for f in ("assets", "allow_short", "allow_leverage", "short_term"): setattr(ap, f, p[f])
+        from traid.config import apply_risk_preset
+        ap = apply_risk_preset(AppConfig().autopilot, key)
         ap.assets = list(ap.assets) + [e for e in extra if e not in ap.assets]
-        ap.profile = p.get("profile", 1); ap.protection = p.get("protection", 0.0)
         c2 = AppConfig(); c2.autopilot = ap; eff = effective_config(c2)
         symbols = eff.symbols
         if name == "preset":
@@ -142,6 +141,8 @@ def run(setname, symbols, market, start, spec):
     rawsig = ov.pop("rawsig", 0)
     season = ov.pop("season", None)                # Halloween-Regel: Mai–Oktober Aktien × season
     season_scope = int(ov.pop("season_scope", 1))  # 1 = nur Aktien, 2 = auch Krypto
+    scale = ov.pop("scale", None)                  # nur diesen Anteil riskant investieren, Rest bleibt Cash
+    noshort = ov.pop("noshort", 0)                 # Short der Stufe abschalten (kein Margin-Konto nötig)
     if ov.pop("taxhold", 0):
         cfg.tax.hold_for_tax_free = True
     lev = ov.pop("lev", 1.0)
@@ -161,9 +162,12 @@ def run(setname, symbols, market, start, spec):
         if "protection" not in ov_keys:
             cfg.trading.protection = eff.trading.protection
             cfg.trading.protection_multiplier = eff.trading.protection_multiplier
+        cfg.trading.risk_share = eff.trading.risk_share         # Anteil im Risiko (Stufe „Clever“)
         if eff.trading.allow_short and "borrow" not in ov_keys:
             cfg.trading.allow_short = True
             cfg.financing.borrow_rate_pa = eff.financing.borrow_rate_pa
+    if noshort:
+        cfg.trading.allow_short = False
     cfg.symbols = symbols
     cal = make_calendar(cfg)
     start, _, end = (start or "").partition("|")
@@ -207,6 +211,17 @@ def run(setname, symbols, market, start, spec):
                                            reason=f"{sig.reason} · Mai–Oktober ×{season:g}")
             return sig
         strat.on_bar = on_bar_season
+    if scale is not None:
+        # feste Risikoquote: jedes Ziel (Kauf und Short) × scale (Hebel 2x → 2·scale); der Rest bleibt ungenutzt (ohne Zinsen)
+        import dataclasses
+        inner_x = strat.on_bar
+
+        def on_bar_scale(ctx, bars, _inner=inner_x):
+            sig = _inner(ctx, bars)
+            if sig is None or sig.target is None or sig.target == 0:
+                return sig
+            return dataclasses.replace(sig, target=sig.target * scale)       # auch Short-Wetten verkleinern
+        strat.on_bar = on_bar_scale
     eng = TradingEngine(cfg, make_sim_broker(cfg, cal), None, strat, store=None, calendar=cal)
     r = eng.run_backtest(bars)
     m = r.metrics

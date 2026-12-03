@@ -1,0 +1,11 @@
+
+=== Live-Simulation ausgewogen 2022-01-03 – 2026-11-30 (8965 Abfragen, 65 s) ===
+Strategie autopilot {'profile': 1}, Hebel 1.0, Gewinnsicherung 0.0, Sparplan 0.0 €/Monat
+Einzahlungen 10000.00 €, Depotwert 18877.29 € (x1.89, ca. 13.8 % p. a. ohne Zeitgewichtung), Gebühren 67.00 €, Zinsen 0.00 €
+Größter Rückgang (live): −13.1 %
+Ausführungen 67, Aufträge 67, abgelehnt 0
+Fehler im Protokoll: 0
+Warnungen (häufigste): [('IS3N.DE', 2), ('EUNL.DE', 2), ('4GLD.DE', 2)]
+Kassenbuch = Cash: True  (366.00 vs 366.00)
+Offene Aufträge am Ende: 0, wartende Signale: ['4GLD.DE', 'EUNH.DE', 'EUNL.DE', 'IS3N.DE']
+Berichte geschrieben: 1794 Tages-, 256 Wochen-, 58 Monatsberichte

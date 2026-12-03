@@ -1,0 +1,11 @@
+Markt             preset                                   | preset|scale=0.25                        | preset|scale=0.3                         | preset|scale=0.35                        | preset|scale=0.3,noshort=1               | preset|scale=0.4,noshort=1              
+P:maximal          79.4% DD 47 3M≥20:35.6% ≤-20: 4.0%      |  18.7% DD 14 3M≥20: 5.1% ≤-20: 0.0%      |  22.5% DD 16 3M≥20: 7.7% ≤-20: 0.0%      |  26.8% DD 19 3M≥20:10.3% ≤-20: 0.0%      |  21.6% DD 14 3M≥20: 7.3% ≤-20: 0.0%      |  29.7% DD 18 3M≥20:12.7% ≤-20: 0.0%     
+P:maximal ab 2022  52.2% DD 37 3M≥20:31.2% ≤-20: 0.3%      |  12.5% DD 11 3M≥20: 0.3% ≤-20: 0.0%      |  15.3% DD 13 3M≥20: 1.7% ≤-20: 0.0%      |  18.1% DD 15 3M≥20: 3.8% ≤-20: 0.0%      |  11.8% DD 13 3M≥20: 1.7% ≤-20: 0.0%      |  16.0% DD 17 3M≥20: 8.2% ≤-20: 0.0%     
+P:maximal 18-21    96.8% DD 47 3M≥20:36.6% ≤-20: 8.8%      |  22.5% DD 14 3M≥20:11.4% ≤-20: 0.0%      |  27.0% DD 16 3M≥20:13.9% ≤-20: 0.0%      |  32.3% DD 19 3M≥20:15.6% ≤-20: 0.0%      |  34.3% DD 14 3M≥20:14.8% ≤-20: 0.0%      |  48.1% DD 18 3M≥20:18.8% ≤-20: 0.0%     
+------------------------------------------------------------
+preset                                         Ø CAGR  76.1%  Ø DD   44%  1M≥+20% 17.6%  3M≥+20% 34.5%  3M≤−20%  4.4%  Median 3M  +9.0%  Plus 3/3  nach Steuern Ø  64.0%
+preset|scale=0.25                              Ø CAGR  17.9%  Ø DD   13%  1M≥+20%  0.8%  3M≥+20%  5.6%  3M≤−20%  0.0%  Median 3M  +2.5%  Plus 3/3  nach Steuern Ø  13.5%
+preset|scale=0.3                               Ø CAGR  21.6%  Ø DD   15%  1M≥+20%  1.3%  3M≥+20%  7.8%  3M≤−20%  0.0%  Median 3M  +3.0%  Plus 3/3  nach Steuern Ø  16.4%
+preset|scale=0.35                              Ø CAGR  25.7%  Ø DD   17%  1M≥+20%  2.4%  3M≥+20%  9.9%  3M≤−20%  0.0%  Median 3M  +3.6%  Plus 3/3  nach Steuern Ø  19.7%
+preset|scale=0.3,noshort=1                     Ø CAGR  22.5%  Ø DD   13%  1M≥+20%  1.3%  3M≥+20%  8.0%  3M≤−20%  0.0%  Median 3M  +3.3%  Plus 3/3  nach Steuern Ø  17.5%
+preset|scale=0.4,noshort=1                     Ø CAGR  31.3%  Ø DD   17%  1M≥+20%  3.2%  3M≥+20% 13.2%  3M≤−20%  0.0%  Median 3M  +4.4%  Plus 3/3  nach Steuern Ø  24.8%

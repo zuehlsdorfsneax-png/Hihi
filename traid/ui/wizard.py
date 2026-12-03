@@ -7,13 +7,13 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from ..config import (ASSET_CLASSES, FLAG_FACTS, MAXIMAL_TEXT, PRESET_FACTS, PROTECTION_OPTIONS, RISK_FLAGS,
-                      RISK_PRESETS, TURBO_TEXT,
-                      AutopilotConfig, risk_level)
+                      RISK_PRESETS, RISK_SHARE_OPTIONS, TURBO_TEXT,
+                      AutopilotConfig, matching_preset, risk_level)
 from ..fees import FEE_PROFILES
 
 STRATEGY_WORDS = {3: "Turbo (Supertrend je Wert)", 4: "Maximal (Supertrend, Hebel nach Stimmung)"}
 from ..money import D, fmt_money
-from .theme import ui_font
+from .theme import px, ui_font
 from .widgets import ScrollFrame
 
 MODES = [
@@ -55,7 +55,8 @@ class SetupWizard(tk.Toplevel):
         self.configure(bg=app.pal["bg"])
         self.transient(app)
         height = min(780, self.winfo_screenheight() - 80)
-        self.geometry(f"860x{height}")
+        width = min(px(860), self.winfo_screenwidth() - 40)     # mitwachsen bei Windows-Skalierung 125/150 %
+        self.geometry(f"{width}x{height}")
         self.minsize(700, 480)
         self.step = max(0, min(3, int(start_step)))
         self._traces: list[tuple[tk.Variable, str]] = []
@@ -68,6 +69,7 @@ class SetupWizard(tk.Toplevel):
         self.v_assets = {k: tk.BooleanVar(value=k in ap.assets) for k in ASSET_CLASSES}
         self.v_flags = {k: tk.BooleanVar(value=bool(getattr(ap, k))) for k in RISK_FLAGS}
         self.v_protect = tk.DoubleVar(value=float(ap.protection))
+        self.v_share = tk.DoubleVar(value=float(ap.risk_share or 1.0))
         self.v_turbo = tk.BooleanVar(value=int(ap.profile) == 3)
         self.v_max = tk.BooleanVar(value=int(ap.profile) == 4)
         self.v_auto = tk.BooleanVar(value=ap.auto_start)
@@ -99,6 +101,7 @@ class SetupWizard(tk.Toplevel):
         for k, v in self.v_flags.items():
             setattr(ap, k, bool(v.get()))
         ap.protection = float(self.v_protect.get())
+        ap.risk_share = float(self.v_share.get())
         if self.v_max.get():
             ap.profile = 4
             ap.allow_leverage = True                   # Maximal braucht Hebel
@@ -233,14 +236,14 @@ class SetupWizard(tk.Toplevel):
         ttk.Label(quick, text="Schnellwahl:", style="Panel.TLabel").grid(row=0, column=0, sticky="w", padx=(0, 8))
         for i, (key, preset) in enumerate(RISK_PRESETS.items()):
             ttk.Button(quick, text=preset["name"], command=lambda k=key: self._apply_preset(k)).grid(
-                row=i // 3, column=1 + i % 3, sticky="we", padx=(0, 6), pady=(0, 4))
+                row=i // 2, column=1 + i % 2, sticky="we", padx=(0, 6), pady=(0, 4))   # 2 Spalten: nichts abgeschnitten
         grid = ttk.Frame(self.body, style="Inner.TFrame")
         grid.pack(fill="x", pady=(12, 0))
         visible = [(k, a) for k, a in ASSET_CLASSES.items() if k != "eigene" or self.cfg.custom_assets]
         for i, (key, ac) in enumerate(visible):
             ttk.Checkbutton(grid, text=f"{ac['name']}  ({ac['level']})", variable=self.v_assets[key],
                             command=self._update_meter).grid(row=i, column=0, sticky="w", pady=1)
-            ttk.Label(grid, text=ac["text"], style="Muted.TLabel", wraplength=430).grid(row=i, column=1, sticky="w", padx=12)
+            ttk.Label(grid, text=ac["text"], style="Muted.TLabel", wraplength=px(330)).grid(row=i, column=1, sticky="w", padx=12)
         ttk.Separator(self.body).pack(fill="x", pady=8)
         for key, (label, text) in RISK_FLAGS.items():
             ttk.Checkbutton(self.body, text=label, variable=self.v_flags[key], command=self._update_meter).pack(anchor="w")
@@ -263,6 +266,14 @@ class SetupWizard(tk.Toplevel):
                             command=self._update_meter).pack(side="left", padx=(0, 10))
         self.protect_fact = ttk.Label(self.body, text="", style="Muted.TLabel", wraplength=700, justify="left")
         self.protect_fact.pack(anchor="w", padx=(24, 0))
+        srow = ttk.Frame(self.body, style="Inner.TFrame")
+        srow.pack(anchor="w", pady=(8, 0))
+        ttk.Label(srow, text="Anteil im Risiko:", style="Panel.TLabel").pack(side="left", padx=(0, 8))
+        for value, (label, _) in RISK_SHARE_OPTIONS.items():
+            ttk.Radiobutton(srow, text=label, value=value, variable=self.v_share,
+                            command=self._update_meter).pack(side="left", padx=(0, 10))
+        self.share_fact = ttk.Label(self.body, text="", style="Muted.TLabel", wraplength=700, justify="left")
+        self.share_fact.pack(anchor="w", padx=(24, 0))
         self.meter = ttk.Label(self.body, text="", style="H2.TLabel")
         self.meter.pack(anchor="w", pady=(12, 0))
         self.fact = ttk.Label(self.body, text="", style="Muted.TLabel", wraplength=700, justify="left")
@@ -287,15 +298,11 @@ class SetupWizard(tk.Toplevel):
         self.v_max.set(preset.get("profile") == 4)
         if "protection" in preset:
             self.v_protect.set(preset["protection"])
+        self.v_share.set(float(preset.get("risk_share", 1.0)))
         self._update_meter()
 
     def _matching_preset(self) -> str | None:
-        ap = self._ap()
-        for key, p in RISK_PRESETS.items():
-            if set(p["assets"]) == set(ap.assets) and all(bool(p[f]) == bool(getattr(ap, f)) for f in RISK_FLAGS) \
-                    and (p.get("profile") == 3) == (int(ap.profile) == 3):
-                return key
-        return None
+        return matching_preset(self._ap())
 
     def _choice(self, var, other):
         """Turbo und Maximal schließen sich aus."""
@@ -313,6 +320,9 @@ class SetupWizard(tk.Toplevel):
         protect = PROTECTION_OPTIONS.get(round(float(self.v_protect.get()), 2), ("", ""))
         self.protect_fact.configure(text=protect[1] + " Bei Verlusten schichtet TRAID schrittweise in Cash um und "
                                     "steigt bei Erholung wieder ein. Kurslücken können die Grenze überschreiten.")
+        share = RISK_SHARE_OPTIONS.get(round(float(self.v_share.get()), 2))
+        if hasattr(self, "share_fact"):
+            self.share_fact.configure(text=share[1] if share else "")
 
     def _step3(self):
         self.hint.configure(text="Alles lässt sich später unter Einstellungen ändern.")
@@ -327,6 +337,7 @@ class SetupWizard(tk.Toplevel):
             f"Erlaubt:       {', '.join(ASSET_CLASSES[a]['name'] for a in ap.assets)}",
             f"Zusätzlich:    {', '.join(RISK_FLAGS[k][0] for k in RISK_FLAGS if getattr(ap, k)) or '–'}",
             f"Gewinnsicherung: {PROTECTION_OPTIONS.get(round(ap.protection, 2), ('Aus', ''))[0]}",
+            f"Anteil im Risiko: {RISK_SHARE_OPTIONS.get(round(ap.risk_share, 2), (f'{ap.risk_share * 100:.0f} %', ''))[0]}",
             f"Strategie:     {STRATEGY_WORDS.get(int(ap.profile), 'Autopilot wählt selbst')}",
             f"Gesamtrisiko:  {stars_text(level, word)}",
         ]

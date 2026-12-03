@@ -49,13 +49,11 @@ def max_drawdown(values: list[float]) -> float:
 def _settings_lines(cfg) -> list[str]:
     if cfg is None:
         return ["- (Einstellungen nicht verfügbar)"]
-    from .config import ASSET_CLASSES, RISK_PRESETS, effective_config
+    from .config import ASSET_CLASSES, RISK_PRESETS, effective_config, matching_preset
     ap = cfg.autopilot
     eff = effective_config(cfg)
-    preset = next((p["name"] for p in RISK_PRESETS.values()
-                   if sorted(p["assets"]) == sorted(ap.assets) and bool(p["allow_leverage"]) == ap.allow_leverage
-                   and bool(p["allow_short"]) == ap.allow_short and int(p.get("profile", 1)) == int(ap.profile)),
-                  "eigene Auswahl")
+    key = matching_preset(ap)
+    preset = RISK_PRESETS[key]["name"] if key else "eigene Auswahl"
     assets = ", ".join(ASSET_CLASSES[a]["name"] for a in ap.assets if a in ASSET_CLASSES) or "–"
     lines = [
         f"- Autopilot: {'an' if ap.enabled else 'aus'} · Risikostufe: {preset}",
@@ -63,7 +61,8 @@ def _settings_lines(cfg) -> list[str]:
         f"- Strategie: {eff.strategy.name} {json.dumps(eff.strategy.params, ensure_ascii=False) if eff.strategy.params else ''}".rstrip(),
         f"- Hebel: {eff.trading.leverage:g}× (höchstens {eff.risk.max_leverage:g}×) · Short: "
         f"{'erlaubt' if eff.trading.allow_short else 'aus'} · Gewinnsicherung: "
-        f"{fmt_pct(eff.trading.protection, digits=0) if eff.trading.protection else 'aus'}",
+        f"{fmt_pct(eff.trading.protection, digits=0) if eff.trading.protection else 'aus'} · Anteil im Risiko: "
+        f"{fmt_pct(eff.trading.risk_share, digits=0)}",
         f"- Werte: {', '.join(eff.symbols)}",
         f"- Intervall: {eff.interval} · Gebührenmodell: {eff.fee_profile} · Kursquelle: {eff.data_provider} · "
         f"Umschicht-Schwelle: {fmt_pct(eff.trading.rebalance_threshold, digits=0)}",

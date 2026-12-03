@@ -13,7 +13,7 @@ from . import texts
 from .components import HoldingsTable, Pill, StatCard, TradeList, holding_rows
 from .theme import px, type_font
 from .views_main import View
-from .widgets import EquityChart, ScrollFrame
+from .widgets import EquityChart, ScrollFrame, ToolTip
 
 WEEKDAYS = ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
 MINE = "Meine Einstellungen"
@@ -88,6 +88,24 @@ class TimeTravelView(View):
         self.btn_report = ttk.Button(row2, text="Bericht zum Weitergeben", command=self._report)
         self.btn_report.pack(side="left", padx=(8, 0))
         self.btn_report.state(["disabled"])
+        # Zeile 3: Zufall wie im echten Leben, mehrere Durchläufe vergleichen
+        row3 = ttk.Frame(ctl, style="Inner.TFrame")
+        row3.pack(fill="x", pady=(10, 0))
+        self.v_real = tk.BooleanVar(value=True)
+        real = ttk.Checkbutton(row3, text="Wie im echten Leben (kleiner Zufall – jeder Durchlauf etwas anders)",
+                               variable=self.v_real)
+        real.pack(side="left")
+        ToolTip(real, "An: Kurs im Tagesverlauf, Ausführungspreis und Uhrzeit der Abfrage schwanken etwas – wie im "
+                      "echten Betrieb. Die Kurse der Vergangenheit und die Regeln bleiben exakt gleich, deshalb "
+                      "unterscheiden sich die Ergebnisse meist nur wenig.\nAus: exakte Wiederholung – gleiche "
+                      "Einstellungen ergeben immer genau denselben Betrag.", lambda: self.app.pal)
+        self.btn_batch = ttk.Button(row3, text="5 Durchläufe vergleichen", command=self._batch_start)
+        self.btn_batch.pack(side="left", padx=(16, 0))
+        self.runs_label = ttk.Label(ctl, text="", style="Muted.TLabel", wraplength=1000, justify="left")
+        self.runs_label.pack(anchor="w", pady=(6, 0))
+        self.runs: list[dict] = []                 # beendete Durchläufe (nur in diesem Fenster)
+        self._batch_left = 0
+        self._recorded = None
 
         # ---------------------------------------------------------------- Uhr, Kennzahlen, Fortschritt
         # eine Karte statt Uhr-Band + vier Einzelkarten: spart eine Zeile, damit die Kurve genug Höhe bekommt
@@ -147,7 +165,7 @@ class TimeTravelView(View):
         self._update_buttons()
 
     # ------------------------------------------------------------------ Steuerung
-    def _start(self):
+    def _start(self, batch: bool = False):
         from ..timetravel import TimeTravel, apply_preset
         try:
             start, end = parse_day(self.v_start.get()), parse_day(self.v_end.get())
@@ -163,8 +181,12 @@ class TimeTravelView(View):
             cfg = apply_preset(cfg, key)
         if self.tt is not None and self.tt.running:
             self.tt.stop()
+        if not batch:
+            self._batch_left = 0
+        speed = 0.0 if batch else SPEEDS[self.v_speed.get()]
         try:
-            self.tt = TimeTravel(cfg, start, end, cash=cash, seconds_per_day=SPEEDS[self.v_speed.get()])
+            self.tt = TimeTravel(cfg, start, end, cash=cash, seconds_per_day=speed,
+                                 realistic=bool(self.v_real.get()) or batch)
         except ValueError as exc:
             messagebox.showwarning("Zeitreise", str(exc), parent=self)
             return
@@ -173,6 +195,59 @@ class TimeTravelView(View):
         self.tt.start()
         self._fast_clock()
         self._update_buttons()
+
+    # ------------------------------------------------------------------ mehrere Durchläufe
+    def _batch_start(self):
+        """5 Durchläufe hintereinander im Tempo „Maximum“, jeweils mit anderem Zufall – zeigt die Spanne."""
+        self._batch_left = 5
+        self.v_real.set(True)
+        self._start(batch=True)
+        self.after(500, self._batch_check)
+
+    def _batch_check(self):
+        tt = self.tt
+        if self._batch_left <= 0 or tt is None:
+            return
+        if tt.running:
+            self.after(500, self._batch_check)
+            return
+        self._record(tt)
+        if tt.state != "fertig":                     # gestoppt oder Fehler: Serie beenden
+            self._batch_left = 0
+            self._update_buttons()
+            return
+        self._batch_left -= 1
+        if self._batch_left > 0:
+            self._start(batch=True)
+            self.after(500, self._batch_check)
+        else:
+            self._update_buttons()
+
+    def _record(self, tt) -> None:
+        """Beendeten Durchlauf merken (einmal) und die Liste „Deine Durchläufe“ zeigen."""
+        if tt is None or tt is self._recorded or tt.state != "fertig" or not tt.summary:
+            return
+        self._recorded = tt
+        self.runs.append({"key": (tt.start_day, tt.end_day, round(tt.cash, 2), self.v_preset.get()),
+                          "value": float(tt.summary["end_value"]), "seed": tt.seed})
+        self._show_runs()
+
+    def _show_runs(self) -> None:
+        if not self.runs:
+            self.runs_label.configure(text="")
+            return
+        key = self.runs[-1]["key"]
+        same = [r for r in self.runs if r["key"] == key][-8:]
+        start, end, cash, preset = key
+        values = "  ·  ".join(fmt_money(r["value"], "EUR") + ("" if r["seed"] else " (exakt)") for r in same)
+        text = f"Deine Durchläufe ({preset}, {start:%d.%m.%Y}–{end:%d.%m.%Y}): {values}"
+        vals = [r["value"] for r in same]
+        if len(vals) > 1:
+            lo, hi = min(vals), max(vals)
+            text += (f"\nSpanne: {fmt_money(lo, 'EUR')} bis {fmt_money(hi, 'EUR')} – Unterschied "
+                     f"{fmt_pct((hi - lo) / cash, digits=1)} vom Startgeld. So viel macht der Zufall bei Kursen im "
+                     "Tagesverlauf, Ausführung und Uhrzeit aus; den Rest bestimmen die Kurse der Vergangenheit.")
+        self.runs_label.configure(text=text)
 
     def _pause(self):
         if self.tt is None:
@@ -197,7 +272,9 @@ class TimeTravelView(View):
         title = f"Zeitreise {tt.start_day:%d.%m.%Y}–{tt.sim_now:%d.%m.%Y} ({self.v_preset.get()})"
         extra = [f"- Startgeld: {tt.cash:,.2f} €".replace(",", "X").replace(".", ",").replace("X", "."),
                  "- „Einfach halten“: Startgeld am ersten Tag gleich verteilt auf alle Werte, dann liegen lassen.",
-                 "- Ablauf wie live: Tageskerzen erst nach Börsenschluss, Aufträge zur nächsten Eröffnung."]
+                 "- Ablauf wie live: Tageskerzen erst nach Börsenschluss, Aufträge zur nächsten Eröffnung.",
+                 (f"- Wie im echten Leben: an (Startzahl {tt.seed}) – Kurs im Tagesverlauf, Ausführung und Uhrzeit "
+                  "mit kleinem Zufall" if tt.seed else "- Wie im echten Leben: aus (exakte Wiederholung)")]
         text = build_report(tt.engine.store, tt.engine.run_id, title=title, cfg=tt.cfg, snapshot=snap,
                             benchmark=list(tt.benchmark), extra=extra)
         path = save_report(text, reports_dir() / "zeitreisen", title)
@@ -217,7 +294,14 @@ class TimeTravelView(View):
 
     def _update_buttons(self):
         running = self.tt is not None and self.tt.running
+        if self.tt is not None and not running:
+            self._record(self.tt)
         self.btn_start.state(["disabled"] if running else ["!disabled"])
+        self.btn_batch.state(["disabled"] if running or self._batch_left > 0 else ["!disabled"])
+        if self._batch_left > 0:
+            self.btn_batch.configure(text=f"Durchlauf {6 - self._batch_left} von 5 …")
+        else:
+            self.btn_batch.configure(text="5 Durchläufe vergleichen")
         self.btn_pause.state(["!disabled"] if running and self.tt.state in ("läuft", "pausiert") else ["disabled"])
         self.btn_stop.state(["!disabled"] if running else ["disabled"])
         done = self.tt is not None and self.tt.state in ("fertig", "gestoppt") and self.tt.engine is not None

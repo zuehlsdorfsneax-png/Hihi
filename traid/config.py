@@ -55,6 +55,8 @@ class TradingConfig:
     protection_window_days: int = 365    # Höchststand rollierend – verhindert dauerhaftes Festhängen in Cash
     safe_symbol: str = ""                # sicherer Baustein für den geschützten Teil (z. B. XEON.DE), leer = Cash
     safe_extra: bool = False             # True = sicherer Baustein nur für den Schutz, nicht Teil der Strategie
+    #: Anteil des Geldes, den die Strategie riskant anlegt (1 = alles); der Rest bleibt Bargeld (Stufe „Clever“)
+    risk_share: float = 1.0
 
 
 @dataclass
@@ -123,6 +125,7 @@ class AutopilotConfig:
     allow_leverage: bool = False         # Hebel bis 2x
     short_term: bool = False             # auch kurzfristige Strategien (mehr Handel)
     protection: float = 0.0              # Gewinnsicherung: 0 = aus, 0,3 / 0,2 = max. Verlust vom Jahreshoch
+    risk_share: float = 1.0              # Anteil im Risiko: 1 = alles, 0,3 = nur 30 %, Rest bleibt Bargeld
 
 
 @dataclass
@@ -275,6 +278,11 @@ RISK_PRESETS: dict[str, dict] = {
                  "allow_short": False, "allow_leverage": False, "short_term": False},
     "riskant": {"name": "Auch mal Risiko", "assets": ["aktien_etf", "einzelaktien", "krypto", "gold"],
                 "allow_short": False, "allow_leverage": False, "short_term": False},
+    # Clever: die Regel von „Maximal“, aber nur mit 30 % des Geldes – 70 % bleiben Bargeld. Gemessen (README „Neu in
+    # Version 2.6“): 2018–2026 22,5 % pro Jahr bei −16 % größtem Einbruch, ab 2022 15,3 % bei −13 % – „Ausgewogen“
+    # 9,6 % / −14 % bzw. 12,9 % / −13 %. In allen 15 Prüf-Körben im Plus. Kein Kredit nötig (höchstens 60 % investiert).
+    "clever": {"name": "Clever (30 % Maximal, Rest sicher)", "assets": ["tech", "krypto"], "allow_short": True,
+               "allow_leverage": True, "short_term": False, "profile": 4, "protection": 0.0, "risk_share": 0.3},
     # Turbo: gestreuter Korb mit Krypto und Tech, Supertrend je Wert, Hebel 2x nur im Aufwärtstrend,
     # Gewinnsicherung 30 % (README Abschnitt 2d). Höchste gemessene Rendite – und deutliche Einbrüche.
     "turbo": {"name": "Turbo (max. Rendite)", "assets": ["anleihen", "gold", "aktien_etf", "tech", "krypto"],
@@ -297,6 +305,10 @@ PRESET_FACTS = {
     "maximal": ("Live-Simulation, 10.000 € Start: 2018–2026 → 2,86 Mio. € (größter Rückgang −48 %), 2022–2026 → "
                 "119.946 € (−37 %); Turbo zum Vergleich 121.121 € bzw. 20.756 €. Vergangenheit mit Krypto-Boom und den "
                 "stärksten Indizes des Jahrzehnts – keine Vorhersage."),
+    "clever": ("Live-Simulation, 10.000 € Start: 2018–2026 → 72.302 € (größter Rückgang −16 %), 2022–2026 → "
+               "23.157 € (−13 %); „Ausgewogen“ zum Vergleich 26.216 € (−20 %) bzw. 18.877 € (−13 %). Nur 30 % des "
+               "Geldes folgen der Maximal-Regel, der Rest bleibt Bargeld – kein Kredit nötig. 15 Prüf-Körbe: alle im "
+               "Plus, Ø 17,3 % pro Jahr, Ø −13 %. Vergangenheit mit starkem Nasdaq und Krypto – keine Vorhersage."),
     "turbo": ("Test 2018–2026: 32,0 % pro Jahr, größter Einbruch −28 % (Halten: 16,7 %, −40 %); in 20 % aller "
               "3-Monats-Zeiträume ≥ +20 %. Nur 2022–2026 (mit Krypto-Crash): 16,7 % pro Jahr, −23 % (Halten: "
               "8,1 %, −30 %), ≥ +20 % in 13 % der 3-Monats-Zeiträume. Keine Vorhersage."),
@@ -327,6 +339,9 @@ def risk_level(ap: "AutopilotConfig") -> tuple[int, str]:
     stars = int((max(levels) + sum(levels) / len(levels)) / 2 + 0.5 - 1e-9)   # x,5 wird abgerundet
     stars += int(ap.allow_short) + int(ap.allow_leverage) + int(ap.short_term and stars < 5)
     stars = max(1, min(stars, 5))
+    share = float(getattr(ap, "risk_share", 1.0) or 1.0)
+    if share < 0.99:                       # nur ein Teil im Risiko: ein Drittel ≈ zwei Stufen ruhiger (gemessen)
+        stars = max(1, stars - (2 if share <= 0.35 else 1))
     words = {1: "sehr niedrig", 2: "niedrig", 3: "mittel", 4: "hoch", 5: "sehr hoch"}
     return stars, words[stars]
 
@@ -344,6 +359,42 @@ def drawdown_limit(cfg: "AppConfig") -> float:
         stars, _ = risk_level(cfg.autopilot)
         limit = max(limit, {1: 0.25, 2: 0.25, 3: 0.35, 4: 0.50, 5: 0.60}[stars])
     return limit
+
+
+#: Auswahl „Anteil im Risiko“ (Einstellungen und Assistent)
+RISK_SHARE_OPTIONS = {
+    1.0: ("Alles (100 %)", "Das ganze Geld folgt der Strategie."),
+    0.5: ("Die Hälfte (50 %)", "Die Hälfte folgt der Strategie, die andere Hälfte bleibt Bargeld."),
+    0.3: ("Ein knappes Drittel (30 %)", "30 % folgen der Strategie, 70 % bleiben Bargeld – so arbeitet „Clever“. "
+                                        "Größte Einbrüche etwa ein Drittel so tief."),
+}
+
+PRESET_FIELDS = ("allow_short", "allow_leverage", "short_term")
+
+
+def apply_risk_preset(ap: "AutopilotConfig", key: str) -> "AutopilotConfig":
+    """Risikostufe ``key`` auf die Autopilot-Einstellungen übertragen (an Ort und Stelle)."""
+    p = RISK_PRESETS[key]
+    ap.enabled = True
+    ap.assets = list(p["assets"])
+    for f in PRESET_FIELDS:
+        setattr(ap, f, bool(p[f]))
+    ap.profile = int(p.get("profile", 1))
+    ap.protection = float(p.get("protection", 0.0))
+    ap.risk_share = float(p.get("risk_share", 1.0))
+    return ap
+
+
+def matching_preset(ap: "AutopilotConfig") -> str | None:
+    """Schlüssel der Risikostufe, die genau zu den Häkchen passt – sonst None („eigene Auswahl“)."""
+    def special(profile) -> int:                 # nur Turbo (3) und Maximal (4) sind eigene Strategien
+        return int(profile) if int(profile) in (3, 4) else 0
+    for key, p in RISK_PRESETS.items():
+        if sorted(p["assets"]) == sorted(ap.assets) and all(bool(p[f]) == bool(getattr(ap, f)) for f in PRESET_FIELDS) \
+                and special(p.get("profile", 1)) == special(ap.profile) \
+                and abs(float(p.get("risk_share", 1.0)) - float(getattr(ap, "risk_share", 1.0) or 1.0)) < 0.01:
+            return key
+    return None
 
 
 def is_turbo(ap: "AutopilotConfig") -> bool:
@@ -429,7 +480,15 @@ NON_TRADING_KEYS = ("theme", "ui_expert", "ui_overview", "tax", "notify", "extra
                     "web")
 
 
+#: Felder ab 2.6 in Unterabschnitten: mit Standardwert nicht im Hash (sonst passten alte Läufe nicht mehr)
+NEW_NESTED_DEFAULTS = {("trading", "risk_share"): 1.0, ("autopilot", "risk_share"): 1.0}
+
+
 def _hash_dict(data: dict) -> str:
+    for (section, key), default in NEW_NESTED_DEFAULTS.items():
+        part = data.get(section)
+        if isinstance(part, dict) and key in part and part[key] == default:
+            data = {**data, section: {k: v for k, v in part.items() if k != key}}
     payload = json.dumps(data, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
 
@@ -602,6 +661,7 @@ def effective_config(cfg: AppConfig) -> AppConfig:
         eff.trading.protection_window_days = 365
         eff.trading.safe_symbol = ""                               # geschützter Teil bleibt Cash (s. README)
     eff.trading.allow_short = bool(ap.allow_short)
+    eff.trading.risk_share = min(max(float(getattr(ap, "risk_share", 1.0) or 1.0), 0.05), 1.0)
     from .market_calendar import trades_around_the_clock
     if eff.trading.allow_short and any(trades_around_the_clock(s) for s in eff.symbols):
         # Krypto-Short über Margin: realistische Leihgebühr statt der Aktien-Leihgebühr (3 %)

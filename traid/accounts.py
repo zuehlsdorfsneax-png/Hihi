@@ -258,12 +258,10 @@ def sync_from_config(account_id: str, cfg) -> None:
         account.starting_cash = float(cfg.trading.capital_limit or 0)
     account.currency = cfg.currency
     try:
-        from .config import RISK_PRESETS
+        from .config import RISK_PRESETS, matching_preset
         ap = cfg.autopilot
-        match = next((p["name"] for p in RISK_PRESETS.values()
-                      if sorted(p["assets"]) == sorted(ap.assets) and bool(p["allow_leverage"]) == ap.allow_leverage
-                      and bool(p["allow_short"]) == ap.allow_short), "")
-        account.risk = match or ("eigene Auswahl" if ap.enabled else "")
+        key = matching_preset(ap)
+        account.risk = RISK_PRESETS[key]["name"] if key else ("eigene Auswahl" if ap.enabled else "")
     except Exception:
         pass
     save_meta(account)

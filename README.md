@@ -154,6 +154,49 @@ Was geändert wurde:
 - Beides steht im Kassenbuch. Auch das Fortsetzen nach einem Absturz rechnet es korrekt nach.
 - **Budget-Deckel bei Broker-Konten:** Das bisherige Ergebnis von TRAID wird dauerhaft gespeichert (je Broker und Konto-Art). Ein Neustart „vergisst“ also keine Verluste. Anzeigen und zurücksetzen: *Einstellungen → Echtes Geld / Broker verbinden*.
 
+### Neu in Version 2.6: Stufe „Clever“ – wenig Einbruch, viel Rendite – und eine Zeitreise wie im echten Leben
+
+**Neue Risikostufe „Clever (30 % Maximal, Rest sicher)“.** Idee: Die Regel mit der höchsten gemessenen Rendite („Maximal“: Nasdaq-100, Bitcoin, Ether, Supertrend je Wert, Hebel nur in Gier-Phasen) wird nur mit **30 % des Geldes** gefahren. 70 % bleiben Bargeld. So bleibt ein großer Teil der Rendite, aber die Einbrüche sind etwa ein Drittel so tief. Es ist kein Kredit nötig, denn selbst mit Hebel sind höchstens 60 % des Geldes investiert.
+
+Live-Simulation über den echten Programmablauf, Tag für Tag mit 5 Abfragen, 10.000 € Start, echte Gebühren und Leihkosten:
+
+| Stufe | 2018 bis heute | größter Einbruch | 2022 bis heute | größter Einbruch |
+|---|---|---|---|---|
+| Ausgewogen | 26.216 € | −19,5 % | 18.877 € | −13,1 % |
+| Auch mal Risiko | 39.045 € | −16,9 % | 15.692 € | −14,1 % |
+| **Clever** | **72.302 €** | **−16,3 %** | **23.157 €** | **−12,7 %** |
+
+Messung mit Tageskursen (`research/turbo.py`), Durchschnitt pro Jahr:
+
+| Messung | Clever | Ausgewogen | Auch mal Risiko |
+|---|---|---|---|
+| ab 2018 | **22,5 %** (−16 %) | 9,6 % (−14 %) | 16,3 % (−17 %) |
+| ab 2022 | **15,3 %** (−13 %) | 12,9 % (−13 %) | 10,7 % (−10 %) |
+| 2018–2021 | **27,0 %** (−16 %) | – | – |
+| 15 weitere Körbe (Krypto, Nasdaq, Welt, Turbo-Korb …) | alle 15 im Plus, Ø 17,3 % (Ø −13 %) | – | – |
+
+Welcher Anteil? Gemessen wurden 25 %, 30 %, 35 %, 40 % und 50 %. 30 % ist der größte Anteil, bei dem der größte Einbruch in beiden Zeiträumen nicht tiefer ist als bei „Ausgewogen“ (ab 2018 −16 % statt −14 %, ab 2022 gleich). Mit 50 % sind es 39,4 % bzw. 26,6 % pro Jahr bei −26 % bzw. −21 % – dafür gibt es die Einstellung „Anteil im Risiko“.
+
+**Ehrlich:**
+- Die hohen Zahlen stammen aus einer Zeit, in der Nasdaq und Krypto außergewöhnlich stark waren. Das kann sich ändern. Gewinn ist nie garantiert.
+- Die 70 % Bargeld bekommen in der Messung keine Zinsen. Zahlt dein Broker Zinsen, wird es etwas besser.
+- Echtes Geld: Interactive Brokers (Krypto dort über Xetra-ETNs, ohne Short) oder Kraken (nur Krypto).
+
+**Neu in den Einstellungen und im Assistenten:** „Anteil im Risiko“ mit den Stufen Alles, Hälfte oder 30 %. Nur dieser Teil folgt der Strategie, der Rest bleibt Bargeld. Das Gesamtrisiko sinkt entsprechend (Clever: „mittel“ statt „sehr hoch“).
+
+**Zeitreise wie im echten Leben.** Bisher kam bei gleichen Einstellungen immer exakt derselbe Betrag heraus. Das war kein Fehler: Die Zeitreise spielt dieselben Kurse der Vergangenheit mit denselben festen Regeln ab, und dabei gab es keinen Zufall. Im echten Betrieb gibt es aber kleine Unterschiede. Neu ist deshalb das Häkchen **„Wie im echten Leben“** (Standard: an):
+- **Kurs im Tagesverlauf:** ein zufälliger, zur Tageskerze passender Weg von Eröffnung zu Schluss, nie über Tageshoch oder unter Tagestief. Bisher galt den ganzen Tag der Eröffnungskurs.
+- **Ausführung:** Die Spanne zwischen Kauf- und Verkaufskurs und der Kursrutsch schwanken je Auftrag.
+- **Uhrzeit:** Die fünf Abfragen am Tag kommen bis zu 15 Minuten früher oder später.
+- **„5 Durchläufe vergleichen“** spielt dieselbe Zeitreise fünfmal mit anderem Zufall und zeigt die Spanne. Die Unterschiede bleiben klein, weil die Kurse der Vergangenheit feststehen. Gerade das zeigt, wie stark das Ergebnis vom Markt abhängt und wie wenig vom Zufall der Ausführung.
+- Ohne Häkchen gibt es wie bisher eine exakte Wiederholung. Der Bericht zum Weitergeben nennt die Startzahl des Zufalls.
+- **Gemessen mit echten Kursen** (Clever, 2022 bis heute, 10.000 € Start):
+  - exakte Wiederholung: 23.157 €
+  - fünf Durchläufe „wie im echten Leben“: 22.825 € bis 22.977 €, also etwa 1,5 % des Startgelds Unterschied und im Schnitt etwas weniger, weil die Ausführung im Mittel etwas teurer ist als die feste Annahme
+  - Rohdaten: `research/ergebnisse/v26_zeitreise_zufall.txt`
+
+**Kleinere Verbesserungen:** Schnellwahl-Knöpfe in Einstellungen und Assistent in zwei Spalten (nichts mehr abgeschnitten). Der Assistent wächst mit der Windows-Skalierung mit, Erklärungen werden umbrochen statt abgeschnitten.
+
 ### Neu in Version 2.5: Handy-Webseite, E-Mail, mehr Börsen zum Ankreuzen – und zwei Ideen ehrlich gemessen
 
 **Handy-Webseite** (*Einstellungen → Benachrichtigungen → Handy-Webseite*):

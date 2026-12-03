@@ -9,16 +9,18 @@ from __future__ import annotations
 
 import copy
 import logging
+import random
 import threading
 import time
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
-from .config import AppConfig, RISK_PRESETS, effective_config
+from .config import AppConfig, apply_risk_preset, effective_config
 from .data.base import DataProvider
 from .data.replay import ReplayProvider
 from .engine import EngineSnapshot, TradingEngine
 from .factory import make_calendar, make_sim_broker
+from .fees import ExecutionModel
 from .models import Bar, Event
 from .storage import Store
 from .strategies import create_strategy
@@ -33,17 +35,87 @@ SPEEDS = {"1×  (1 Tag in 5 Sekunden)": 5.0, "5×  (1 Tag pro Sekunde)": 1.0, "2
 DEFAULT_SPEED = "5×  (1 Tag pro Sekunde)"
 
 
+class Realism:
+    """„Wie im echten Leben“: kleine Zufallsabweichungen, damit jeder Durchlauf etwas anders endet.
+
+    * Kurs im Tagesverlauf: zufälliger Weg von der Eröffnung zum Schluss, nie über Tageshoch oder unter Tagestief
+      (statt nur des Eröffnungskurses) – Käufe zur Eröffnung landen so mal etwas günstiger, mal teurer.
+    * Ausführung: Spanne zwischen Kauf- und Verkaufskurs und Kursrutsch schwanken je Auftrag (½× bis 2× bzw. 0× bis 4×
+      der Annahme).
+    * Uhrzeit: die fünf Abfragen am Tag kommen bis zu ±15 Minuten früher oder später – wie ein PC, der mal später
+      aufwacht.
+    Gleiche Startzahl (``seed``) = gleicher Durchlauf; die Kurse selbst und die Regeln bleiben exakt die echten."""
+
+    STEPS = 48
+
+    def __init__(self, seed: int):
+        self.seed = int(seed)
+        self._paths: dict[tuple, list[float]] = {}
+
+    def _rng(self, *parts) -> random.Random:
+        return random.Random("|".join(str(x) for x in (self.seed, *parts)))
+
+    def _path(self, symbol: str, bar: Bar) -> list[float]:
+        key = (symbol, bar.ts)
+        path = self._paths.get(key)
+        if path is None:
+            rng = self._rng(symbol, bar.ts.isoformat())
+            o, c, hi, lo = float(bar.open), float(bar.close), float(bar.high), float(bar.low)
+            hi, lo = max(hi, o, c), min(lo, o, c)
+            walk = [0.0]
+            for _ in range(self.STEPS):
+                walk.append(walk[-1] + rng.gauss(0.0, 1.0))
+            n = self.STEPS
+            bridge = [walk[k] - k / n * walk[-1] for k in range(n + 1)]       # beginnt und endet bei 0
+            base = [o + (c - o) * k / n for k in range(n + 1)]
+            up = max(b for b in bridge)
+            down = -min(b for b in bridge)
+            room_up = min(hi - x for x in base)
+            room_down = min(x - lo for x in base)
+            scale = min(room_up / up if up > 0 else float("inf"), room_down / down if down > 0 else float("inf"))
+            scale = 0.0 if scale == float("inf") else scale
+            path = [min(max(x + scale * b, lo), hi) for x, b in zip(base, bridge)]
+            if len(self._paths) > 20000:
+                self._paths.clear()
+            self._paths[key] = path
+        return path
+
+    def at(self, symbol: str, bar: Bar, frac: float):
+        """(Kurs, bisheriges Hoch, bisheriges Tief) zum Anteil ``frac`` der Handelszeit."""
+        path = self._path(symbol, bar)
+        i = int(min(max(frac, 0.0), 1.0) * self.STEPS)
+        seen = path[:i + 1]
+        return (Decimal(str(round(path[i], 6))), Decimal(str(round(max(seen), 6))),
+                Decimal(str(round(min(seen), 6))))
+
+    def tick_times(self, day: date) -> list[datetime]:
+        rng = self._rng("uhr", day.isoformat())
+        out = []
+        for i, (h, m) in enumerate(TICKS):
+            shift = rng.randint(0, 20) if i == 0 else rng.randint(-15, 15)
+            out.append(datetime(day.year, day.month, day.day, h, m, tzinfo=UTC) + timedelta(minutes=shift))
+        return out
+
+
+class RandomExecution:
+    """Ausführungspreis mit schwankender Spanne und schwankendem Kursrutsch (gleiche Schnittstelle wie
+    ``ExecutionModel``)."""
+
+    def __init__(self, base: ExecutionModel, seed: int):
+        self.base = base
+        self.half_spread_bps, self.slippage_bps = base.half_spread_bps, base.slippage_bps
+        self.rng = random.Random(f"{seed}|ausfuehrung")
+
+    def exec_price(self, is_buy: bool, ref_price, bid=None, ask=None) -> Decimal:
+        spread = self.base.half_spread_bps * Decimal(str(round(self.rng.uniform(0.5, 2.0), 3)))
+        slip = self.base.slippage_bps * Decimal(str(round(min(self.rng.expovariate(1.0), 4.0), 3)))
+        return ExecutionModel(spread, slip).exec_price(is_buy, ref_price, bid, ask)
+
+
 def apply_preset(cfg: AppConfig, key: str) -> AppConfig:
     """Risikostufe (Schnellwahl) auf eine Kopie der Einstellungen anwenden."""
     cfg = copy.deepcopy(cfg)
-    p = RISK_PRESETS[key]
-    ap = cfg.autopilot
-    ap.enabled = True
-    ap.assets = list(p["assets"])
-    for f in ("allow_short", "allow_leverage", "short_term"):
-        setattr(ap, f, p[f])
-    ap.profile = p.get("profile", 1)
-    ap.protection = p.get("protection", 0.0)
+    apply_risk_preset(cfg.autopilot, key)
     return cfg
 
 
@@ -51,7 +123,8 @@ class TimeTravel:
     """Ein Zeitreise-Lauf in einem eigenen Thread. Die Oberfläche liest ``snapshot()`` und ``status()``."""
 
     def __init__(self, cfg: AppConfig, start: date, end: date | None = None, cash: float = 10000.0,
-                 seconds_per_day: float = 1.0, data: DataProvider | None = None, now=None):
+                 seconds_per_day: float = 1.0, data: DataProvider | None = None, now=None,
+                 realistic: bool = False, seed: int | None = None):
         if end is None:
             end = (now or datetime.now(UTC)).date() - timedelta(days=1)
         if start >= end:
@@ -61,6 +134,10 @@ class TimeTravel:
         self.cash = float(cash)
         self.seconds_per_day = float(seconds_per_day)
         self.data = data
+        #: „wie im echten Leben“: Zufallsabweichungen mit dieser Startzahl (None = exakt wiederholbar)
+        self.realistic = bool(realistic)
+        self.seed = (seed if seed is not None else random.SystemRandom().randint(1, 999_999)) if realistic else None
+        self.realism = Realism(self.seed) if realistic else None
         self.state = "neu"                    # neu | lädt | läuft | pausiert | fertig | gestoppt | fehler
         self.message = ""
         self.engine: TradingEngine | None = None
@@ -167,6 +244,12 @@ class TimeTravel:
                 log.warning("Stimmungsdaten für die Zeitreise fehlen: %s", exc)
         return eff, bars
 
+    def tick_times(self, day: date) -> list[datetime]:
+        """Die fünf Abfragen des Tages – mit „wie im echten Leben“ leicht verschoben."""
+        if self.realism is not None:
+            return self.realism.tick_times(day)
+        return [datetime(day.year, day.month, day.day, h, m, tzinfo=UTC) for h, m in TICKS]
+
     def _sleep(self, seconds: float) -> None:
         end = time.monotonic() + seconds
         while not self._stop.is_set():
@@ -187,9 +270,12 @@ class TimeTravel:
             clock = {"now": self.sim_now}
             used = getattr(self, "_data_used", None)
             names = {s: (used.display_name(s) if used is not None else None) or s for s in bars}
-            self.provider = ReplayProvider(bars, cals, lambda: clock["now"], names)
+            self.provider = ReplayProvider(bars, cals, lambda: clock["now"], names, intraday=self.realism)
             store = Store()                                   # eigenes Konto im Speicher – nie das echte Depot
-            engine = TradingEngine(eff, make_sim_broker(eff, cal), self.provider,
+            broker = make_sim_broker(eff, cal)
+            if self.realism is not None:
+                broker.execution = RandomExecution(broker.execution, self.seed)
+            engine = TradingEngine(eff, broker, self.provider,
                                    create_strategy(eff.strategy.name, eff.strategy.params), store=store,
                                    calendar=cal, clock=lambda: clock["now"])
             engine.reports_enabled = False
@@ -207,18 +293,16 @@ class TimeTravel:
                 # Tage ohne Handel (Wochenende/Feiertag ohne Krypto) laufen schneller durch
                 trading = crypto or cal.is_trading_day(day)
                 span = self.seconds_per_day / len(TICKS) * (1.0 if trading else 0.15)
-                for i, (h, m) in enumerate(TICKS):
+                times = self.tick_times(day)
+                for i, now in enumerate(times):
                     while self._paused.is_set() and not self._stop.is_set():
                         time.sleep(0.05)
                     if self._stop.is_set():
                         break
-                    now = datetime(day.year, day.month, day.day, h, m, tzinfo=UTC)
                     clock["now"] = now
                     engine._process_commands()
                     engine.live_tick()
-                    nh, nm = TICKS[i + 1] if i + 1 < len(TICKS) else TICKS[0]
-                    nxt = datetime(day.year, day.month, day.day, nh, nm, tzinfo=UTC) + \
-                        (timedelta(days=1) if i + 1 >= len(TICKS) else timedelta(0))
+                    nxt = times[i + 1] if i + 1 < len(times) else self.tick_times(day + timedelta(days=1))[0]
                     self.sim_now, self._next_sim = now, nxt
                     self._tick_wall, self._tick_span = time.monotonic(), span
                     if span > 0:
