@@ -1,0 +1,15 @@
+Markt             preset|self_check_days=200,self_check_ma
+P:sicher            5.1% DD  6 3M≥20: 0.0% ≤-20: 0.0%     
+P:ausgewogen        8.8% DD 13 3M≥20: 0.0% ≤-20: 0.0%     
+P:wachstum         12.1% DD 27 3M≥20: 0.1% ≤-20: 0.3%     
+P:riskant          16.2% DD 16 3M≥20: 3.3% ≤-20: 0.0%     
+P:turbo            33.0% DD 24 3M≥20:19.8% ≤-20: 0.0%     
+P:maximal          69.0% DD 42 3M≥20:31.7% ≤-20: 2.9%     
+P:turbo ab 2022    13.3% DD 22 3M≥20:10.8% ≤-20: 0.0%     
+P:ausgewogen ab 2022  11.5% DD 14 3M≥20: 0.1% ≤-20: 0.0%     
+P:riskant ab 2022  10.7% DD 10 3M≥20: 0.0% ≤-20: 0.0%     
+P:maximal ab 2022  41.6% DD 36 3M≥20:25.7% ≤-20: 0.3%     
+P:sicher ab 2022    0.6% DD 11 3M≥20: 0.0% ≤-20: 0.0%     
+P:wachstum ab 2022  13.1% DD 15 3M≥20: 0.0% ≤-20: 0.0%     
+------------------------------------------------------------
+preset|self_check_days=200,self_check_margin=0 Ø CAGR  19.6%  Ø DD   20%  1M≥+20%  2.6%  3M≥+20%  7.6%  3M≤−20%  0.3%  Median 3M  +2.8%  Plus 12/12  nach Steuern Ø  16.7%

@@ -73,3 +73,41 @@ def test_backtest_ignores_one_day_glitch(check):
 
 def test_price_check_does_not_change_old_hashes():
     assert AppConfig().legacy_hash() == "6d023d8e36e27018"
+
+
+# ---------------------------------------------------------------- Selbstkontrolle
+def test_self_check_automatic_only_where_measured_free():
+    from traid.config import apply_risk_preset, effective_config
+    for key, expected in (("clever", 200), ("riskant", 200), ("maximal", 0), ("turbo", 0), ("ausgewogen", 0)):
+        c = AppConfig()
+        apply_risk_preset(c.autopilot, key)
+        assert effective_config(c).trading.self_check_days == expected, key
+    c = AppConfig()
+    apply_risk_preset(c.autopilot, "maximal")
+    c.autopilot.self_check = "an"
+    assert effective_config(c).trading.self_check_days == 200
+    apply_risk_preset(c.autopilot, "clever")
+    c.autopilot.self_check = "aus"
+    assert effective_config(c).trading.self_check_days == 0
+    assert AppConfig().legacy_hash() == "6d023d8e36e27018"
+
+
+def test_self_check_halves_positions_when_depot_lags_and_reports_it():
+    from traid.strategies.base import Signal
+    cfg = AppConfig(mode="backtest", symbols=["X-EUR"], market="24/7", interval="1d")
+    cfg.trading.self_check_days, cfg.trading.self_check_margin, cfg.trading.self_check_factor = 200, 0.05, 0.5
+    cal = make_calendar(cfg)
+    eng = TradingEngine(cfg, make_sim_broker(cfg, cal), None, create_strategy("supertrend", {}), store=None,
+                        calendar=cal)
+    t0 = datetime(2024, 1, 1, tzinfo=UTC)
+    eng.equity_curve = [(t0 + timedelta(days=i), D("10000")) for i in range(250)]
+    now = t0 + timedelta(days=250)
+    assert eng._self_check(Signal(1.0, "Trend"), now).target == 1.0               # alles normal
+    eng.equity_curve.append((now, D("9000")))                                      # 10 % unter dem Durchschnitt
+    later = now + timedelta(hours=1)
+    sig = eng._self_check(Signal(1.0, "Trend"), later)
+    assert sig.target == 0.5 and "Selbstkontrolle" in sig.reason
+    assert any("Selbstkontrolle aktiv" in e.message for e in eng.events)
+    eng.equity_curve.append((later + timedelta(days=1), D("10100")))
+    assert eng._self_check(Signal(1.0, "Trend"), later + timedelta(days=1)).target == 1.0
+    assert any("Selbstkontrolle beendet" in e.message for e in eng.events)

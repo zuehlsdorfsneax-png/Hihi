@@ -1,0 +1,21 @@
+== Echte Kurse aus Zeiten/Märkten, die nie zum Einstellen benutzt wurden (pro Jahr, größter Einbruch)
+Dotcom 00-03 QQQ+IWM        -11.8% DD 52   
+Dotcom 00-03 QQQ+SPY+TLT     +1.6% DD 21   
+Finanzkrise 07-09            +1.9% DD 39   
+US 2000-2017                 +4.2% DD 31   
+Schwellenl.+Immob. 05-17     -0.8% DD 51   
+DAX-Aktien 2000-17           -8.9% DD 86   
+Solana statt BTC/ETH        +66.1% DD 44   
+Gold+Rohstoffe 06-17         +4.7% DD 32   
+  turbo |sc=200,scm=0.05                   Ø   +7.1% pro Jahr · schlechtester  -11.8% · Ø Einbruch 44.5% · tiefster 86.4%
+
+== Künstliche Krisen, je 10 Zufallsläufe (Endergebnis gesamt: Mitte / schlechteste 10 %, größter Einbruch: Mitte / schlimmster)
+Normale Zukunft         -19.4%/ -33.0% DD 36/ 44     
+Absturz über Nacht      -19.6%/ -69.9% DD 41/ 77     
+Langer Bärenmarkt       -44.1%/ -52.8% DD 50/ 56     
+Zickzack ohne Trend     -51.0%/ -56.1% DD 53/ 61     
+Blase und Platzen       +59.9%/ -11.9% DD 42/ 51     
+Plötzlich wild          -27.0%/ -38.5% DD 44/ 52     
+Krypto-Winter           -29.7%/ -35.2% DD 35/ 43     
+Datenfehler             +18.8%/ -20.9% DD 23/ 33     
+  turbo |sc=200,scm=0.05                   alle Krisen: Mitte  -24.4% · schlechteste 5 %  -53.7% · Verlust in 70.0% der Läufe · schlimmster Einbruch 77.4%

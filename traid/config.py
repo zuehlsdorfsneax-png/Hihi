@@ -133,6 +133,7 @@ class AutopilotConfig:
     short_term: bool = False             # auch kurzfristige Strategien (mehr Handel)
     protection: float = 0.0              # Gewinnsicherung: 0 = aus, 0,3 / 0,2 = max. Verlust vom Jahreshoch
     risk_share: float = 1.0              # Anteil im Risiko: 1 = alles, 0,3 = nur 30 %, Rest bleibt Bargeld
+    self_check: str = "auto"             # Selbstkontrolle: auto (wo gemessen kostenlos) | an | aus
 
 
 @dataclass
@@ -312,8 +313,9 @@ PRESET_FACTS = {
     "maximal": ("Live-Simulation, 10.000 € Start: 2018–2026 → 2,86 Mio. € (größter Rückgang −48 %), 2022–2026 → "
                 "119.946 € (−37 %); Turbo zum Vergleich 121.121 € bzw. 20.756 €. Vergangenheit mit Krypto-Boom und den "
                 "stärksten Indizes des Jahrzehnts – keine Vorhersage."),
-    "clever": ("Live-Simulation, 10.000 € Start: 2018–2026 → 72.302 € (größter Rückgang −16 %), 2022–2026 → "
-               "23.157 € (−13 %); „Ausgewogen“ zum Vergleich 26.216 € (−20 %) bzw. 18.877 € (−13 %). Nur 30 % des "
+    "clever": ("Live-Simulation, 10.000 € Start (mit Selbstkontrolle): 2018–2026 → 66.781 € (größter Rückgang "
+               "−15 %), 2022–2026 → 23.071 € (−13 %); „Ausgewogen“ zum Vergleich 26.216 € (−20 %) bzw. 18.877 € "
+               "(−13 %). Nur 30 % des "
                "Geldes folgen der Maximal-Regel, der Rest bleibt Bargeld – kein Kredit nötig. 15 Prüf-Körbe: alle im "
                "Plus, Ø 17,3 % pro Jahr, Ø −13 %. Vergangenheit mit starkem Nasdaq und Krypto – keine Vorhersage."),
     "turbo": ("Test 2018–2026: 32,0 % pro Jahr, größter Einbruch −28 % (Halten: 16,7 %, −40 %); in 20 % aller "
@@ -377,6 +379,30 @@ RISK_SHARE_OPTIONS = {
 }
 
 PRESET_FIELDS = ("allow_short", "allow_leverage", "short_term")
+
+#: Selbstkontrolle (README „Neu in Version 2.7“): liegt der Depotwert mehr als 5 % unter seinem Durchschnitt der
+#: letzten 200 Tage, arbeitet die Regel gerade gegen uns – dann nur halbe Positionsgröße, bis es wieder aufwärts geht.
+SELF_CHECK = {"days": 200, "margin": 0.05, "factor": 0.5}
+#: „Automatisch“ = nur bei den Stufen, bei denen sie mit echten Kursen gemessen praktisch nichts kostet und in
+#: künstlichen Krisen klar schützt (research/robust.py)
+SELF_CHECK_PRESETS = ("clever", "riskant")
+SELF_CHECK_OPTIONS = {
+    "auto": ("Automatisch (empfohlen)", "An bei „Clever“ und „Auch mal Risiko“ – dort kostet sie mit echten Kursen "
+                                        "gemessen praktisch nichts und halbiert fast die Verluste in künstlichen "
+                                        "Krisen. Aus bei den anderen Stufen."),
+    "an": ("Immer an", "Auch bei Turbo/Maximal/Ausgewogen: schützt in unbekannten Krisen, kostet dort aber "
+                       "gemessen Rendite (Maximal ab 2022: 42 % statt 52 % pro Jahr)."),
+    "aus": ("Aus", "Keine Selbstkontrolle."),
+}
+
+
+def self_check_on(ap: "AutopilotConfig") -> bool:
+    mode = getattr(ap, "self_check", "auto") or "auto"
+    if mode == "an":
+        return True
+    if mode == "aus":
+        return False
+    return matching_preset(ap) in SELF_CHECK_PRESETS
 
 
 def apply_risk_preset(ap: "AutopilotConfig", key: str) -> "AutopilotConfig":
@@ -489,6 +515,7 @@ NON_TRADING_KEYS = ("theme", "ui_expert", "ui_overview", "tax", "notify", "extra
 
 #: Felder ab 2.6 in Unterabschnitten: mit Standardwert nicht im Hash (sonst passten alte Läufe nicht mehr)
 NEW_NESTED_DEFAULTS = {("trading", "risk_share"): 1.0, ("autopilot", "risk_share"): 1.0,
+                       ("autopilot", "self_check"): "auto",
                        ("risk", "price_check"): True, ("trading", "self_check_days"): 0,
                        ("trading", "self_check_factor"): 0.5, ("trading", "self_check_margin"): 0.0}
 
@@ -671,6 +698,10 @@ def effective_config(cfg: AppConfig) -> AppConfig:
         eff.trading.safe_symbol = ""                               # geschützter Teil bleibt Cash (s. README)
     eff.trading.allow_short = bool(ap.allow_short)
     eff.trading.risk_share = min(max(float(getattr(ap, "risk_share", 1.0) or 1.0), 0.05), 1.0)
+    if self_check_on(ap):
+        eff.trading.self_check_days = SELF_CHECK["days"]
+        eff.trading.self_check_margin = SELF_CHECK["margin"]
+        eff.trading.self_check_factor = SELF_CHECK["factor"]
     from .market_calendar import trades_around_the_clock
     if eff.trading.allow_short and any(trades_around_the_clock(s) for s in eff.symbols):
         # Krypto-Short über Margin: realistische Leihgebühr statt der Aktien-Leihgebühr (3 %)

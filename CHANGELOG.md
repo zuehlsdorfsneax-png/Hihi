@@ -1,5 +1,21 @@
 # Änderungen
 
+## 2.7.0 – 03.12.2026 – Schutz in unbekannten Lagen: Kursprüfung, Selbstkontrolle, Prüfstand
+- **Kursprüfung** (`traid/priceguard.py`, `risk.price_check`, immer an):
+  - Sprünge ≥ ×2/×0,5 und ≥ 12× übliche Tagesbewegung werden zurückgehalten, bis der nächste Kurs sie bestätigt
+  - Ausreißer werden nie gehandelt; unplausible aktuelle Kurse zählen nicht für Bewertung und Aufträge
+  - mit echten Kursen ohne Fehlauslösung
+- **Selbstkontrolle** (`autopilot.self_check` auto/an/aus → `trading.self_check_*`):
+  - Depot > 5 % unter dem 200-Tage-Durchschnitt → halbe Positionsgröße, Nachricht beim Ein- und Ausschalten
+  - „Automatisch“ an bei Clever und Auch mal Risiko
+  - Clever, künstliche Krisen: schlechteste 5 % −63 % → −47 %
+  - Live-Simulation Clever 2018–2026: 66.781 € (−14,8 %) statt 72.302 € (−16,3 %)
+- **Prüfstand** `research/robust.py`:
+  - echte, nie benutzte Zeiten/Märkte, künstliche Krisen, Parameter ±30 %
+  - Overlays brake/flips/eqb/ss/noshort/lm/ens/sc
+- **Bericht zum Weitergeben** nennt Anteil im Risiko und Selbstkontrolle.
+- **Tests:** `tests/test_robust_v27.py`.
+
 ## 2.6.0 – 03.12.2026 – Stufe „Clever“, Anteil im Risiko, Zeitreise wie im echten Leben
 - **Stufe „Clever (30 % Maximal, Rest sicher)“:**
   - Maximal-Regel mit 30 % des Geldes, Rest Bargeld

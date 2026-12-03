@@ -1236,6 +1236,17 @@ class TradingEngine:
             margin = float(getattr(self.cfg.trading, "self_check_margin", 0.0) or 0.0)
             active = n >= 20 and float(self.equity_curve[-1][1]) < total / n * (1 - margin)
         self._sc_cache = (ts, len(self.equity_curve), active)
+        if active != getattr(self, "_sc_state", False):
+            self._sc_state = active
+            if active:
+                self.emit("warn", "risk", f"Selbstkontrolle aktiv: Der Depotwert liegt mehr als "
+                                          f"{float(getattr(self.cfg.trading, 'self_check_margin', 0.0)) * 100:.0f} % "
+                                          f"unter seinem Durchschnitt der letzten {days} Tage – die Regel passt "
+                                          "gerade nicht zum Markt. TRAID handelt mit kleineren Positionen, bis es "
+                                          "wieder aufwärts geht.", ts=ts)
+            else:
+                self.emit("info", "risk", "Selbstkontrolle beendet: Das Depot hat sich erholt – wieder normale "
+                                          "Positionsgrößen.", ts=ts)
         return active
 
     def _self_check(self, signal: Signal, ts: datetime) -> Signal:

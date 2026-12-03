@@ -62,7 +62,8 @@ def _settings_lines(cfg) -> list[str]:
         f"- Hebel: {eff.trading.leverage:g}× (höchstens {eff.risk.max_leverage:g}×) · Short: "
         f"{'erlaubt' if eff.trading.allow_short else 'aus'} · Gewinnsicherung: "
         f"{fmt_pct(eff.trading.protection, digits=0) if eff.trading.protection else 'aus'} · Anteil im Risiko: "
-        f"{fmt_pct(eff.trading.risk_share, digits=0)}",
+        f"{fmt_pct(eff.trading.risk_share, digits=0)} · Selbstkontrolle: "
+        f"{'an (ab 5 % unter dem 200-Tage-Durchschnitt halbe Größe)' if eff.trading.self_check_days else 'aus'}",
         f"- Werte: {', '.join(eff.symbols)}",
         f"- Intervall: {eff.interval} · Gebührenmodell: {eff.fee_profile} · Kursquelle: {eff.data_provider} · "
         f"Umschicht-Schwelle: {fmt_pct(eff.trading.rebalance_threshold, digits=0)}",

@@ -154,6 +154,48 @@ Was geändert wurde:
 - Beides steht im Kassenbuch. Auch das Fortsetzen nach einem Absturz rechnet es korrekt nach.
 - **Budget-Deckel bei Broker-Konten:** Das bisherige Ergebnis von TRAID wird dauerhaft gespeichert (je Broker und Konto-Art). Ein Neustart „vergisst“ also keine Verluste. Anzeigen und zurücksetzen: *Einstellungen → Echtes Geld / Broker verbinden*.
 
+### Neu in Version 2.7: Schutz in unbekannten Lagen – geprüft auf einem Prüfstand mit Situationen, die TRAID nie gesehen hat
+
+**Ehrlich vorweg:** Kein Algorithmus kann Gewinn in völlig neuen Situationen garantieren. Was sich messen lässt: wie er sich in Lagen schlägt, die beim Einstellen nie vorkamen, und ob eine Schutzregel dort hilft, ohne im Normalfall viel zu kosten. Genau das macht der neue Prüfstand `research/robust.py`:
+
+| Teil | Was geprüft wird |
+|---|---|
+| **echt** | Echte Kurse aus Zeiten und Märkten, die nie zum Einstellen benutzt wurden: Dotcom-Crash 2000–2003, Finanzkrise 2007–2009, US 2000–2017, Schwellenländer und Immobilien, DAX-Aktien 2000–2017, Gold und Rohstoffe, Solana statt Bitcoin/Ether |
+| **kunst** | Künstliche Krisen, je 10 Zufallsläufe: Absturz über Nacht, langer Bärenmarkt, Zickzack ohne Trend, Blase und Platzen, plötzlich viel wildere Kurse, Krypto-Winter, Datenfehler – und eine ruhige, normale Zukunft |
+| **wackeln** | Dieselbe Regel mit um ±30 % veränderten Einstellungen: Bricht das Ergebnis ein, war es Glück mit genau diesen Zahlen |
+
+**Was der Prüfstand bei „Clever“ gefunden hat:**
+- **Echte, nie benutzte Zeiten:** in keinem der 8 Fälle Verlust (Dotcom-Crash ±0 % bei −8 % größtem Einbruch, Finanzkrise +2,9 % pro Jahr), Ø −9 % größter Einbruch.
+- **Schwachstelle 1, Zickzack ohne Trend:** Springt der Markt lange hin und her, verliert jede Trendregel durch ständiges Kaufen und Verkaufen. Clever verlor dort im Mittel 62 %, Maximal 97 %.
+- **Schwachstelle 2, Datenfehler:** Ein falscher Kurs (×10 für einen Tag) löste Käufe und Verkäufe aus.
+- **Empfindlichkeit:** Mit ±30 % veränderter ATR-Länge bzw. ATR-Vielfachem bleibt Clever im Plus, bringt aber ab 2022 nur 7,6–14 % statt 18,7 % pro Jahr. Die Standardwerte liegen also nahe einem Gipfel. Für eine wirklich neue Zukunft ist eher mit den niedrigeren Zahlen zu rechnen.
+
+**Neu: Kursprüfung (immer an).** Ein Kurs, der sich an einem Tag mehr als verdoppelt oder halbiert und dabei mehr als 12-mal so stark schwankt wie üblich, wird zurückgehalten, bis der nächste Kurs ihn bestätigt:
+- Bestätigt der nächste Kurs das neue Niveau, handelt TRAID einen Tag später.
+- Kehrt der Kurs zurück, war es ein Datenfehler und wird nie gehandelt. Bei echtem Geld verhindert das zum Beispiel, dass ein Kurs mit ×0,1 einen zehnmal zu großen Kauf auslöst.
+- Mit echten Kursen gemessen: keine einzige Fehlauslösung, alle Ergebnisse unverändert.
+- Im Datenfehler-Szenario sinkt der größte Einbruch von −48 % auf −6 %.
+
+**Neu: Selbstkontrolle** (Einstellungen → Autopilot & Risiko): Liegt der Depotwert mehr als 5 % unter seinem Durchschnitt der letzten 200 Tage, passt die Regel gerade nicht zum Markt. Dann handelt TRAID mit halber Positionsgröße, bis es wieder aufwärts geht. Du bekommst dazu eine Nachricht.
+
+| | ohne | mit Selbstkontrolle |
+|---|---|---|
+| Clever, künstliche Krisen: schlechteste 5 % | −63 % | **−47 %** |
+| Clever, künstliche Krisen: schlimmster Einbruch | −74 % | **−55 %** |
+| Clever, Tageskurse 2018–2026 / ab 2022 | 22,5 % / 15,3 % | 22,4 % / 15,2 % |
+| Clever, Live-Simulation 2018–2026 | 72.302 € (−16,3 %) | 66.781 € (**−14,8 %**) |
+| Clever, Live-Simulation 2022–2026 | 23.157 € (−12,7 %) | 23.071 € (−12,8 %) |
+| Auch mal Risiko, künstliche Krisen: schlechteste 5 % | −81 % | **−66 %** |
+| Auch mal Risiko, Tageskurse 2018–2026 / ab 2022 | 16,3 % / 10,7 % | 16,2 % / 10,7 % |
+
+- **„Automatisch“ (Standard):** an bei „Clever“ und „Auch mal Risiko“. Nur dort kostet die Regel mit echten Kursen praktisch nichts.
+- **Bei Maximal, Turbo und Ausgewogen** kostet sie gemessen Rendite, zum Beispiel Maximal ab 2022: 42 % statt 52 % pro Jahr. Dort ist sie deshalb aus, lässt sich aber auf „Immer an“ stellen.
+- **Strenger ausprobiert:** ohne 5 % Abstand, Zickzack-Bremse oder ohne Short-Wetten. Das schützt in den Krisen noch mehr, kostet aber bei echten Kursen 3–10 Prozentpunkte pro Jahr und wurde deshalb nicht übernommen.
+
+**Grenzen des Prüfstands:** Künstliche Kurse folgen einem Zufallspfad ohne echte Trends. Trendregeln schneiden dort schlechter ab als in echten Märkten, die oft Trends haben. Deshalb zählen die künstlichen Krisen nur als Härtetest für Verluste, nicht als Renditeprognose.
+
+Rohdaten: `research/ergebnisse/v27_*.txt`.
+
 ### Neu in Version 2.6: Stufe „Clever“ – wenig Einbruch, viel Rendite – und eine Zeitreise wie im echten Leben
 
 **Neue Risikostufe „Clever (30 % Maximal, Rest sicher)“.** Idee: Die Regel mit der höchsten gemessenen Rendite („Maximal“: Nasdaq-100, Bitcoin, Ether, Supertrend je Wert, Hebel nur in Gier-Phasen) wird nur mit **30 % des Geldes** gefahren. 70 % bleiben Bargeld. So bleibt ein großer Teil der Rendite, aber die Einbrüche sind etwa ein Drittel so tief. Es ist kein Kredit nötig, denn selbst mit Hebel sind höchstens 60 % des Geldes investiert.

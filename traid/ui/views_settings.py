@@ -7,7 +7,8 @@ from tkinter import filedialog, messagebox, ttk
 
 from ..config import (ASSET_CLASSES, FLAG_FACTS, INTERVALS, MAXIMAL_TEXT, PRESET_FACTS, PRESETS, PROFILE_TEXT,
                       PROTECTION_OPTIONS,
-                      RISK_FLAGS, RISK_PRESETS, RISK_SHARE_OPTIONS, STYLES, TURBO_TEXT, AppConfig, AutopilotConfig,
+                      RISK_FLAGS, RISK_PRESETS, RISK_SHARE_OPTIONS, SELF_CHECK_OPTIONS, STYLES, TURBO_TEXT,
+                      AppConfig, AutopilotConfig,
                       risk_level)
 from ..credentials import HAVE_KEYRING, alpaca_keys, mask, set_secret
 from ..fees import FEE_PROFILES
@@ -365,6 +366,11 @@ class SettingsView(View):
                           "Nur dieser Teil folgt der Strategie, der Rest bleibt Bargeld (so arbeitet „Clever“)",
                           width=40)
         share_box.bind("<<ComboboxSelected>>", lambda e: self._update_risk())
+        sc_box = combo(f, fr, "ap_selfcheck", "Selbstkontrolle", [label for label, _ in SELF_CHECK_OPTIONS.values()],
+                       "Schutz für unbekannte Lagen: liegt das Depot über 5 % unter seinem 200-Tage-Durchschnitt, "
+                       "nur halbe Positionsgröße", width=40)
+        ToolTip(sc_box, "\n\n".join(f"{label}: {text}" for label, text in SELF_CHECK_OPTIONS.values()),
+                lambda: self.app.pal)
         check(f, fr, "ap_auto", "Automatisch starten", "beim Öffnen von TRAID losgehen (nicht bei Echtgeld)")
         check(f, fr, "ap_notify", "Hinweise", "Hinweisfenster bei Käufen, Verkäufen und Warnungen")
         btn_row = ttk.Frame(fr, style="Inner.TFrame")
@@ -814,6 +820,7 @@ class SettingsView(View):
         v["ap_turbo"].set(int(c.autopilot.profile) == 3)
         share = RISK_SHARE_OPTIONS.get(round(float(c.autopilot.risk_share or 1.0), 2))
         v["ap_share"].set(share[0] if share else RISK_SHARE_OPTIONS[1.0][0])
+        v["ap_selfcheck"].set(SELF_CHECK_OPTIONS.get(c.autopilot.self_check, SELF_CHECK_OPTIONS["auto"])[0])
         v["ap_max"].set(int(c.autopilot.profile) == 4)
         self._update_risk()
         v["ap_auto"].set(c.autopilot.auto_start)
@@ -920,6 +927,8 @@ class SettingsView(View):
         c.autopilot.protection = next(val for val, (label, _) in PROTECTION_OPTIONS.items()
                                       if label == v["ap_protect"].get())
         c.autopilot.risk_share = self._share_value()
+        c.autopilot.self_check = next((k for k, (label, _) in SELF_CHECK_OPTIONS.items()
+                                       if label == v["ap_selfcheck"].get()), "auto")
         for key in RISK_FLAGS:
             setattr(c.autopilot, key, bool(v[f"flag_{key}"].get()))
         if v["ap_max"].get():
