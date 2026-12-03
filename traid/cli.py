@@ -313,7 +313,8 @@ def cmd_init(args) -> int:
 
 def cmd_strategies(args) -> int:
     for key, cls in available().items():
-        params = ", ".join(f"{p.name}={p.default}" for p in cls.params_spec)
+        params = ", ".join(f"{p.name}={p.default}" + (" (nur Forschung)" if p.research else "")
+                           for p in cls.params_spec)
         print(f"{key:15} {cls.title}\n{'':15} {cls.description}\n{'':15} Parameter: {params or '–'}\n")
     return 0
 

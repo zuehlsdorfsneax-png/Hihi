@@ -1,5 +1,23 @@
 # Änderungen
 
+## 2.1.0 – 03.12.2026 – Ideen aus anderen Programmen und aus der Forschung, nachgebaut und gemessen
+- **Ergebnis:** Keine der zehn Ideen war besser als die bisherigen Regeln – die Risikostufen handeln unverändert
+  (README „Neu in Version 2.1“, mit Quellen).
+- **Gemessen und verworfen:**
+  - ADX-Filter (TradingView), Wartezeit nach Verkauf (Freqtrade), 6/12-Monats-Filter
+  - Time-Series-Momentum über 1/3/6/12 Monate, Gewichtung nach Schwankung (Composer)
+  - Geld der fallenden Werte auf die steigenden verteilen, Hebel nahe am 52-Wochen-Hoch
+  - Grid-Bot (Pionex/Binance/OctoBot) auf Stunden- und Tageskursen
+  - Signale aus Kursen mit Dividenden (uneinheitlich)
+- **Neu für Experten:**
+  - Strategie „HAA – Hybrid Asset Allocation“ (Keller/Keuning 2023), gedacht für US-ETFs (z. B. Alpaca):
+    US-ETFs 2008–2026 8,5 % p. a. bei −20 % Einbruch; mit Euro-ETFs an der Xetra nur 1–3 %
+  - Time-Series Momentum: Option „Mehrere Zeiträume“ und wöchentliches/tägliches Umschichten
+- **Einstellungen:** Parameter, die nur für Messungen gedacht sind, erscheinen nicht mehr im Strategie-Fenster.
+- **Forschung:**
+  - `research/grid.py` (Grid-Bot), `research/fetch_adj.py` (Kurse inkl. Ausschüttungen)
+  - in `research/turbo.py`: Messbeginn nach Vorlauf (`A>B`), Overlay `rawsig`, HAA- und Grid-Vergleichskörbe
+
 ## 2.0.0 – 03.12.2026 – Zeitreise, neue Oberfläche, Uhr im Sekundentakt
 - **Zeitreise:**
   - TRAID ab einem frei gewählten Tag im Zeitraffer (1× bis Maximum), echter Programmablauf mit künstlicher Uhr

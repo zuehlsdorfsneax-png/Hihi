@@ -54,7 +54,7 @@ class ParamEditor(ttk.Frame):
             return
         ttk.Label(self, text=self.cls.description, style="Muted.TLabel", wraplength=360,
                   justify="left").grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 6))
-        for i, p in enumerate(self.cls.params_spec, start=1):
+        for i, p in enumerate((p for p in self.cls.params_spec if not p.research), start=1):
             var = tk.StringVar(value=str(params.get(p.name, p.default)))
             self.vars[p.name] = var
             ttk.Label(self, text=p.label, style="Panel.TLabel").grid(row=i, column=0, sticky="w", padx=(0, 10), pady=2)
@@ -63,6 +63,8 @@ class ParamEditor(ttk.Frame):
     def values(self) -> dict:
         out = {}
         for p in self.cls.params_spec if self.cls else ():
+            if p.name not in self.vars:                 # nur-Forschung-Parameter: Standard (aus)
+                continue
             text = self.vars[p.name].get().strip().replace(",", ".")
             out[p.name] = type(p.default)(float(text)) if isinstance(p.default, int) else float(text)
         return out

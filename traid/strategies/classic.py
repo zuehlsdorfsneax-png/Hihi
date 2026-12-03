@@ -46,6 +46,38 @@ def _atr(bars, n: int) -> float | None:
     return float(tr.mean())
 
 
+def _adx(bars, n: int = 14) -> float | None:
+    """Trendstärke ADX nach Wilder (0–100; unter ~20 = Seitwärtsmarkt). Gerechnet über die letzten 6·n Balken,
+    damit der Wert nur von diesem Fenster abhängt (gleich im Test, in der Zeitreise und live)."""
+    m = min(len(bars), 6 * n + 1)
+    if m < 2 * n + 2:
+        return None
+    h, low, c = highs(bars, m), lows(bars, m), closes(bars, m)
+    up, dn = h[1:] - h[:-1], low[:-1] - low[1:]
+    pdm = np.where((up > dn) & (up > 0), up, 0.0)
+    mdm = np.where((dn > up) & (dn > 0), dn, 0.0)
+    tr = np.maximum(h[1:] - low[1:], np.maximum(abs(h[1:] - c[:-1]), abs(low[1:] - c[:-1])))
+
+    def wilder(x: np.ndarray) -> np.ndarray:
+        out = np.empty(len(x) - n + 1)
+        s = float(x[:n].sum())
+        out[0] = s
+        for i in range(n, len(x)):
+            s = s - s / n + float(x[i])
+            out[i - n + 1] = s
+        return out
+
+    atr_s = np.maximum(wilder(tr), 1e-12)
+    pdi, mdi = 100 * wilder(pdm) / atr_s, 100 * wilder(mdm) / atr_s
+    dx = 100 * abs(pdi - mdi) / np.maximum(pdi + mdi, 1e-12)
+    if len(dx) < n:
+        return None
+    adx = float(dx[:n].mean())
+    for v in dx[n:]:
+        adx = (adx * (n - 1) + float(v)) / n
+    return adx
+
+
 def _rsi(c: np.ndarray, n: int) -> float:
     d = np.diff(c)
     up = np.where(d > 0, d, 0.0)
@@ -141,6 +173,75 @@ class AcceleratingMomentum(DualMomentum):
             return None
         c = closes(bars, 127)
         return float(np.mean([c[-1] / c[-1 - k] - 1 for k in (21, 63, 126)]))
+
+
+#: HAA: Frühwarn-Wert (inflationsgeschützte US-Staatsanleihen), Fluchtwerte (mittlere Staatsanleihen, Geldmarkt)
+#: (US-ETF wie in der Studie bzw. UCITS-Gegenstück an der Xetra: IUST = $ TIPS, SXRM = $ Treasury 7–10 J.,
+#: EUNH = Euro-Staatsanleihen, XEON = Euro-Tagesgeld)
+HAA_CANARY = ("TIP", "IUST")
+HAA_BONDS = ("IEF", "SXRM", "EUNH")
+HAA_CASH = ("BIL", "SHV", "XEON")
+
+
+def _base_symbol(symbol: str) -> str:
+    return symbol.upper().split(".")[0]
+
+
+def momentum_13612(bars) -> float | None:
+    """Keller-Momentum „13612U“: Durchschnitt der 1-, 3-, 6- und 12-Monats-Rendite (Kalendertage)."""
+    now = float(bars[-1].close)
+    rets = []
+    for days in (30, 91, 182, 365):
+        past = _close_days_ago(bars, days)
+        if past is None or past <= 0:
+            return None
+        rets.append(now / past - 1)
+    return float(np.mean(rets))
+
+
+class HybridAssetAllocation(_MonthlyPortfolio):
+    key = "haa"
+    title = "HAA – Hybrid Asset Allocation (Keller/Keuning 2023)"
+    description = ("Monatlich: Ein Frühwarn-Wert (inflationsgeschützte US-Anleihen, TIP) entscheidet. "
+                   "Steigt er (Momentum > 0): die 4 stärksten Anlageklassen zu gleichen Teilen – ein Wert mit "
+                   "negativem Momentum wird durch Anleihen (IEF) bzw. Geldmarkt (BIL) ersetzt. Fällt er: alles in "
+                   "Anleihen oder Geldmarkt. Momentum = Durchschnitt der 1-, 3-, 6- und 12-Monats-Rendite. "
+                   "Gedacht für US-ETFs (z. B. Alpaca): SPY, IWM, VEA, VWO, VNQ, DBC, IEF, TLT, TIP, BIL. "
+                   "Gemessen 2008–2026: 8,5 % pro Jahr, größter Einbruch −20 % (50/50 Aktien/Anleihen: 7,8 %, "
+                   "−23 %). Mit Euro-ETFs an der Xetra nur 1–3 % pro Jahr – dort nicht empfohlen.")
+    params_spec = (Param("top", 4, "Anzahl Werte im Angriffsmodus", 1, 8),)
+
+    @property
+    def warmup_bars(self) -> int:
+        return 252                           # 12 Monate Verlauf (gerechnet wird mit Kalendertagen)
+
+    def weights(self, ctx, universe):
+        mom = {s: momentum_13612(b) for s, b in universe.items()}
+        if any(v is None for v in mom.values()):
+            return None
+        canary = [s for s in universe if _base_symbol(s) in HAA_CANARY]
+        cash = [s for s in universe if _base_symbol(s) in HAA_CASH]
+        bonds = [s for s in universe if _base_symbol(s) in HAA_BONDS]
+        offensive = [s for s in universe if s not in canary and s not in cash] or list(universe)
+        defensive = bonds + cash
+        safe = max(defensive, key=mom.get) if defensive else None
+        if safe is not None and safe not in cash and mom[safe] <= 0:
+            safe = cash[0] if cash else None             # Anleihen fallen auch → Geldmarkt bzw. Cash
+        attack = all(mom[s] > 0 for s in canary)          # ohne Frühwarn-Wert immer Angriffsmodus
+        w: dict[str, float] = {}
+        top = int(self.params["top"])
+        if attack:
+            for s in sorted(offensive, key=mom.get, reverse=True)[:top]:
+                pick = s if mom[s] > 0 else safe
+                if pick is not None:
+                    w[pick] = w.get(pick, 0.0) + 1.0 / top
+        elif safe is not None:
+            w[safe] = 1.0
+        mode = "Angriff" if attack else "Verteidigung"
+        signal = ", ".join(f"{s} {mom[s] * 100:+.1f} %" for s in canary) or "kein Frühwarn-Wert"
+        why = {s: (f"HAA {mode} (Frühwarnung: {signal}) – Momentum {mom[s] * 100:+.1f} %, "
+                   + (f"Anteil {w[s] * 100:.0f} %" if s in w else "nicht gewählt")) for s in universe}
+        return w, why
 
 
 class Turtle(Strategy):
@@ -307,6 +408,18 @@ class Supertrend(Strategy):
         Param("buzz_exit", 0.0, "Verkaufen, wenn Wikipedia-Aufrufe ≥ x-fach normal (Hype-Spitze)", 0.0, 50.0),
         Param("buzz_boost", 0.0, "Volle Größe (Hebel), wenn Aufrufe ≥ x-fach normal und Aufwärtstrend", 0.0, 50.0),
         Param("sent_all", 0, "Stimmungs-Regeln auch für Aktien/ETFs (1) statt nur Krypto (0)", 0, 1),
+        # Ideen aus anderen Programmen (README „Neu in Version 2.1“) – gemessen und NICHT übernommen, nur für
+        # research/turbo.py; in den Einstellungen ausgeblendet. 0 = aus
+        Param("adx_min", 0, "Neukauf nur bei Trendstärke ADX ≥ (0 = aus; üblich 20–25)", 0, 60, research=True),
+        Param("adx_len", 14, "ADX-Länge", 5, 50, research=True),
+        Param("cooldown", 0, "Wartezeit nach Verkauf in Tagen, bevor wieder gekauft wird (0 = aus)", 0, 90,
+              research=True),
+        Param("long_mom", 0, "Neukauf nur, wenn der Kurs über dem von vor N Tagen liegt (0 = immer)", 0, 730,
+              research=True),
+        Param("concentrate", 0.0, "Geld aus Werten im Abwärtstrend auf die Werte im Aufwärtstrend verteilen – "
+              "höchstens dieser Anteil je Wert (0 = aus)", 0.0, 1.0, research=True),
+        Param("high_boost", 0.0, "Volle Größe (Hebel), wenn der Kurs höchstens x unter dem 52-Wochen-Hoch liegt "
+              "(0 = aus; z. B. 0,1 = 10 %)", 0.0, 0.9, research=True),
     )
 
     @property
@@ -326,8 +439,38 @@ class Supertrend(Strategy):
         # Die Nachlauf-Linie hängt vom Verlauf ab: genug Vorlauf, damit sie nach einem Neustart gleich aussieht
         n = max(int(self.params["atr"]), int(self.params["short_atr"]),
                 *(en for en, _ in ENSEMBLES.get(int(self.params["ens"]), ())))
-        mom_bars = int(int(self.params["short_mom"]) * 1.0) + 10 if int(self.params["short_mom"]) else 0
-        return max(n * 12, 120, int(self.params["short_regime"]) + 10, mom_bars)
+        mom = max(int(self.params["short_mom"]), int(self.params["long_mom"]))
+        mom_bars = mom + 10 if mom else 0
+        adx_bars = 6 * int(self.params["adx_len"]) + 2 if float(self.params["adx_min"]) > 0 else 0
+        return max(n * 12, 120, int(self.params["short_regime"]) + 10, mom_bars, adx_bars)
+
+    def _has_entry_filter(self) -> bool:
+        return float(self.params["adx_min"]) > 0 or int(self.params["cooldown"]) > 0 or int(self.params["long_mom"]) > 0
+
+    def _entry_filter(self, ctx: StrategyContext, bars, target: float, why: str) -> tuple[float, str]:
+        """Filter für den Einstieg in einen Aufwärtstrend. Gilt nur für den Neukauf: Wer schon long ist, bleibt
+        es bis zum Bruch der Linie (auch nach einem Neustart – dann zählt die gehaltene Position)."""
+        st = ctx.state
+        if st.get("long_on") or ctx.position_qty > 0:
+            st["long_on"] = True
+            return target, why
+        p, b = self.params, bars[-1]
+        cd = int(p["cooldown"])
+        if cd and st.get("exit_ts") is not None and b.ts - st["exit_ts"] < timedelta(days=cd):
+            return 0.0, f"{why} · Wartezeit nach dem letzten Verkauf ({cd} Tage)"
+        lm = int(p["long_mom"])
+        if lm:
+            past = _close_days_ago(bars, lm)
+            if past is None or float(b.close) <= past:
+                return 0.0, f"{why} · kein Kauf: Kurs nicht über dem von vor {lm} Tagen"
+        amin = float(p["adx_min"])
+        if amin > 0:
+            adx = _adx(bars, int(p["adx_len"]))
+            if adx is None or adx < amin:
+                shown = f"{adx:.0f}" if adx is not None else "?"
+                return 0.0, f"{why} · Trend noch zu schwach (ADX {shown} < {amin:.0f})"
+        st["long_on"] = True
+        return target, why
 
     def on_bar(self, ctx: StrategyContext, bars) -> Signal:
         n = int(self.params["atr"])
@@ -367,7 +510,11 @@ class Supertrend(Strategy):
             trend = -1                                   # alle Linien abwärts
         if trend > 0:
             target, why = float(self.params["base_size"]), f"Supertrend aufwärts, Stopp {fl:.2f}"
+            if self._has_entry_filter():
+                target, why = self._entry_filter(ctx, bars, target, why)
         else:
+            if st.pop("long_on", False):
+                st["exit_ts"] = b.ts                     # für die Wartezeit nach dem Verkauf
             target, why = 0.0, f"Supertrend abwärts, Stopp {fu:.2f}"
             crypto_only = int(self.params["short_crypto"]) and not trades_around_the_clock(ctx.symbol)
             if ctx.allow_short and short_trend < 0 and not crypto_only:
@@ -383,6 +530,13 @@ class Supertrend(Strategy):
                     target = -float(self.params["short_size"])
         if self.needs_sentiment:
             target, why = self._sentiment(ctx, bars, trend, target, why)
+        hb = float(self.params["high_boost"])
+        if hb > 0 and 0 < target < 1.0:
+            cutoff = b.ts - timedelta(days=365)
+            year_high = max(float(x.close) for x in bars if x.ts >= cutoff)
+            if float(b.close) >= (1 - hb) * year_high:
+                target = 1.0
+                why += f" · nahe am 52-Wochen-Hoch ({float(b.close) / year_high * 100:.0f} %): volle Größe"
         return self._scaled(ctx, bars, target, why)
 
     def _sentiment(self, ctx: StrategyContext, bars, trend: int, target: float, why: str) -> tuple[float, str]:
@@ -442,6 +596,17 @@ class Supertrend(Strategy):
                 inv[sym] = 1.0 / max(vol or 0.5, 0.02)
             weight = inv.get(ctx.symbol, 0.0) / sum(inv.values())
             why += f", Gewicht {weight * 100:.0f} % (nach Schwankung)"
+        cap = float(self.params["concentrate"])
+        if cap > 0 and ctx.universe and len(ctx.universe) > 1:
+            # Werte im Aufwärtstrend teilen sich auch das Geld der Werte im Abwärtstrend (statt Cash)
+            book = self.state.setdefault("__trend__", {})
+            book[ctx.symbol] = target > 0
+            n = len(ctx.universe)
+            k = sum(1 for sym, up in book.items() if up and sym in ctx.universe)
+            if target > 0:
+                share = max(1.0 / n, min(cap, 1.0 / max(k, 1)))
+                weight = share if weight is None else weight * share * n
+                why += f", Anteil {share * 100:.0f} % ({k} von {n} Werten im Aufwärtstrend)"
         return Signal(target, why, weight=weight)
 
 
@@ -449,30 +614,45 @@ class TimeSeriesMomentum(Strategy):
     key = "tsmom"
     title = "Time-Series Momentum (Moskowitz)"
     description = ("Monatlich: Richtung der 12-Monats-Rendite bestimmt Long (oder Short, falls erlaubt), die Größe "
-                   "richtet sich nach einer Ziel-Schwankung (Standard 20 % pro Jahr).")
+                   "richtet sich nach einer Ziel-Schwankung (Standard 20 % pro Jahr). Option: Mittel der Richtungen "
+                   "über 1, 3, 6 und 12 Monate (Hurst/Ooi/Pedersen), wöchentlich oder täglich umgeschichtet.")
     params_spec = (
         Param("lookback", 252, "Rückblick (Balken)", 21, 756),
-        Param("vol_target", 0.20, "Ziel-Schwankung p. a.", 0.02, 1.0),
+        Param("vol_target", 0.20, "Ziel-Schwankung p. a. (0 = volle Größe)", 0.0, 1.0),
+        Param("multi", 0, "Mehrere Zeiträume (1 = Mittel der Richtung über 1/3/6/12 Monate, Hurst/Ooi/Pedersen)",
+              0, 1),
+        Param("rebalance", 0, "Umschichten: 0 = monatlich, 1 = wöchentlich, 2 = täglich", 0, 2),
     )
 
     @property
     def warmup_bars(self) -> int:
-        return int(self.params["lookback"]) + 2
+        return int(self.params["lookback"]) + 2 if not int(self.params["multi"]) else 260
 
     def on_bar(self, ctx: StrategyContext, bars) -> Signal:
         n = int(self.params["lookback"])
-        if len(bars) < n + 2:
+        if len(bars) < (n + 2 if not int(self.params["multi"]) else 30):
             return Signal(None, "Aufwärmphase")
         st = ctx.state
-        key = period_key(bars[-1].ts, "month")
+        key = period_key(bars[-1].ts, ("month", "week", "day")[int(self.params["rebalance"])])
         if st.get("key") != key:
-            c = closes(bars, n + 1)
-            r = c[-1] / c[0] - 1
+            if int(self.params["multi"]):
+                now = float(bars[-1].close)
+                pasts = [_close_days_ago(bars, d) for d in (30, 91, 182, 365)]
+                if any(x is None for x in pasts):
+                    return Signal(None, "Aufwärmphase (12 Monate Verlauf nötig)")
+                signs = [1.0 if now > x else -1.0 for x in pasts]
+                direction = float(np.mean(signs))
+                text = f"Richtung 1/3/6/12 Monate: {' '.join('+' if x > 0 else '−' for x in signs)}"
+            else:
+                c = closes(bars, n + 1)
+                r = c[-1] / c[0] - 1
+                direction = 1.0 if r > 0 else -1.0
+                text = f"12-Monats-Rendite {r * 100:+.1f} %"
+            vt = float(self.params["vol_target"])
             vol = realized_vol(bars, 60, ctx.bars_per_year) or 0.2
-            scale = min(1.0, float(self.params["vol_target"]) / vol)
-            direction = 1.0 if r > 0 else -1.0
+            scale = min(1.0, vt / vol) if vt > 0 else 1.0
             st.update(key=key, target=clamp_short(direction * scale, ctx.allow_short),
-                      why=f"12-Monats-Rendite {r * 100:+.1f} %, Schwankung {vol * 100:.0f} %")
+                      why=f"{text}, Schwankung {vol * 100:.0f} %")
         return Signal(st["target"], st["why"])
 
 

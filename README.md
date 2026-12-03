@@ -154,6 +154,110 @@ Was geändert wurde:
 - Beides steht im Kassenbuch. Auch das Fortsetzen nach einem Absturz rechnet es korrekt nach.
 - **Budget-Deckel bei Broker-Konten:** Das bisherige Ergebnis von TRAID wird dauerhaft gespeichert (je Broker und Konto-Art). Ein Neustart „vergisst“ also keine Verluste. Anzeigen und zurücksetzen: *Einstellungen → Echtes Geld / Broker verbinden*.
 
+### Neu in Version 2.1: Ideen aus anderen Trading-Programmen und aus der Forschung – nachgebaut und gemessen
+
+TRAID wurde mit bekannten Trading-Programmen und veröffentlichten Strategien verglichen. Die vielversprechenden Ideen wurden nachgebaut und mit denselben Kursen und Kosten gemessen wie die bisherigen Regeln. Übernommen wird nur, was über mehrere Körbe **und** ab 2022 messbar besser ist.
+
+**Ergebnis:** Keine der zehn Ideen war besser als die bisherigen Regeln. Deine Risikostufen handeln deshalb **unverändert**. Neu sind die Strategie HAA (für US-ETFs), eine Variante von Time-Series-Momentum und die Messwerkzeuge.
+
+**Woher die Ideen kommen:**
+
+| Programm / Quelle | Was es macht | Was davon gemessen wurde |
+|---|---|---|
+| Freqtrade (Open Source, Krypto) | Python-Strategien, Backtests, „Protections“ wie eine Wartezeit nach dem Verkauf | Wartezeit nach Verkauf |
+| TradingView-Skripte | Supertrend mit ADX-Filter gegen Fehlsignale im Seitwärtsmarkt | ADX-Filter |
+| Composer (Strategie-Baukasten) | „Symphonies“: Umschichten nach Regeln, Gewichtung nach Schwankung | Gewichtung nach Schwankung, Umschichten auf die Werte im Aufwärtstrend |
+| Pionex, Binance, OctoBot | Grid-Bots: Kaufen und Verkaufen auf festen Kursstufen | Grid-Bot auf Stunden- und Tageskursen |
+| Hummingbot | Market Making (eigene Kauf- und Verkaufskurse stellen) | nicht gemessen: lohnt nur mit Gebühren nahe 0 und sehr schneller Börsenanbindung |
+| Keller/Keuning 2023 | HAA: Frühwarn-Wert und Momentum über 1–12 Monate | HAA mit US- und Euro-ETFs |
+| Hurst/Ooi/Pedersen; Krypto-Studien | Time-Series-Momentum über mehrere Zeiträume | TSMOM 1/3/6/12 Monate |
+| George/Hwang 2004 | Kurse nahe am 52-Wochen-Hoch laufen oft weiter | Hebel nahe am Jahreshoch |
+
+**Gemessen** (`research/turbo.py`; 10.000 € Start, Kosten wie bisher, Krypto mit Kraken-Gebühren; Rendite pro Jahr, in Klammern Ø größter Einbruch):
+
+| Idee | Bisher | Mit der Idee | Entscheidung |
+|---|---|---|---|
+| ADX-Filter: Neukauf nur bei Trendstärke ≥ 15 / 20 / 25 (5 Krypto-Körbe) | 47,2 % (−42 %) | 45,7 % / 35,1 % / 33,0 % | verworfen |
+| ADX-Filter in den Stufen Turbo, Maximal, Riskant (6 Zeiträume) | 37,1 % (−27 %) | 36,2 % (≥ 15) / 30,1 % (≥ 20) | verworfen |
+| Wartezeit nach Verkauf 3 / 7 Tage (Krypto) | 47,2 % | 46,9 % / 45,1 % | verworfen |
+| Neukauf nur über dem Kurs von vor 6 / 12 Monaten (Krypto) | 47,2 % | 34,8 % / 21,6 % | verworfen |
+| Time-Series-Momentum 1/3/6/12 Monate, wöchentlich / täglich (Krypto) | 47,2 % | 17,2 % / 17,6 % | verworfen |
+| Gewichtung nach Schwankung (4 Krypto-Körbe) | 49,8 % (−40 %) | 41,1 % (−39 %) | verworfen |
+| Geld der fallenden Werte auf die steigenden verteilen – Turbo | 32,0 % (−28 %), ab 2022 16,7 % | 18,5 % (−50 %), ab 2022 −4,0 % | verworfen |
+| dasselbe bei Maximal | 2018–21 96,8 %, ab 2022 52,4 % (−37 %) | 125,6 %, ab 2022 49,8 % (−44 %) | verworfen (ab 2022 schlechter) |
+| Hebel nahe am 52-Wochen-Hoch **statt** nach Stimmung (Maximal 2018–26) | 79,3 % | 59,2 % (≤ 10 % unter dem Hoch) / 65,5 % (≤ 20 %) | verworfen |
+| Hebel nahe am 52-Wochen-Hoch **zusätzlich** (Maximal) | 2018–21 96,8 %, ab 2022 52,4 % | 104,2 %, ab 2022 46,9 % | verworfen (ab 2022 schlechter) |
+| Signale aus Kursen mit Dividenden (Stufe Wachstum) | 2018–26 10,5 % (−28 %), ab 2022 16,1 % | 14,1 % (−35 %), ab 2022 13,9 % | nicht umgestellt (uneinheitlich, andere Stufen gleich) |
+
+**Grid-Bot** (`research/grid.py`: feste Kursstufen um den Startkurs, Gebühr 0,25 % wie ein Kraken-Limit-Auftrag bzw. 0,05 % wie bei Pionex):
+- **Abwärtsmarkt 12/2024–12/2026, Stundenkurse:**
+
+  | Coin | Grid-Bot (alle Einstellungen) | einfach halten | Trendregel (Supertrend) |
+  |---|---|---|---|
+  | BTC | −5 % bis −45 % | −40 % | −30 % |
+  | ETH | −23 % bis −62 % | −58 % | **+62 %** |
+  | SOL | −30 % bis −70 % | −70 % | −52 % |
+
+  Im Schnitt der drei Coins: beste Grid-Einstellung (im Nachhinein gewählt, Kraken-Gebühr) −25 %, Trendregel rund −7 %, Halten −56 %. Bei BTC und SOL verlor ein Grid mit weitem Bereich weniger als die Trendregel.
+- **Lange Sicht 2018–2026, Tageskurse, Kraken-Gebühr:**
+  - BTC: Grid +40 % bis +91 %; Halten +542 %; Trendregel rund +1.500 %.
+  - ETH: Grid +26 % bis +35 %; Halten +118 %.
+  - Im Aufschwung verkauft ein Grid Stück für Stück und sitzt dann im Cash. Wird das Gitter dem Kurs nachgezogen, kauft es teuer zurück und verkauft billig (−20 % bis −99 %).
+- **Fazit:** Ein Grid-Bot verliert im fallenden Markt etwas weniger als Halten, verdient im steigenden Markt aber nur einen Bruchteil. Deshalb nicht eingebaut.
+
+**HAA – Hybrid Asset Allocation** (Keller/Keuning 2023):
+- **Regel:** Monatlich entscheidet ein Frühwarn-Wert (inflationsgeschützte US-Anleihen, TIP).
+  - Steigt er: die 4 stärksten von 8 Anlageklassen zu gleichen Teilen. Ein Wert mit negativem Momentum wird durch Anleihen bzw. Geldmarkt ersetzt.
+  - Fällt er: alles in Anleihen oder Geldmarkt.
+  - Momentum = Durchschnitt der 1-, 3-, 6- und 12-Monats-Rendite.
+- **US-ETFs in US-Dollar** (inkl. Ausschüttungen; gemessen ab 08/2008 / 2018 / 2022):
+
+  | | ab 08/2008 | ab 2018 | ab 2022 |
+  |---|---|---|---|
+  | HAA | 8,5 % (−20 %) | 8,9 % (−20 %) | 7,4 % (−17 %) |
+  | 50/50 S&P 500 und US-Anleihen | 7,8 % (−23 %) | 7,4 % (−21 %) | 4,7 % (−20 %) |
+  | S&P 500 | 12,1 % (−47 %) | 13,7 % (−34 %) | 10,7 % (−24 %) |
+
+  Das bestätigt die Studie: weniger Rendite als Aktien pur, aber weniger als halb so tiefe Einbrüche.
+- **Euro-ETFs an der Xetra** (S&P 500, Russell 2000, Europa, Schwellenländer, Immobilien, Rohstoffe, US-Staatsanleihen 7–10 und 20+ Jahre; Frühwarnung $-TIPS-ETF, Geldmarkt XEON; gemessen ab 05/2016 / 2018 / 2022):
+  - HAA nur 1,7 % / 1,3 % / 0,7 % pro Jahr, mit Gold 2,6 % / 2,3 %.
+  - Die Stufe „Ausgewogen“ schaffte im selben Zeitraum 11,1 % (−19 %) / 11,7 % (−19 %) / 14,2 % (−12 %).
+- **Deshalb:** HAA ist als Strategie für Experten dabei (*Strategien & Backtest*, z. B. mit einem US-Konto über Alpaca), ersetzt aber keine Stufe.
+
+**Warum diese Ideen hier nicht helfen:**
+- Filter halten TRAID öfter aus dem Markt. Bei Krypto und Nasdaq kommen die großen Gewinne aber in wenigen starken Trends. Wer später einsteigt, verpasst genau diese Tage.
+- Viele Ideen wurden mit US-Daten in US-Dollar oder für Börsen mit 0,05 % Gebühr entwickelt.
+
+**Neu für Experten** (Expertenansicht → *Strategien & Backtest*):
+- Strategie **HAA – Hybrid Asset Allocation**.
+- **Time-Series Momentum** mit der Option „Mehrere Zeiträume“ (1/3/6/12 Monate) und wöchentlichem oder täglichem Umschichten.
+- Die verworfenen Filter (ADX, Wartezeit, Momentum, Umschichten, 52-Wochen-Hoch) gibt es nur in den Messwerkzeugen, nicht in den Einstellungen.
+- Für alle Messungen mit Anleihen- und Geldmarkt-ETFs lädt `research/fetch_adj.py` Kurse **inklusive Ausschüttungen**. Bei solchen ETFs besteht der Ertrag fast nur aus Zinsen; ohne Ausschüttungen sähen sie viel zu schlecht aus.
+
+**Quellen:**
+- Programme:
+  - [Freqtrade „Protections“ (CooldownPeriod u. a.)](https://codeclimate.com/github/freqtrade/freqtrade/docs/includes/protections.md/source)
+  - [Freqtrade vs. Hummingbot vs. CCXT](https://dev.to/trendrider/freqtrade-vs-hummingbot-vs-ccxt-which-should-you-use-1ma7)
+  - [Open-Source-Krypto-Bots 2025 im Vergleich](https://dev.to/ctm8/7-best-open-source-crypto-trading-bots-2025-ranked-reviewed-fgi)
+  - [Hummingbot vs. OctoBot](https://openalternative.co/compare/hummingbot/vs/octobot)
+  - [So funktionieren Composer-Symphonies](https://help.composer.trade/article/214-6-how-composer-symphonies-work)
+  - [Supertrend mit ADX-Filter (TradingView)](https://th.tradingview.com/script/TbK1rB5B-TrendShift-Supertrend-ADX-Regime-Adaptive-Strategy/)
+- Grid-Bots:
+  - [Grid-Trading-Studie (arXiv 2506.11921)](https://arxiv.org/pdf/2506.11921)
+  - [Grid-Trading bei Bitcoin (Stevens Institute)](https://fsc.stevens.edu/cryptocurrency-market-making-improving-grid-trading-strategies-in-bitcoin/)
+- HAA:
+  - [Vorstellung durch Wouter Keller](https://indexswingtrader.blogspot.com/2023/02/introducing-hybrid-asset-allocation-haa.html) (Studie: SSRN 4166845)
+  - [Nachbau bei TuringTrader](https://turingtrader-com.web.app/portfolios/keller-hybrid-asset-allocation)
+  - [Diskussion auf QuantConnect](https://www.quantconnect.com/forum/discussion/14842/hybrid-asset-allocation/)
+  - [Unabhängiger Backtest](https://mikelhsia.github.io/2024/04/09/2024-03-25-hybrid-asset-allocation)
+- Robustheit und Momentum:
+  - [Robustheit einfacher Allokationsregeln (Alpha Architect)](https://alphaarchitect.com/are-uber-simple-asset-allocation-systems-robust/)
+  - [Time-Series- und Cross-Sectional-Momentum bei Krypto](https://acfr.aut.ac.nz/__data/assets/pdf_file/0009/918729/Time_Series_and_Cross_Sectional_Momentum_in_the_Cryptocurrency_Market_with_IA.pdf)
+  - [Risiken und Renditen von Kryptowährungen (NBER w25882)](https://www.nber.org/papers/w25882.pdf)
+- Bücher und Studien ohne Link:
+  - Hurst/Ooi/Pedersen, „A Century of Evidence on Trend-Following Investing“
+  - George/Hwang, „The 52-Week High and Momentum Investing“ (Journal of Finance 2004)
+
 ### Neu in Version 2.0: Zeitreise, neue Oberfläche, Uhr im Sekundentakt
 
 **Zeitreise** (neu in der Seitenleiste ⏱): TRAID ab einem Tag deiner Wahl im Zeitraffer zuschauen.
@@ -630,10 +734,11 @@ So rechnet der Simulator:
 | **Supertrend** | ATR-Nachlaufstopp (10 × 3): investiert im Aufwärtstrend, Cash im Abwärtstrend – Kern der Turbo-Stufe | gestreute Körbe, Krypto |
 | Dual Momentum (Antonacci) | monatlich der stärkste Wert der letzten 12 Monate, sonst sicherer Hafen | Rotation zwischen Anlageklassen |
 | Accelerating Momentum | wie Dual Momentum mit 1/3/6 Monaten | schnellere Rotation |
+| HAA – Hybrid Asset Allocation | Frühwarn-Wert (TIP) entscheidet: 4 stärkste Anlageklassen oder Anleihen/Geldmarkt (siehe „Neu in Version 2.1“) | US-ETFs (z. B. Alpaca); mit Euro-ETFs gemessen schwach |
 | Turtle Trading | Ausbruch über 55-Tage-Hoch, Ausstieg unter 20-Tage-Tief, Größe nach ATR | Trendmärkte |
 | MACD + Trendfilter | MACD über Signallinie und Kurs über 200-Tage-Linie | Swing |
 | Connors RSI(2) | Rücksetzer im Aufwärtstrend kaufen, beim Rücklauf verkaufen | kurzfristig (gemessen schwach) |
-| Time-Series Momentum | Richtung der 12-Monats-Rendite, Größe nach Ziel-Schwankung | ruhige Trendfolge |
+| Time-Series Momentum | Richtung der 12-Monats-Rendite (optional 1/3/6/12 Monate), Größe nach Ziel-Schwankung | ruhige Trendfolge |
 | Gehebelter Trend | Hebel nur über der 200-Tage-Linie, sonst Cash | mit Hebel-Häkchen |
 | KI – Gradient Boosting | Wahrscheinlichkeit „in einem Monat höher“, monatlich neu trainiert | Experimente (gemessen schwach) |
 | ML – logistische Regression | Wahrscheinlichkeit eines steigenden Folgebalkens, rollierendes Training ohne Zukunftsdaten | Experimente |

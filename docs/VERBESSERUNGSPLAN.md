@@ -57,6 +57,18 @@ Sortiert nach erwartetem Nutzen. Jede Idee wird gemessen und nur übernommen, we
 | 8 | ✅ IBKR: Krypto über Xetra-ETNs (VBTC.DE, ZETH.DE) |
 | + | ✅ Echtgeld ab 10 € über Kraken, nur eigene Bestände, Testauftrag ohne Ausführung |
 
+**Stand Version 2.1.0 (03.12.2026)** – Ideen aus anderen Programmen (Freqtrade, TradingView, Composer, Grid-Bots) und veröffentlichte Strategien (README „Neu in Version 2.1“):
+
+| Punkt | Ergebnis |
+|---|---|
+| ADX-Filter, Wartezeit nach Verkauf, 6/12-Monats-Filter | ❌ verworfen – Krypto 21,6–46,9 % statt 47,2 % p. a., Stufen 30,1–36,7 % statt 37,1 % |
+| Time-Series-Momentum 1/3/6/12 Monate | ❌ verworfen – Krypto 17 % statt 47 % p. a.; als Option in „Time-Series Momentum“ |
+| Gewichtung nach Schwankung, Umschichten auf Trend-Werte | ❌ verworfen – Turbo 18,5 % statt 32,0 %, ab 2022 −4,0 % statt +16,7 % |
+| Hebel nahe am 52-Wochen-Hoch | ❌ verworfen – ab 2022 schlechter als der Stimmungs-Hebel |
+| Grid-Bot | ❌ nicht eingebaut – im Abwärtsmarkt weniger Verlust als Halten, im Aufschwung nur ein Bruchteil |
+| HAA (Keller/Keuning) | ℹ️ US-ETFs 8,5 % p. a. (−20 %), Euro-ETFs nur 1–3 % – Expertenstrategie, keine Stufe |
+| Signale mit Dividenden | ℹ️ uneinheitlich – nicht umgestellt |
+
 **Stand Version 1.9.0 (03.12.2026)** – „mehr Rendite, riskant, Hebel, Short, Daytrading, Internet-Buzz“:
 
 | Punkt | Ergebnis |

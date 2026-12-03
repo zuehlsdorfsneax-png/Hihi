@@ -14,7 +14,7 @@ from traid.strategies.base import StrategyContext
 
 UTC = timezone.utc
 T = datetime(2025, 1, 1, tzinfo=UTC)
-CLASSIC = ["dual_momentum", "accel_momentum", "turtle", "macd_trend", "rsi2", "supertrend", "tsmom", "lev_trend"]
+CLASSIC = ["dual_momentum", "accel_momentum", "haa", "turtle", "macd_trend", "rsi2", "supertrend", "tsmom", "lev_trend"]
 
 
 def ctx(symbol="X", universe=None, short=False):

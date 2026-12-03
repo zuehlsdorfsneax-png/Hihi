@@ -51,6 +51,8 @@ class Param:
     label: str
     minimum: float | None = None
     maximum: float | None = None
+    #: nur für Messungen (research/): gemessen und nicht übernommen – erscheint nicht in den Einstellungen
+    research: bool = False
 
 
 class Strategy(ABC):

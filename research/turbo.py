@@ -51,6 +51,33 @@ SETS = [
     ("Max2 2018", ["SXRV.DE", "BTC-EUR", "ETH-EUR"], "24/7", "2018-01-02"),
     ("Max2 18-21", ["SXRV.DE", "BTC-EUR", "ETH-EUR"], "24/7", "2018-01-02|2021-12-31"),
     ("Max2 ab 2022", ["SXRV.DE", "BTC-EUR", "ETH-EUR"], "24/7", "2022-01-03|2026-12-01")]
+#: HAA (Keller/Keuning 2023) mit US-ETFs wie in der Studie; „A>B“ = Kurse ab A (Vorlauf), gemessen ab B
+HAA_US = ["SPY", "IWM", "VEA", "VWO", "VNQ", "DBC", "IEF", "TLT", "TIP", "BIL"]
+SETS += [("HAA-US 2008", HAA_US, "NYSE", "2007-07-26>2008-08-01"),
+         ("HAA-US 18-26", HAA_US, "NYSE", "2017-01-03>2018-01-02"),
+         ("HAA-US 22-26", HAA_US, "NYSE", "2021-01-04>2022-01-03"),
+         ("SPY 08m", ["SPY"], "NYSE", "2007-07-26>2008-08-01"), ("SPY 18m", ["SPY"], "NYSE", "2017-01-03>2018-01-02"),
+         ("SPY 22m", ["SPY"], "NYSE", "2021-01-04>2022-01-03"),
+         ("SPY+IEF 08m", ["SPY", "IEF"], "NYSE", "2007-07-26>2008-08-01"),
+         ("SPY+IEF 18m", ["SPY", "IEF"], "NYSE", "2017-01-03>2018-01-02"),
+         ("SPY+IEF 22m", ["SPY", "IEF"], "NYSE", "2021-01-04>2022-01-03")]
+#: Vergleich mit dem Grid-Bot (research/grid.py, Stundenkurse 04.12.2024–02.12.2026)
+SETS += [(f"{c} Grid-Zeit", [f"{c}-EUR"], "24/7", "2024-01-01>2024-12-04|2026-12-02") for c in ("BTC", "ETH", "SOL")]
+#: HAA mit UCITS-ETFs (Xetra, Euro): S&P 500, Russell 2000, Europa, Schwellenländer, Immobilien, Rohstoffe,
+#: $-Staatsanleihen 7–10 J. und 20+ J.; Frühwarnung $ TIPS (IUST), Geldmarkt XEON
+HAA_EU = ["SXR8.DE", "ZPRR.DE", "EUNK.DE", "IS3N.DE", "IQQ6.DE", "EXXY.DE", "SXRM.DE", "IS04.DE", "IUST.DE", "XEON.DE"]
+HAA_EU_GOLD = HAA_EU + ["4GLD.DE"]
+HAA_AUSG = ["EUNH.DE", "4GLD.DE", "EUNL.DE", "IS3N.DE", "IUST.DE", "XEON.DE"]
+for tag, warm, meas in (("16-26", "2015-04-01", "2016-05-02"), ("18-26", "2015-04-01", "2018-01-02"),
+                        ("22-26", "2015-04-01", "2022-01-03")):
+    SETS += [(f"HAA-EU {tag}", HAA_EU, "XETRA", f"{warm}>{meas}"),
+             (f"HAA-EU+Gold {tag}", HAA_EU_GOLD, "XETRA", f"{warm}>{meas}"),
+             (f"HAA-Ausg {tag}", HAA_AUSG, "XETRA", f"{warm}>{meas}"),
+             (f"P:ausgewogen m{tag}", None, "XETRA", f"2014-06-11>{meas}"),
+             (f"P:wachstum m{tag}", None, "XETRA", f"2014-06-11>{meas}"),
+             (f"P:sicher m{tag}", None, "XETRA", f"2014-06-11>{meas}"),
+             (f"Welt m{tag}", ["EUNL.DE"], "XETRA", f"2014-06-11>{meas}"),
+             (f"Welt+Anl m{tag}", ["EUNL.DE", "EUNH.DE"], "XETRA", f"2014-06-11>{meas}")]
 
 
 def parse(spec):
@@ -105,6 +132,7 @@ def run(setname, symbols, market, start, spec):
         cfg.financing.margin_rate_pa = ov.pop("margin")
     if "borrow" in ov:
         cfg.financing.borrow_rate_pa = ov.pop("borrow")
+    rawsig = ov.pop("rawsig", 0)
     if ov.pop("taxhold", 0):
         cfg.tax.hold_for_tax_free = True
     lev = ov.pop("lev", 1.0)
@@ -130,6 +158,8 @@ def run(setname, symbols, market, start, spec):
     cfg.symbols = symbols
     cal = make_calendar(cfg)
     start, _, end = (start or "").partition("|")
+    start, _, measure = start.partition(">")
+    m0 = datetime.fromisoformat(measure).replace(tzinfo=UTC) if measure else None
     s0 = datetime.fromisoformat(start).replace(tzinfo=UTC) if start else None
     e0 = datetime.fromisoformat(end).replace(tzinfo=UTC) if end else None
     bars = {}
@@ -138,7 +168,20 @@ def run(setname, symbols, market, start, spec):
         bars[s] = [x for x in b if (s0 is None or x.ts >= s0) and (e0 is None or x.ts <= e0)]
     first = max(min(x.ts.date() for x in v) for v in bars.values())
     bars = {s: [x for x in v if x.ts.date() >= first] for s, v in bars.items()}
-    eng = TradingEngine(cfg, make_sim_broker(cfg, cal), None, create_strategy(name, params), store=None, calendar=cal)
+    strat = create_strategy(name, params)
+    if rawsig:
+        # Signale aus Kursen OHNE Ausschüttungen (wie heute live von Yahoo), Abrechnung mit Ausschüttungen (DATA):
+        # misst, ob Dividenden-Abschläge die Signale verfälschen. Rohdaten aus dem Nachbarordner „data“.
+        raw = {s: {b.ts: b for b in load_csv(DATA.parent / "data" / f"{s}.csv", s, cal).bars[s]} for s in symbols}
+        inner = strat.on_bar
+
+        def on_bar(ctx, bars, _inner=inner, _raw=raw):
+            if ctx.universe:
+                ctx.universe = {s: [_raw[s].get(b.ts, b) for b in v] for s, v in ctx.universe.items()}
+                return _inner(ctx, ctx.universe.get(ctx.symbol) or [_raw[ctx.symbol].get(b.ts, b) for b in bars])
+            return _inner(ctx, [_raw[ctx.symbol].get(b.ts, b) for b in bars])
+        strat.on_bar = on_bar
+    eng = TradingEngine(cfg, make_sim_broker(cfg, cal), None, strat, store=None, calendar=cal)
     r = eng.run_backtest(bars)
     m = r.metrics
     # nach Steuern (Schätzung): Abgeltungsteuer je Jahr + kurzfristige Krypto/Gold-Gewinne mit 35 % pers. Satz
@@ -151,9 +194,19 @@ def run(setname, symbols, market, start, spec):
     years = max((r.equity_curve[-1][0] - r.equity_curve[0][0]).days / 365.25, 0.1)
     end = float(r.equity_curve[-1][1]) - paid
     after_tax = (end / 10000) ** (1 / years) - 1 if end > 0 else -1
-    w1, w3 = windows(r.equity_curve, 30), windows(r.equity_curve, 91)
+    curve = r.equity_curve
+    cagr, dd = m.get("cagr", 0), m["max_drawdown"]
+    if m0 is not None:                                  # erst ab Messbeginn werten (Vorlauf für alle gleich)
+        curve = [(t, v) for t, v in curve if t >= m0]
+        v0, v1 = float(curve[0][1]), float(curve[-1][1])
+        yrs = max((curve[-1][0] - curve[0][0]).days / 365.25, 0.1)
+        cagr = (v1 / v0) ** (1 / yrs) - 1
+        peak, dd = v0, 0.0
+        for _, v in curve:
+            peak = max(peak, float(v)); dd = max(dd, 1 - float(v) / peak)
+    w1, w3 = windows(curve, 30), windows(curve, 91)
     w3s = sorted(w3)
-    return {"cagr": m.get("cagr", 0), "dd": m["max_drawdown"],
+    return {"cagr": cagr, "dd": dd,
             "hit1": sum(x >= 0.2 for x in w1) / max(len(w1), 1), "hit3": sum(x >= 0.2 for x in w3) / max(len(w3), 1),
             "loss3": sum(x <= -0.2 for x in w3) / max(len(w3), 1), "med3": w3s[len(w3s) // 2] if w3s else 0,
             "trades": m["trades"], "costs": m["fees"] + m["financing"], "after_tax": after_tax}
