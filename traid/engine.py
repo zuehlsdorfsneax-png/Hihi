@@ -12,6 +12,7 @@ Nur Uhr, Datenquelle und Broker wechseln. Ablauf je abgeschlossenem Balken:
 from __future__ import annotations
 
 import logging
+import math
 import queue
 import threading
 import time
@@ -218,6 +219,9 @@ class TradingEngine:
         self._thread_alive_hint = False
         self._last_signal: dict[str, Signal] = {}
         self._data_warned: set[str] = set()
+        from .priceguard import PriceGuard
+        #: Kursprüfung (Schutz vor Datenfehlern der Kursquelle), traid/priceguard.py
+        self.price_guard = PriceGuard() if getattr(cfg.risk, "price_check", True) else None
         self._stale_warned: set[str] = set()
         self._seq = 0
         self._last_day = None
@@ -1211,6 +1215,54 @@ class TradingEngine:
     def _universe(self) -> dict[str, list[Bar]]:
         return {s: list(h) for s, h in self.history.items() if s != self.safe_only}
 
+    # ------------------------------------------------------------------ Kursprüfung (Datenfehler)
+    def _closes(self, symbol: str) -> list[float]:
+        return [float(b.close) for b in list(self.history[symbol])[-80:]]
+
+    def _guard_ok(self, bar: Bar, now: datetime) -> bool:
+        """Neue Tageskerze prüfen: unplausible Sprünge zurückhalten, bis der nächste Kurs sie bestätigt."""
+        if self.price_guard is None:
+            return True
+        hist = self.history[bar.symbol]
+        if hist and bar.symbol not in self.price_guard.held:     # Normalfall schnell: weniger als verdoppelt/halbiert
+            prev, price = float(hist[-1].close), float(bar.close)
+            if prev > 0 and price > 0 and abs(math.log(price / prev)) <= math.log(2.0):
+                return True
+        verdict = self.price_guard.check(bar.symbol, float(bar.close), self._closes(bar.symbol))
+        if verdict == "hold":
+            key = f"guard:{bar.symbol}:{bar.ts.isoformat()}"
+            if key not in self._data_warned:
+                self._data_warned.add(key)
+                prev = self._closes(bar.symbol)[-1]
+                self.emit("warn", "data", f"{bar.symbol}: Kurs {fmt_money(bar.close, self.cfg.currency)} am "
+                                          f"{bar.ts:%d.%m.%Y} ist unplausibel ({float(bar.close) / prev - 1:+.0%} an "
+                                          "einem Tag) – Schutz vor Datenfehlern: TRAID handelt den Wert erst, wenn "
+                                          "der nächste Kurs das bestätigt.", ts=now)
+            return False
+        if verdict == "confirm":
+            self.emit("info", "data", f"{bar.symbol}: neues Kursniveau bestätigt – TRAID handelt wieder normal",
+                      ts=now)
+        return True
+
+    def _price_plausible(self, symbol: str, price, now: datetime) -> bool:
+        """Aktueller Kurs (laufender Tag): offensichtlich falsche Werte nicht für Bewertung und Aufträge nutzen."""
+        if self.price_guard is None:
+            return True
+        from .priceguard import plausible
+        hist = self.history[symbol]
+        if hist and float(hist[-1].close) > 0 and float(price) > 0 \
+                and abs(math.log(float(price) / float(hist[-1].close))) <= math.log(2.0):
+            return True
+        if plausible(float(price), self._closes(symbol)):
+            return True
+        key = f"guard-now:{symbol}"
+        if key not in self._data_warned:
+            self._data_warned.add(key)
+            self.emit("warn", "data", f"{symbol}: aktueller Kurs {fmt_money(price, self.cfg.currency)} ist "
+                                      "unplausibel – wird für Bewertung und Aufträge nicht verwendet (Schutz vor "
+                                      "Datenfehlern).", ts=now)
+        return False
+
     def _append_bar(self, bar: Bar) -> None:
         self.history[bar.symbol].append(bar)
         self.last_bar_ts[bar.symbol] = bar.ts
@@ -1286,7 +1338,7 @@ class TradingEngine:
             if cancel is not None and cancel.is_set():
                 self.emit("warn", "system", "Backtest abgebrochen")
                 break
-            group = sorted(timeline[ts], key=lambda b: b.symbol)
+            group = [b for b in sorted(timeline[ts], key=lambda b: b.symbol) if self._guard_ok(b, ts + self.delta)]
             decision_time = ts + self.delta
             self._sim_now = ts
             for bar in group:
@@ -1574,11 +1626,13 @@ class TradingEngine:
                 p, pts = last.close, min(now, last.ts + self.delta)
                 if quote is not None and quote.ts >= last.ts:
                     p, pts = quote.last, quote.ts
-                self.last_prices[symbol] = (p, pts)
+                if self._price_plausible(symbol, p, now):
+                    self.last_prices[symbol] = (p, pts)
             feed = (self.data.feed_time(symbol) if self.data else None) or (quote.ts if quote else None) or now
             feed_times[symbol] = feed
             last_ts = self.last_bar_ts.get(symbol)
-            new_by_symbol[symbol] = [b for b in bars if b.final and (last_ts is None or b.ts > last_ts)]
+            new_by_symbol[symbol] = [b for b in bars if b.final and (last_ts is None or b.ts > last_ts)
+                                     and self._guard_ok(b, now)]
         if failures and len(failures) == len(self.symbols):
             raise DataError(f"Keine Kurse für {', '.join(failures)}")
         self._ticks += 1                       # aktuelle Kurse sind da (Anzeige „Kurse werden geladen“ endet)

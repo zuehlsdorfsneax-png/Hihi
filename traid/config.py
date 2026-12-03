@@ -84,6 +84,8 @@ class RiskConfig:
     max_data_age_seconds: int = 1800    # Yahoo liefert Xetra ~15 Min. verzögert
     trading_hours_only: bool = True
     pdt_protection: bool = False         # US Pattern-Day-Trader-Regel (< 25.000 USD)
+    #: Kursprüfung: unplausible Kurssprünge (Datenfehler) zurückhalten, bis der nächste Kurs sie bestätigt
+    price_check: bool = True
 
 
 @dataclass
@@ -481,7 +483,8 @@ NON_TRADING_KEYS = ("theme", "ui_expert", "ui_overview", "tax", "notify", "extra
 
 
 #: Felder ab 2.6 in Unterabschnitten: mit Standardwert nicht im Hash (sonst passten alte Läufe nicht mehr)
-NEW_NESTED_DEFAULTS = {("trading", "risk_share"): 1.0, ("autopilot", "risk_share"): 1.0}
+NEW_NESTED_DEFAULTS = {("trading", "risk_share"): 1.0, ("autopilot", "risk_share"): 1.0,
+                       ("risk", "price_check"): True}
 
 
 def _hash_dict(data: dict) -> str:
