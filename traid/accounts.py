@@ -113,7 +113,10 @@ def list_accounts() -> list[Account]:
             acct = _read(folder)
             if acct is not None:
                 out.append(acct)
-    return sorted(out, key=lambda a: (a.last_seen or a.created), reverse=True)
+    def order(a: Account):
+        number = int(a.id.rsplit("-", 1)[1]) if re.fullmatch(r"konto-\d+", a.id) else 0
+        return (a.last_seen or a.created, a.created, number)    # Gleichstand: neueres Konto zuerst
+    return sorted(out, key=order, reverse=True)
 
 
 def get_account(account_id: str) -> Account | None:
@@ -141,7 +144,8 @@ def _check_name(name: str, ignore_id: str | None = None) -> str:
 
 
 def now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    # auf die Mikrosekunde: zwei Konten, die in derselben Sekunde benutzt werden, bleiben eindeutig sortiert
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds")
 
 
 def create_account(name: str, mode: str = "paper", starting_cash: float = 0.0, theme: str | None = None) -> Account:
