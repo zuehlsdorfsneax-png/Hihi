@@ -1,7 +1,7 @@
 """Misst Strategien auf das Ziel '+20 % in 1–3 Monaten'.
 Nutzung: turbo.py DATADIR 'spec;spec' [set1,set2]   spec = name:p=v,...|lev=2,protect=0.2
 Ausgabe je Markt: CAGR, max. Einbruch, Anteil 1M/3M-Fenster >= +20 %, Anteil 3M-Fenster <= -20 %, Median 3M."""
-import sys, logging, bisect
+import re, sys, logging, bisect
 from pathlib import Path
 from collections import defaultdict
 from datetime import datetime, timezone, timedelta
@@ -115,9 +115,11 @@ def run(setname, symbols, market, start, spec):
     eff = None
     if symbols is None:
         key = setname[2:].split(" ")[0] if setname.startswith("P:") else "riskant"
+        key, *extra = key.split("+")              # „P:ausgewogen+asien“ = Stufe plus zusätzliche Anlageklasse(n)
         p = RISK_PRESETS[key]
         ap = AppConfig().autopilot
         for f in ("assets", "allow_short", "allow_leverage", "short_term"): setattr(ap, f, p[f])
+        ap.assets = list(ap.assets) + [e for e in extra if e not in ap.assets]
         ap.profile = p.get("profile", 1); ap.protection = p.get("protection", 0.0)
         c2 = AppConfig(); c2.autopilot = ap; eff = effective_config(c2)
         symbols = eff.symbols
@@ -235,6 +237,14 @@ def run(setname, symbols, market, start, spec):
             "loss3": sum(x <= -0.2 for x in w3) / max(len(w3), 1), "med3": w3s[len(w3s) // 2] if w3s else 0,
             "trades": m["trades"], "costs": m["fees"] + m["financing"], "after_tax": after_tax}
 
+
+# Stufen mit Zusatzklasse („P:wachstum+usa ab 2022“): Zeitraum wie die Stufe ohne Zusatz
+for wanted in (ONLY or []):
+    base = re.sub(r"\+[a-z_+]+", "", wanted)
+    if wanted.startswith("P:") and "+" in wanted and not any(s[0] == wanted for s in SETS):
+        found = next((s for s in SETS if s[0] == base), None)
+        if found is not None:
+            SETS.append((wanted, None, found[2], found[3]))
 
 agg = defaultdict(list)
 print(f"{'Markt':17} " + " | ".join(f"{s[:40]:40}" for s in SPECS), flush=True)

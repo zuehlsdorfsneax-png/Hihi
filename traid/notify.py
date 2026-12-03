@@ -1,10 +1,12 @@
-"""Benachrichtigungen aufs Handy: ntfy.sh (ohne Konto) oder Telegram-Bot.
+"""Benachrichtigungen aufs Handy: ntfy.sh (ohne Konto), Telegram-Bot oder E-Mail.
 
 * **ntfy**: App „ntfy“ installieren, ein Thema abonnieren (z. B. ``traid-k7x2m9q4``) und denselben Namen in
   TRAID eintragen. Der Themenname ist wie ein Passwort – wer ihn kennt, kann mitlesen. TRAID schlägt einen
   zufälligen Namen vor.
 * **Telegram**: Bot bei @BotFather anlegen, Token in TRAID speichern (Windows-Anmeldeinformationsverwaltung,
   nie in einer Datei), dem Bot „/start“ schreiben, dann „Chat suchen“.
+* **E-Mail**: SMTP-Server deines Postfachs (z. B. smtp.gmail.com, Port 587). Das Passwort liegt im Schlüsselbund;
+  bei Gmail/Outlook mit Zwei-Faktor-Anmeldung ein App-Passwort verwenden.
 
 Gesendet wird in einem eigenen Hintergrund-Thread: Netzprobleme verzögern oder stören den Handel nie.
 Höchstens 30 Nachrichten pro Stunde; gleiche Meldungen innerhalb von 10 Minuten nur einmal.
@@ -25,6 +27,7 @@ from .net import HttpClient, HttpError
 log = logging.getLogger("traid.notify")
 
 TELEGRAM_TOKEN = "TELEGRAM_BOT_TOKEN"
+EMAIL_PASSWORD = "EMAIL_PASSWORD"
 MAX_PER_HOUR = 30
 DEDUP_SECONDS = 600
 
@@ -96,12 +99,53 @@ class TelegramChannel(Channel):
         return list(out.items())
 
 
+class EmailChannel(Channel):
+    """E-Mail über den SMTP-Server des eigenen Postfachs (verschlüsselt: STARTTLS auf 587 oder SSL auf 465)."""
+    name = "email"
+
+    def __init__(self, server: str, port: int, user: str, password: str | None, recipient: str,
+                 smtp_factory=None):
+        if not (server or "").strip():
+            raise ValueError("E-Mail: SMTP-Server fehlt (z. B. smtp.gmail.com)")
+        if "@" not in (recipient or ""):
+            raise ValueError("E-Mail: Empfänger-Adresse fehlt")
+        if not password:
+            raise ValueError("E-Mail: Passwort fehlt – bei Gmail/Outlook ein App-Passwort anlegen und speichern")
+        self.server, self.port = server.strip(), int(port or 587)
+        self.user, self.password, self.recipient = (user or recipient).strip(), password, recipient.strip()
+        self.smtp_factory = smtp_factory
+
+    def send(self, msg: Message) -> None:
+        import smtplib
+        import ssl
+        from email.message import EmailMessage
+        mail = EmailMessage()
+        mail["Subject"] = msg.title[:150] or "TRAID"
+        mail["From"] = self.user
+        mail["To"] = self.recipient
+        mail.set_content(msg.text[:20000])
+        context = ssl.create_default_context()
+        if self.smtp_factory is not None:
+            smtp = self.smtp_factory(self.server, self.port)
+        elif self.port == 465:
+            smtp = smtplib.SMTP_SSL(self.server, self.port, context=context, timeout=15)
+        else:
+            smtp = smtplib.SMTP(self.server, self.port, timeout=15)
+        with smtp:
+            if self.port != 465 and self.smtp_factory is None:
+                smtp.starttls(context=context)
+            smtp.login(self.user, self.password)
+            smtp.send_message(mail)
+
+
 def make_channel(cfg, http: HttpClient | None = None) -> Channel | None:
     n = cfg.notify
     if n.channel == "ntfy":
         return NtfyChannel(n.ntfy_server, n.ntfy_topic, http)
     if n.channel == "telegram":
         return TelegramChannel(get_secret(TELEGRAM_TOKEN), n.telegram_chat_id, http)
+    if n.channel == "email":
+        return EmailChannel(n.email_server, n.email_port, n.email_user, get_secret(EMAIL_PASSWORD), n.email_to)
     return None
 
 
@@ -172,8 +216,8 @@ class Notifier:
         return None
 
     def on_event(self, ev) -> None:
-        if self.channel is None:
-            return
+        if self.channel is None or getattr(self.cfg.notify, "paused", False):
+            return                                   # aus oder vorübergehend stumm (Handy-Webseite)
         try:
             msg = self.message_for(ev)
         except Exception:      # Benachrichtigung darf nie den Handel stören
@@ -224,7 +268,7 @@ def send_test(cfg, http: HttpClient | None = None) -> tuple[bool, str]:
         channel = make_channel(cfg, http)
         if channel is None:
             return False, "Keine Benachrichtigung ausgewählt."
-        channel.send(Message("TRAID: Test", "Benachrichtigungen funktionieren. 👍", 3, ("white_check_mark",)))
-        return True, "Testnachricht gesendet – kommt sie auf dem Handy an?"
-    except (HttpError, OSError, ValueError) as exc:
+        channel.send(Message("TRAID: Test", "Benachrichtigungen funktionieren.", 3, ("white_check_mark",)))
+        return True, "Testnachricht gesendet – kommt sie auf dem Handy bzw. im Postfach an?"
+    except Exception as exc:                         # Netz, SMTP-Anmeldung, fehlende Angaben – alles klar melden
         return False, f"Senden fehlgeschlagen: {exc}"

@@ -42,7 +42,8 @@ def name_of(snap: EngineSnapshot | None, symbol: str) -> str:
 FRIENDLY = {"BTC-EUR": "Bitcoin", "ETH-EUR": "Ether (Ethereum)", "SOL-EUR": "Solana", "VBTC.DE": "Bitcoin-ETN",
             "ZETH.DE": "Ether-ETN", "SXRV.DE": "Nasdaq-100 (iShares)", "EUNL.DE": "MSCI World (iShares)",
             "IS3N.DE": "Schwellenländer (iShares)", "4GLD.DE": "Gold (Xetra-Gold)", "EUNH.DE": "Euro-Staatsanleihen",
-            "XEON.DE": "Geldmarkt (Xtrackers)", "SXR8.DE": "S&P 500 (iShares)"}
+            "XEON.DE": "Geldmarkt (Xtrackers)", "SXR8.DE": "S&P 500 (iShares)", "EXSA.DE": "Europa (Stoxx 600)",
+            "EUNN.DE": "Japan (iShares)", "XCS6.DE": "China (Xtrackers)", "QDV5.DE": "Indien (iShares)"}
 
 
 def short_name(snap: EngineSnapshot | None, symbol: str, limit: int = 38) -> str:

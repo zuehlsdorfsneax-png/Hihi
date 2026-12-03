@@ -148,10 +148,15 @@ class SavingsConfig:
 @dataclass
 class NotifyConfig:
     """Benachrichtigungen aufs Handy (Token/Topics bleiben außerhalb dieser Datei, wo geheim)."""
-    channel: str = ""                    # "" aus | ntfy | telegram
+    channel: str = ""                    # "" aus | ntfy | telegram | email
     ntfy_server: str = "https://ntfy.sh"
     ntfy_topic: str = ""                 # wie ein Passwort behandeln: zufälliger Name
     telegram_chat_id: str = ""
+    email_server: str = ""               # SMTP, z. B. smtp.gmail.com (Passwort im Schlüsselbund, nie in Dateien)
+    email_port: int = 587                # 587 = STARTTLS, 465 = SSL
+    email_user: str = ""
+    email_to: str = ""
+    paused: bool = False                 # vorübergehend stumm (z. B. über die Handy-Webseite)
     trades: bool = True
     problems: bool = True
     daily_report: bool = True
@@ -199,6 +204,13 @@ ASSET_CLASSES: dict[str, dict] = {
     "aktien_etf": {"name": "Aktien weltweit (ETFs)", "level": "mittel", "stars": 3,
                    "text": "Tausende Firmen in einem Fonds – langfristig der Ertragsmotor.",
                    "symbols": ["EUNL.DE", "IS3N.DE"]},
+    # Weltweit über europäische ETFs an der Xetra (in Euro) – mit Echtgeld aus Deutschland legal handelbar
+    # (US-ETFs sind für EU-Privatanleger nicht erlaubt, PRIIPs-Regel). Version 2.5, gemessen in research/turbo.py.
+    "usa": {"name": "Aktien USA (S&P 500, ETF)", "level": "mittel", "stars": 3,
+            "text": "Die 500 größten US-Firmen in einem europäischen ETF – an der Xetra in Euro.",
+            "symbols": ["SXR8.DE"]},
+    "europa": {"name": "Aktien Europa (Stoxx 600, ETF)", "level": "mittel", "stars": 3,
+               "text": "600 große Firmen aus Europa in einem ETF – an der Xetra in Euro.", "symbols": ["EXSA.DE"]},
     "dividenden": {"name": "Dividenden-ETF", "level": "mittel", "stars": 3,
                    "text": "Weltweit Firmen mit hoher Ausschüttung – etwas ruhiger als der Gesamtmarkt.",
                    "symbols": ["VGWD.DE"]},
@@ -206,6 +218,9 @@ ASSET_CLASSES: dict[str, dict] = {
             "text": "Weltweite Aktien mit Nachhaltigkeitsfilter.", "symbols": ["XZW0.DE"]},
     "immobilien": {"name": "Immobilien (REIT-ETF)", "level": "mittel–hoch", "stars": 3,
                    "text": "Börsennotierte Immobilienfirmen weltweit; zinsempfindlich.", "symbols": ["IQQ6.DE"]},
+    "asien": {"name": "Aktien Asien (Japan, China, Indien – ETFs)", "level": "mittel–hoch", "stars": 4,
+              "text": "Japan, China und Indien über europäische ETFs an der Xetra – eigene Zyklen, stärkere "
+                      "Schwankungen.", "symbols": ["EUNN.DE", "XCS6.DE", "QDV5.DE"]},
     "rohstoffe": {"name": "Rohstoffe (breit)", "level": "riskant", "stars": 4,
                   "text": "Energie, Metalle, Agrar – starke Schwankungen, Inflationsschutz.", "symbols": ["EXXY.DE"]},
     "tech": {"name": "Nasdaq-100 / Technologie", "level": "riskant", "stars": 4,
