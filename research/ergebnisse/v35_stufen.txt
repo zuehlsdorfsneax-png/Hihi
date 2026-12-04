@@ -1,0 +1,267 @@
+Version 3.5 – alle Stufen gleich gemessen (04.12.2026). Daten: research/data_tr (mit Ausschüttungen).
+Mischungen: TRAID_MIX=x → Clever-Bausteine x % Maximal-Regel + (1−x) % Sicher (Ruhig=0,15, Clever=0,3, Mutig=0,5).
+
+== 1) Backtest MIT Vorlauf (Sätze 'P:<stufe> w …'): Rendite/Jahr, größter Einbruch | einfach Halten derselben Werte
+-- sicher
+P:sicher w          4.7% DD  9 3M≥20: 0.0% ≤-20: 0.0%      |   4.7% DD 11 3M≥20: 0.0% ≤-20: 0.0%     
+P:sicher w ab 2022   6.4% DD  6 3M≥20: 0.0% ≤-20: 0.0%      |   5.8% DD 11 3M≥20: 0.0% ≤-20: 0.0%     
+P:sicher w 18-21    3.9% DD  7 3M≥20: 0.0% ≤-20: 0.0%      |   3.9% DD  7 3M≥20: 0.0% ≤-20: 0.0%     
+-- ausgewogen
+P:ausgewogen w      8.1% DD 19 3M≥20: 0.0% ≤-20: 0.0%      |   8.5% DD 19 3M≥20: 0.0% ≤-20: 0.0%     
+P:ausgewogen w ab 2022  13.9% DD 12 3M≥20: 0.1% ≤-20: 0.0%      |   8.2% DD 11 3M≥20: 0.0% ≤-20: 0.0%     
+P:ausgewogen w 18-21   8.8% DD 19 3M≥20: 0.0% ≤-20: 0.0%      |   8.7% DD 19 3M≥20: 0.0% ≤-20: 0.0%     
+-- wachstum
+P:wachstum w       14.1% DD 35 3M≥20: 1.3% ≤-20: 0.5%      |  14.1% DD 35 3M≥20: 1.3% ≤-20: 0.5%     
+P:wachstum w ab 2022  16.2% DD 14 3M≥20: 0.0% ≤-20: 0.0%      |  16.2% DD 14 3M≥20: 0.0% ≤-20: 0.0%     
+P:wachstum w 18-21  11.1% DD 35 3M≥20: 3.0% ≤-20: 1.1%      |  11.1% DD 35 3M≥20: 3.0% ≤-20: 1.1%     
+-- riskant
+P:riskant w        16.3% DD 17 3M≥20: 3.3% ≤-20: 0.0%      |  18.6% DD 38 3M≥20: 9.4% ≤-20: 0.5%     
+P:riskant w ab 2022  10.1% DD 14 3M≥20: 0.0% ≤-20: 0.0%      |  14.5% DD 23 3M≥20: 1.8% ≤-20: 0.1%     
+P:riskant w 18-21  24.5% DD 17 3M≥20: 7.6% ≤-20: 0.0%      |  23.2% DD 38 3M≥20:19.5% ≤-20: 0.9%     
+-- clever15
+P:clever w         16.4% DD 11 3M≥20: 3.0% ≤-20: 0.0%      |  17.6% DD 42 3M≥20:13.6% ≤-20: 1.4%     
+P:clever w ab 2022  14.6% DD  7 3M≥20: 0.0% ≤-20: 0.0%      |   6.8% DD 31 3M≥20: 7.1% ≤-20: 1.9%     
+P:clever w 18-21   19.2% DD 11 3M≥20: 7.0% ≤-20: 0.0%      |  31.5% DD 42 3M≥20:22.6% ≤-20: 1.0%     
+-- clever30
+P:clever w         28.9% DD 15 3M≥20: 9.0% ≤-20: 0.0%      |  17.6% DD 42 3M≥20:13.6% ≤-20: 1.4%     
+P:clever w ab 2022  23.9% DD 10 3M≥20: 5.2% ≤-20: 0.0%      |   6.8% DD 31 3M≥20: 7.1% ≤-20: 1.9%     
+P:clever w 18-21   35.8% DD 15 3M≥20:14.5% ≤-20: 0.0%      |  31.5% DD 42 3M≥20:22.6% ≤-20: 1.0%     
+-- clever50
+P:clever w         46.3% DD 24 3M≥20:22.6% ≤-20: 0.0%      |  17.6% DD 42 3M≥20:13.6% ≤-20: 1.4%     
+P:clever w ab 2022  36.2% DD 18 3M≥20:20.2% ≤-20: 0.0%      |   6.8% DD 31 3M≥20: 7.1% ≤-20: 1.9%     
+P:clever w 18-21   60.2% DD 24 3M≥20:27.4% ≤-20: 0.0%      |  31.5% DD 42 3M≥20:22.6% ≤-20: 1.0%     
+-- clever70
+P:clever w         63.6% DD 33 3M≥20:31.4% ≤-20: 0.8%      |  17.6% DD 42 3M≥20:13.6% ≤-20: 1.4%     
+P:clever w ab 2022  48.1% DD 26 3M≥20:28.9% ≤-20: 0.0%      |   6.8% DD 31 3M≥20: 7.1% ≤-20: 1.9%     
+P:clever w 18-21   85.0% DD 33 3M≥20:36.3% ≤-20: 1.9%      |  31.5% DD 42 3M≥20:22.6% ≤-20: 1.0%     
+-- turbo
+P:turbo w          33.3% DD 28 3M≥20:20.9% ≤-20: 0.0%      |  17.8% DD 39 3M≥20:11.2% ≤-20: 1.2%     
+P:turbo w ab 2022  16.9% DD 23 3M≥20:13.6% ≤-20: 0.0%      |   8.0% DD 30 3M≥20: 4.5% ≤-20: 1.9%     
+P:turbo w 18-21    56.8% DD 28 3M≥20:31.4% ≤-20: 0.0%      |  29.8% DD 39 3M≥20:20.1% ≤-20: 0.4%     
+-- maximal
+P:maximal w        89.3% DD 47 3M≥20:38.3% ≤-20: 3.7%      |  24.6% DD 70 3M≥20:33.9% ≤-20:13.5%     
+P:maximal w ab 2022  66.3% DD 37 3M≥20:36.1% ≤-20: 0.3%      |   3.8% DD 53 3M≥20:27.8% ≤-20:11.4%     
+P:maximal w 18-21 121.7% DD 47 3M≥20:42.8% ≤-20: 8.2%      |  55.1% DD 70 3M≥20:43.8% ≤-20:13.4%     
+
+== 1b) Backtest OHNE Vorlauf (verzerrt: Autopilot sitzt das erste Jahr in Bargeld) – nur zum Vergleich
+P:sicher            5.1% DD  6 3M≥20: 0.0% ≤-20: 0.0%      |   4.9% DD 11 3M≥20: 0.0% ≤-20: 0.0%     
+P:sicher ab 2022    0.6% DD 11 3M≥20: 0.0% ≤-20: 0.0%      |   5.5% DD 11 3M≥20: 0.0% ≤-20: 0.0%     
+P:sicher 18-21      3.6% DD  6 3M≥20: 0.0% ≤-20: 0.0%      |   3.9% DD  7 3M≥20: 0.0% ≤-20: 0.0%     
+P:ausgewogen        9.6% DD 14 3M≥20: 0.0% ≤-20: 0.0%      |   8.3% DD 19 3M≥20: 0.0% ≤-20: 0.0%     
+P:ausgewogen ab 2022  12.9% DD 13 3M≥20: 0.1% ≤-20: 0.0%      |   8.4% DD 11 3M≥20: 0.0% ≤-20: 0.0%     
+P:ausgewogen 18-21   4.3% DD 14 3M≥20: 0.0% ≤-20: 0.0%      |   8.4% DD 19 3M≥20: 0.0% ≤-20: 0.0%     
+P:wachstum         14.1% DD 35 3M≥20: 1.4% ≤-20: 0.5%      |  14.1% DD 35 3M≥20: 1.4% ≤-20: 0.5%     
+P:wachstum ab 2022  13.9% DD 14 3M≥20: 0.0% ≤-20: 0.0%      |  16.1% DD 14 3M≥20: 0.0% ≤-20: 0.0%     
+P:wachstum 18-21   11.3% DD 35 3M≥20: 3.3% ≤-20: 1.1%      |  11.3% DD 35 3M≥20: 3.3% ≤-20: 1.1%     
+P:riskant          16.3% DD 17 3M≥20: 3.3% ≤-20: 0.0%      |  18.0% DD 38 3M≥20: 9.3% ≤-20: 0.4%     
+P:riskant ab 2022  10.7% DD 10 3M≥20: 0.0% ≤-20: 0.0%      |  14.5% DD 24 3M≥20: 1.8% ≤-20: 0.2%     
+P:riskant 18-21    24.3% DD 17 3M≥20: 7.6% ≤-20: 0.0%      |  22.3% DD 38 3M≥20:19.2% ≤-20: 0.9%     
+P:clever           26.7% DD 15 3M≥20: 9.0% ≤-20: 0.0%      |  16.6% DD 42 3M≥20:13.6% ≤-20: 1.5%     
+P:clever ab 2022   15.5% DD 11 3M≥20: 3.3% ≤-20: 0.0%      |   6.8% DD 31 3M≥20: 6.6% ≤-20: 1.8%     
+P:clever 18-21     30.1% DD 15 3M≥20:14.4% ≤-20: 0.0%      |  29.8% DD 42 3M≥20:22.7% ≤-20: 1.1%     
+P:turbo            32.5% DD 28 3M≥20:20.5% ≤-20: 0.0%      |  16.7% DD 40 3M≥20:11.0% ≤-20: 1.2%     
+P:turbo 18-21      54.6% DD 28 3M≥20:30.6% ≤-20: 0.0%      |  28.1% DD 40 3M≥20:19.8% ≤-20: 0.5%     
+P:turbo ab 2022    17.0% DD 23 3M≥20:13.1% ≤-20: 0.0%      |   8.2% DD 30 3M≥20: 4.5% ≤-20: 1.9%     
+P:maximal          79.4% DD 47 3M≥20:35.6% ≤-20: 4.0%      |  23.3% DD 71 3M≥20:33.9% ≤-20:13.5%     
+P:maximal ab 2022  52.2% DD 37 3M≥20:31.2% ≤-20: 0.3%      |   4.2% DD 53 3M≥20:27.9% ≤-20:11.1%     
+P:maximal 18-21    96.8% DD 47 3M≥20:36.6% ≤-20: 8.8%      |  51.8% DD 71 3M≥20:43.8% ≤-20:13.6%     
+
+== 2) Live-Simulation (research/replay.py), 10.000 € Start bis 30.11.2026
+live_ausgewogen_2018       Depotwert 26216.10 € Größter Rückgang (live): −19.5 % Fehler im Protokoll: 0 Kassenbuch = Cash: True 
+live_ausgewogen_2022       Depotwert 18877.29 € Größter Rückgang (live): −13.1 % Fehler im Protokoll: 0 Kassenbuch = Cash: True 
+live_clever15_2018         Depotwert 37368.51 € Größter Rückgang (live): −8.9 % Fehler im Protokoll: 0 Kassenbuch = Cash: True 
+live_clever15_2022         Depotwert 19208.29 € Größter Rückgang (live): −7.6 % Fehler im Protokoll: 0 Kassenbuch = Cash: True 
+live_clever30_2018         Depotwert 87466.76 € Größter Rückgang (live): −15.1 % Fehler im Protokoll: 0 Kassenbuch = Cash: True 
+live_clever30_2022         Depotwert 28254.50 € Größter Rückgang (live): −10.7 % Fehler im Protokoll: 0 Kassenbuch = Cash: True 
+live_clever50_2018         Depotwert 243870.25 € Größter Rückgang (live): −21.2 % Fehler im Protokoll: 0 Kassenbuch = Cash: True 
+live_clever50_2022         Depotwert 42728.61 € Größter Rückgang (live): −17.9 % Fehler im Protokoll: 0 Kassenbuch = Cash: True 
+live_clever70_2018         Depotwert 543027.83 € Größter Rückgang (live): −27.7 % Fehler im Protokoll: 0 Kassenbuch = Cash: True 
+live_clever70_2022         Depotwert 55350.27 € Größter Rückgang (live): −24.5 % Fehler im Protokoll: 0 Kassenbuch = Cash: True 
+live_maximal_2018          Depotwert 3002038.89 € Größter Rückgang (live): −48.2 % Fehler im Protokoll: 0 Kassenbuch = Cash: True 
+live_maximal_2022          Depotwert 119945.94 € Größter Rückgang (live): −37.0 % Fehler im Protokoll: 0 Kassenbuch = Cash: True 
+live_riskant_2018          Depotwert 38703.18 € Größter Rückgang (live): −16.2 % Fehler im Protokoll: 0 Kassenbuch = Cash: True 
+live_riskant_2022          Depotwert 15691.86 € Größter Rückgang (live): −14.1 % Fehler im Protokoll: 0 Kassenbuch = Cash: True 
+live_sicher_2018           Depotwert 15050.79 € Größter Rückgang (live): −9.3 % Fehler im Protokoll: 0 Kassenbuch = Cash: True 
+live_sicher_2022           Depotwert 13501.51 € Größter Rückgang (live): −8.2 % Fehler im Protokoll: 0 Kassenbuch = Cash: True 
+live_turbo_2018            Depotwert 131593.24 € Größter Rückgang (live): −28.1 % Fehler im Protokoll: 0 Kassenbuch = Cash: True 
+live_turbo_2022            Depotwert 21066.66 € Größter Rückgang (live): −23.2 % Fehler im Protokoll: 0 Kassenbuch = Cash: True 
+live_wachstum_2018         Depotwert 31808.79 € Größter Rückgang (live): −35.0 % Fehler im Protokoll: 0 Kassenbuch = Cash: True 
+live_wachstum_2022         Depotwert 21064.45 € Größter Rückgang (live): −14.6 % Fehler im Protokoll: 0 Kassenbuch = Cash: True 
+
+== 3) Prüfstand (research/robust.py teil=echt,kunst laeufe=10)
+-- sicher
+== Echte Kurse aus Zeiten/Märkten, die nie zum Einstellen benutzt wurden (pro Jahr, größter Einbruch)
+Dotcom 00-03 QQQ+IWM         -1.8% DD 48   
+Dotcom 00-03 QQQ+SPY+TLT    +21.0% DD 12   
+Finanzkrise 07-09            +4.6% DD 20   
+US 2000-2017                 +6.3% DD 56   
+Schwellenl.+Immob. 05-17     +2.6% DD 38   
+DAX-Aktien 2000-17           +5.2% DD 66   
+Solana statt BTC/ETH        +58.6% DD 68   
+Gold+Rohstoffe 06-17         +0.6% DD 49   
+  sicher                                   Ø  +12.1% pro Jahr · schlechtester   -1.8% · Ø Einbruch 44.6% · tiefster 67.5%
+== Künstliche Krisen, je 10 Zufallsläufe (Endergebnis gesamt: Mitte / schlechteste 10 %, größter Einbruch: Mitte / schlimmster)
+Normale Zukunft         +23.0%/ -19.3% DD 30/ 44     
+Absturz über Nacht      -36.6%/ -60.9% DD 57/ 69     
+Langer Bärenmarkt       -13.2%/ -65.4% DD 30/ 83     
+Zickzack ohne Trend      +9.9%/ -11.7% DD 34/ 52     
+Blase und Platzen       +33.9%/ -11.6% DD 42/ 67     
+Plötzlich wild          -17.7%/ -41.0% DD 48/ 81     
+Krypto-Winter           -14.9%/ -32.8% DD 25/ 60     
+Datenfehler              -3.2%/ -17.7% DD 25/ 39     
+Alles fällt             -17.4%/ -40.2% DD 41/ 70     
+  sicher                                   alle Krisen: Mitte  -10.5% · schlechteste 5 %  -59.8% · Verlust in 62.2% der Läufe · schlimmster Einbruch 82.6%
+-- ausgewogen
+== Echte Kurse aus Zeiten/Märkten, die nie zum Einstellen benutzt wurden (pro Jahr, größter Einbruch)
+Dotcom 00-03 QQQ+IWM         -0.8% DD 48   
+Dotcom 00-03 QQQ+SPY+TLT    +21.0% DD 12   
+Finanzkrise 07-09            +3.5% DD 24   
+US 2000-2017                 +7.2% DD 57   
+Schwellenl.+Immob. 05-17     +2.8% DD 39   
+DAX-Aktien 2000-17           +5.5% DD 66   
+Solana statt BTC/ETH        +62.1% DD 68   
+Gold+Rohstoffe 06-17         +1.1% DD 50   
+  ausgewogen                               Ø  +12.8% pro Jahr · schlechtester   -0.8% · Ø Einbruch 45.4% · tiefster 67.5%
+== Künstliche Krisen, je 10 Zufallsläufe (Endergebnis gesamt: Mitte / schlechteste 10 %, größter Einbruch: Mitte / schlimmster)
+Normale Zukunft         +17.8%/ -20.6% DD 30/ 48     
+Absturz über Nacht      -44.1%/ -64.0% DD 60/ 78     
+Langer Bärenmarkt       -12.2%/ -76.5% DD 32/ 83     
+Zickzack ohne Trend      +9.9%/  -2.7% DD 31/ 37     
+Blase und Platzen       +65.0%/  -0.1% DD 42/ 68     
+Plötzlich wild          -32.3%/ -68.9% DD 70/ 89     
+Krypto-Winter           -23.4%/ -46.4% DD 33/ 60     
+Datenfehler              -0.2%/ -17.7% DD 24/ 39     
+Alles fällt             -16.5%/ -45.2% DD 42/ 70     
+  ausgewogen                               alle Krisen: Mitte   -8.5% · schlechteste 5 %  -67.7% · Verlust in 63.3% der Läufe · schlimmster Einbruch 88.9%
+-- riskant
+== Echte Kurse aus Zeiten/Märkten, die nie zum Einstellen benutzt wurden (pro Jahr, größter Einbruch)
+Dotcom 00-03 QQQ+IWM         -0.9% DD 22   
+Dotcom 00-03 QQQ+SPY+TLT     +4.7% DD 13   
+Finanzkrise 07-09            +9.1% DD 24   
+US 2000-2017                 +6.5% DD 18   
+Schwellenl.+Immob. 05-17     +4.8% DD 22   
+DAX-Aktien 2000-17           +0.9% DD 33   
+Solana statt BTC/ETH        +99.1% DD 35   
+Gold+Rohstoffe 06-17         +4.1% DD 24   
+  riskant                                  Ø  +16.0% pro Jahr · schlechtester   -0.9% · Ø Einbruch 24.0% · tiefster 35.1%
+== Künstliche Krisen, je 10 Zufallsläufe (Endergebnis gesamt: Mitte / schlechteste 10 %, größter Einbruch: Mitte / schlimmster)
+Normale Zukunft         -12.3%/ -19.7% DD 24/ 36     
+Absturz über Nacht      -20.4%/ -37.4% DD 37/ 54     
+Langer Bärenmarkt       -33.3%/ -45.9% DD 45/ 57     
+Zickzack ohne Trend     -65.7%/ -69.0% DD 66/ 71     
+Blase und Platzen       +35.3%/  -2.7% DD 39/ 48     
+Plötzlich wild          -45.9%/ -57.6% DD 59/ 65     
+Krypto-Winter           -22.7%/ -30.8% DD 28/ 33     
+Datenfehler             +11.3%/  -8.0% DD 15/ 24     
+Alles fällt             -15.4%/ -24.7% DD 24/ 30     
+  riskant                                  alle Krisen: Mitte  -17.4% · schlechteste 5 %  -65.8% · Verlust in 71.1% der Läufe · schlimmster Einbruch 71.0%
+-- clever15
+== Echte Kurse aus Zeiten/Märkten, die nie zum Einstellen benutzt wurden (pro Jahr, größter Einbruch)
+Dotcom 00-03 QQQ+IWM         -0.1% DD  4   
+Dotcom 00-03 QQQ+SPY+TLT     +0.6% DD  2   
+Finanzkrise 07-09            +9.7% DD  7   
+US 2000-2017                 +0.7% DD  3   
+Schwellenl.+Immob. 05-17     +5.4% DD 12   
+DAX-Aktien 2000-17           +0.1% DD  6   
+Solana statt BTC/ETH        +30.3% DD 12   
+Gold+Rohstoffe 06-17         +4.7% DD  9   
+  clever                                   Ø   +6.4% pro Jahr · schlechtester   -0.1% · Ø Einbruch  6.9% · tiefster 12.1%
+== Künstliche Krisen, je 10 Zufallsläufe (Endergebnis gesamt: Mitte / schlechteste 10 %, größter Einbruch: Mitte / schlimmster)
+Normale Zukunft          +1.5%/  -9.5% DD  8/ 14     
+Absturz über Nacht       +3.9%/  -5.8% DD  9/ 15     
+Langer Bärenmarkt        -1.4%/  -7.9% DD 11/ 16     
+Zickzack ohne Trend     -30.7%/ -36.8% DD 32/ 37     
+Blase und Platzen        +4.9%/  +2.1% DD 10/ 20     
+Plötzlich wild           -9.0%/ -20.7% DD 17/ 29     
+Krypto-Winter            +7.5%/  +0.1% DD  7/ 10     
+Datenfehler              +2.4%/  -2.4% DD  5/  7     
+Alles fällt              -0.9%/ -15.0% DD 10/ 20     
+  clever                                   alle Krisen: Mitte   +1.2% · schlechteste 5 %  -30.8% · Verlust in 44.4% der Läufe · schlimmster Einbruch 37.3%
+-- clever30
+== Echte Kurse aus Zeiten/Märkten, die nie zum Einstellen benutzt wurden (pro Jahr, größter Einbruch)
+Dotcom 00-03 QQQ+IWM         -0.3% DD  8   
+Dotcom 00-03 QQQ+SPY+TLT     +1.4% DD  4   
+Finanzkrise 07-09            +9.9% DD  7   
+US 2000-2017                 +1.7% DD  6   
+Schwellenl.+Immob. 05-17     +5.2% DD 10   
+DAX-Aktien 2000-17           +0.5% DD 13   
+Solana statt BTC/ETH        +59.0% DD 20   
+Gold+Rohstoffe 06-17         +4.7% DD  8   
+  clever                                   Ø  +10.3% pro Jahr · schlechtester   -0.3% · Ø Einbruch  9.4% · tiefster 19.7%
+== Künstliche Krisen, je 10 Zufallsläufe (Endergebnis gesamt: Mitte / schlechteste 10 %, größter Einbruch: Mitte / schlimmster)
+Normale Zukunft          -3.0%/ -13.4% DD 12/ 21     
+Absturz über Nacht       +3.1%/ -19.7% DD 15/ 29     
+Langer Bärenmarkt        -6.8%/ -14.1% DD 18/ 22     
+Zickzack ohne Trend     -45.1%/ -49.2% DD 47/ 55     
+Blase und Platzen        +5.6%/  -6.7% DD 18/ 27     
+Plötzlich wild          -19.4%/ -30.3% DD 30/ 42     
+Krypto-Winter           +15.0%/  -7.2% DD 12/ 24     
+Datenfehler              +3.0%/  -2.3% DD  7/ 11     
+Alles fällt              -4.1%/ -15.5% DD 12/ 22     
+  clever                                   alle Krisen: Mitte   -2.4% · schlechteste 5 %  -45.2% · Verlust in 56.7% der Läufe · schlimmster Einbruch 55.0%
+-- clever50
+== Echte Kurse aus Zeiten/Märkten, die nie zum Einstellen benutzt wurden (pro Jahr, größter Einbruch)
+Dotcom 00-03 QQQ+IWM         +0.1% DD 12   
+Dotcom 00-03 QQQ+SPY+TLT     +2.7% DD  6   
+Finanzkrise 07-09            +9.9% DD 12   
+US 2000-2017                 +3.0% DD 10   
+Schwellenl.+Immob. 05-17     +5.1% DD 12   
+DAX-Aktien 2000-17           +0.7% DD 23   
+Solana statt BTC/ETH       +105.1% DD 31   
+Gold+Rohstoffe 06-17         +4.6% DD 11   
+  clever                                   Ø  +16.4% pro Jahr · schlechtester   +0.1% · Ø Einbruch 14.6% · tiefster 31.1%
+== Künstliche Krisen, je 10 Zufallsläufe (Endergebnis gesamt: Mitte / schlechteste 10 %, größter Einbruch: Mitte / schlimmster)
+Normale Zukunft          -9.1%/ -19.3% DD 18/ 27     
+Absturz über Nacht       +0.1%/ -33.7% DD 22/ 39     
+Langer Bärenmarkt       -16.1%/ -26.7% DD 30/ 35     
+Zickzack ohne Trend     -58.9%/ -64.7% DD 60/ 70     
+Blase und Platzen       +12.6%/ -18.5% DD 29/ 35     
+Plötzlich wild          -29.5%/ -44.6% DD 45/ 58     
+Krypto-Winter           +21.9%/ -12.3% DD 16/ 31     
+Datenfehler              +2.8%/  -6.1% DD 10/ 17     
+Alles fällt              -7.4%/ -15.2% DD 16/ 24     
+  clever                                   alle Krisen: Mitte   -6.9% · schlechteste 5 %  -58.9% · Verlust in 56.7% der Läufe · schlimmster Einbruch 69.9%
+-- turbo
+== Echte Kurse aus Zeiten/Märkten, die nie zum Einstellen benutzt wurden (pro Jahr, größter Einbruch)
+Dotcom 00-03 QQQ+IWM         -8.5% DD 44   
+Dotcom 00-03 QQQ+SPY+TLT     +5.2% DD 22   
+Finanzkrise 07-09            -5.7% DD 43   
+US 2000-2017                 +5.4% DD 31   
+Schwellenl.+Immob. 05-17     +2.1% DD 39   
+DAX-Aktien 2000-17           -4.4% DD 70   
+Solana statt BTC/ETH        +69.9% DD 44   
+Gold+Rohstoffe 06-17         +5.8% DD 33   
+  turbo                                    Ø   +8.7% pro Jahr · schlechtester   -8.5% · Ø Einbruch 40.8% · tiefster 70.2%
+== Künstliche Krisen, je 10 Zufallsläufe (Endergebnis gesamt: Mitte / schlechteste 10 %, größter Einbruch: Mitte / schlimmster)
+Normale Zukunft         -20.6%/ -37.5% DD 38/ 48     
+Absturz über Nacht      -24.9%/ -71.7% DD 48/ 77     
+Langer Bärenmarkt       -46.6%/ -52.5% DD 52/ 59     
+Zickzack ohne Trend     -48.3%/ -57.5% DD 51/ 61     
+Blase und Platzen       +51.9%/ -20.3% DD 42/ 51     
+Plötzlich wild          -31.2%/ -43.8% DD 46/ 56     
+Krypto-Winter           -31.3%/ -36.5% DD 35/ 47     
+Datenfehler             +14.8%/ -18.0% DD 25/ 37     
+Alles fällt             -20.2%/ -33.8% DD 32/ 43     
+  turbo                                    alle Krisen: Mitte  -24.2% · schlechteste 5 %  -57.0% · Verlust in 72.2% der Läufe · schlimmster Einbruch 77.4%
+-- maximal
+== Echte Kurse aus Zeiten/Märkten, die nie zum Einstellen benutzt wurden (pro Jahr, größter Einbruch)
+Dotcom 00-03 QQQ+IWM         -0.6% DD 24   
+Dotcom 00-03 QQQ+SPY+TLT     +5.1% DD 12   
+Finanzkrise 07-09            +9.2% DD 28   
+US 2000-2017                 +6.2% DD 19   
+Schwellenl.+Immob. 05-17     +4.5% DD 27   
+DAX-Aktien 2000-17           +2.2% DD 35   
+Solana statt BTC/ETH       +270.9% DD 53   
+Gold+Rohstoffe 06-17         +4.2% DD 25   
+  maximal                                  Ø  +37.7% pro Jahr · schlechtester   -0.6% · Ø Einbruch 28.0% · tiefster 52.8%
+== Künstliche Krisen, je 10 Zufallsläufe (Endergebnis gesamt: Mitte / schlechteste 10 %, größter Einbruch: Mitte / schlimmster)
+Normale Zukunft         -15.4%/ -38.9% DD 33/ 53     
+Absturz über Nacht       -8.4%/ -68.1% DD 42/ 74     
+Langer Bärenmarkt       -34.4%/ -49.4% DD 57/ 69     
+Zickzack ohne Trend     -96.8%/ -98.2% DD 97/ 99     
+Blase und Platzen       +21.3%/ -52.0% DD 59/ 73     
+Plötzlich wild          -48.5%/ -91.8% DD 79/ 96     
+Krypto-Winter           +52.4%/ -33.8% DD 31/ 61     
+Datenfehler              +6.6%/ -14.2% DD 20/ 36     
+Alles fällt             -15.6%/ -26.4% DD 27/ 46     
+  maximal                                  alle Krisen: Mitte  -15.4% · schlechteste 5 %  -96.9% · Verlust in 61.1% der Läufe · schlimmster Einbruch 99.4%

@@ -6,7 +6,7 @@ import tkinter as tk
 from datetime import date, datetime, timedelta
 from tkinter import messagebox, ttk
 
-from ..config import RISK_PRESETS
+from ..config import OFFERED_PRESETS, RISK_PRESETS
 from ..money import fmt_money, fmt_pct
 from ..timetravel import DEFAULT_SPEED, SPEEDS
 from . import texts
@@ -71,7 +71,7 @@ class TimeTravelView(View):
         row2.pack(fill="x", pady=(10, 0))
         ttk.Label(row2, text="Strategie", style="Panel.TLabel").pack(side="left")
         self.v_preset = tk.StringVar(value=MINE)
-        names = [MINE] + [p["name"] for p in RISK_PRESETS.values()]
+        names = [MINE] + [RISK_PRESETS[k]["name"] for k in OFFERED_PRESETS]
         ttk.Combobox(row2, textvariable=self.v_preset, values=names, state="readonly", width=26).pack(side="left",
                                                                                                     padx=(6, 16))
         ttk.Label(row2, text="Tempo", style="Panel.TLabel").pack(side="left")

@@ -7,7 +7,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from ..config import (ASSET_CLASSES, FLAG_FACTS, MAXIMAL_TEXT, PRESET_FACTS, PROTECTION_OPTIONS, RISK_FLAGS,
-                      RISK_PRESETS, RISK_SHARE_OPTIONS, TURBO_TEXT,
+                      OFFERED_PRESETS, PRESET_FACTS_NOTE, RISK_PRESETS, RISK_SHARE_OPTIONS,
                       AutopilotConfig, matching_preset, risk_level)
 from ..fees import FEE_PROFILES
 
@@ -72,6 +72,7 @@ class SetupWizard(tk.Toplevel):
         self.v_share = tk.DoubleVar(value=float(ap.risk_share or 1.0))
         self.v_turbo = tk.BooleanVar(value=int(ap.profile) == 3)
         self.v_max = tk.BooleanVar(value=int(ap.profile) == 4)
+        self.v_mix = tk.DoubleVar(value=float(getattr(ap, "mix", 0.0) or 0.0))
         self.v_auto = tk.BooleanVar(value=ap.auto_start)
         self.v_notify = tk.BooleanVar(value=ap.notify)
 
@@ -102,6 +103,7 @@ class SetupWizard(tk.Toplevel):
             setattr(ap, k, bool(v.get()))
         ap.protection = float(self.v_protect.get())
         ap.risk_share = float(self.v_share.get())
+        ap.mix = float(self.v_mix.get())
         if self.v_max.get():
             ap.profile = 4
             ap.allow_leverage = True                   # Maximal braucht Hebel
@@ -234,8 +236,8 @@ class SetupWizard(tk.Toplevel):
         quick = ttk.Frame(self.body, style="Inner.TFrame")
         quick.pack(anchor="w")
         ttk.Label(quick, text="Schnellwahl:", style="Panel.TLabel").grid(row=0, column=0, sticky="w", padx=(0, 8))
-        for i, (key, preset) in enumerate(RISK_PRESETS.items()):
-            ttk.Button(quick, text=preset["name"], command=lambda k=key: self._apply_preset(k)).grid(
+        for i, key in enumerate(OFFERED_PRESETS):            # von ruhig nach riskant (Version 3.5)
+            ttk.Button(quick, text=RISK_PRESETS[key]["name"], command=lambda k=key: self._apply_preset(k)).grid(
                 row=i // 2, column=1 + i % 2, sticky="we", padx=(0, 6), pady=(0, 4))   # 2 Spalten: nichts abgeschnitten
         grid = ttk.Frame(self.body, style="Inner.TFrame")
         grid.pack(fill="x", pady=(12, 0))
@@ -249,10 +251,6 @@ class SetupWizard(tk.Toplevel):
             ttk.Checkbutton(self.body, text=label, variable=self.v_flags[key], command=self._update_meter).pack(anchor="w")
             ttk.Label(self.body, text=f"{text} {FLAG_FACTS[key]}", style="Muted.TLabel", wraplength=700,
                       justify="left").pack(anchor="w", padx=(24, 0))
-        ttk.Checkbutton(self.body, text="Turbo-Strategie (Supertrend, für maximale Rendite)", variable=self.v_turbo,
-                        command=lambda: self._choice(self.v_turbo, self.v_max)).pack(anchor="w")
-        ttk.Label(self.body, text=f"{TURBO_TEXT} {PRESET_FACTS['turbo']}", style="Muted.TLabel", wraplength=700,
-                  justify="left").pack(anchor="w", padx=(24, 0))
         ttk.Checkbutton(self.body, text="Maximal: Hebel 2× nur in Gier-Phasen (Internet-Stimmung)", variable=self.v_max,
                         command=lambda: self._choice(self.v_max, self.v_turbo)).pack(anchor="w")
         ttk.Label(self.body, text=f"{MAXIMAL_TEXT} {PRESET_FACTS['maximal']}", style="Muted.TLabel", wraplength=700,
@@ -296,6 +294,7 @@ class SetupWizard(tk.Toplevel):
             v.set(bool(preset[k]))
         self.v_turbo.set(preset.get("profile") == 3)
         self.v_max.set(preset.get("profile") == 4)
+        self.v_mix.set(float(preset.get("mix", 0.0)))
         if "protection" in preset:
             self.v_protect.set(preset["protection"])
         self.v_share.set(float(preset.get("risk_share", 1.0)))
@@ -315,7 +314,7 @@ class SetupWizard(tk.Toplevel):
         level, word = risk_level(ap)
         self.meter.configure(text=f"Gesamtrisiko: {stars_text(level, word)}")
         key = self._matching_preset()
-        self.fact.configure(text=PRESET_FACTS[key] if key else
+        self.fact.configure(text=f"{PRESET_FACTS[key]} {PRESET_FACTS_NOTE}" if key else
                             "Eigene Auswahl – die gemessenen Werte gelten für die Schnellwahl-Stufen.")
         protect = PROTECTION_OPTIONS.get(round(float(self.v_protect.get()), 2), ("", ""))
         self.protect_fact.configure(text=protect[1] + " Bei Verlusten schichtet TRAID schrittweise in Cash um und "

@@ -18,7 +18,7 @@ def no_account(tmp_home, monkeypatch):
 
 def test_compare_account_gets_risk_preset_without_wizard(no_account):
     a = acc.create_account("Vergleich Maximal", "paper", 5000, preset="maximal")
-    assert not a.needs_setup and a.risk == "Maximal (Hebel nach Stimmung)"
+    assert not a.needs_setup and a.risk == "Maximal (100 %, Hebel nach Stimmung)"
     cfg = load_config(a.folder / "settings.json")
     assert cfg.autopilot.enabled and cfg.autopilot.profile == 4 and cfg.autopilot.allow_leverage
     assert cfg.starting_cash == 5000

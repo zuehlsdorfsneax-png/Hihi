@@ -403,11 +403,14 @@ def _new_live_account(args) -> int:
 def cmd_account_new(args) -> int:
     """Konto direkt auf dem Server anlegen (ohne PC): Name, Risikostufe, Startgeld."""
     from .accounts import AccountError, create_account
-    from .config import RISK_PRESETS
+    from .config import OFFERED_PRESETS, RISK_PRESETS
     if getattr(args, "echtgeld", None):
         return _new_live_account(args)
-    if args.stufe not in RISK_PRESETS:
-        print("Unbekannte Stufe. Möglich: " + ", ".join(RISK_PRESETS))
+    if args.stufe not in OFFERED_PRESETS:
+        hint = ""
+        if args.stufe in RISK_PRESETS:                       # Version 3.5: gemessen unterlegen, nicht mehr angeboten
+            hint = f" „{args.stufe}“ gibt es nicht mehr – Nachfolger: {RISK_PRESETS[args.stufe]['retired']}."
+        print("Unbekannte Stufe." + hint + " Möglich: " + ", ".join(OFFERED_PRESETS))
         return 2
     try:
         account = create_account(args.name, "paper", args.geld, preset=args.stufe)
@@ -742,7 +745,7 @@ def build_parser() -> argparse.ArgumentParser:
     ki.set_defaults(func=cmd_account_import)
     kn = sub.add_parser("konto-neu", help="Simulations-Konto direkt hier anlegen (z. B. auf dem Server)")
     kn.add_argument("name")
-    kn.add_argument("--stufe", default="clever", help="Risikostufe, z. B. clever, ausgewogen, sicher, maximal")
+    kn.add_argument("--stufe", default="clever", help="Risikostufe: sicher, ruhig, clever, mutig oder maximal")
     kn.add_argument("--geld", type=float, default=10000.0, help="Startgeld (virtuell)")
     kn.add_argument("--ntfy", action="store_true", help="Handy-Nachrichten über ntfy gleich einrichten")
     kn.add_argument("--echtgeld", choices=["kraken"], help="Echtgeld-Konto (nur Kraken) statt Simulation")

@@ -134,6 +134,8 @@ class AutopilotConfig:
     protection: float = 0.0              # Gewinnsicherung: 0 = aus, 0,3 / 0,2 = max. Verlust vom Jahreshoch
     risk_share: float = 1.0              # Anteil im Risiko: 1 = alles, 0,3 = nur 30 %, Rest bleibt Bargeld
     self_check: str = "auto"             # Selbstkontrolle: auto (wo gemessen kostenlos) | an | aus
+    #: Stufen aus Bausteinen (Ruhig, Clever, Mutig): Anteil der Maximal-Regel – 0 = Clever (30 %, wie bis 3.4)
+    mix: float = 0.0
 
 
 @dataclass
@@ -276,53 +278,67 @@ RISK_FLAGS = {
     "short_term": ("Auch kurzfristige Strategien", "Mehr Käufe/Verkäufe; in Tests meist schlechter nach Kosten."),
 }
 
-#: Schnellwahl für die Häkchen
+#: Schnellwahl für die Häkchen – Version 3.5 (README „Neu in Version 3.5“): alle Stufen gleich gemessen (Backtest mit
+#: Vorlauf in drei Zeiträumen, Live-Simulation, Prüfstand). Angeboten wird nur, was gemessen etwas bringt – von ruhig
+#: nach riskant. Ruhig, Clever und Mutig sind Bausteine: x % Maximal-Regel + Rest „Sicher“ (Geldmarkt, Anleihen, Gold).
+_SLEEVE_BASE = {"assets": ["tech", "krypto", "geldmarkt", "anleihen", "gold"], "allow_short": True,
+                "allow_leverage": True, "short_term": False, "profile": 4, "protection": 0.0}
 RISK_PRESETS: dict[str, dict] = {
-    "sicher": {"name": "Nur sehr sicher", "assets": ["geldmarkt", "anleihen", "gold"],
+    "sicher": {"name": "Sicher (ohne Aktien und Krypto)", "assets": ["geldmarkt", "anleihen", "gold"],
                "allow_short": False, "allow_leverage": False, "short_term": False},
-    "ausgewogen": {"name": "Ausgewogen (empfohlen)", "assets": ["anleihen", "gold", "aktien_etf"],
-                   "allow_short": False, "allow_leverage": False, "short_term": False},
-    "wachstum": {"name": "Mehr Wachstum", "assets": ["gold", "aktien_etf", "einzelaktien"],
-                 "allow_short": False, "allow_leverage": False, "short_term": False},
-    "riskant": {"name": "Auch mal Risiko", "assets": ["aktien_etf", "einzelaktien", "krypto", "gold"],
-                "allow_short": False, "allow_leverage": False, "short_term": False},
-    # Clever 3.0 (README „Neu in Version 3.0“): Bausteine – 30 % Maximal-Regel (Nasdaq-100, Bitcoin, Ether, Supertrend,
-    # Hebel nach Stimmung) + 70 % „Nur sehr sicher“ (Geldmarkt, Staatsanleihen, Gold) statt Bargeld. Live-Simulation
-    # 2022–2026: 28.255 € (−10,7 %) statt 23.071 € (Clever 2.7) bzw. 18.877 € (Ausgewogen).
-    "clever": {"name": "Clever (30 % Maximal, Rest sicher)", "assets": ["tech", "krypto", "geldmarkt", "anleihen", "gold"],
-               "allow_short": True, "allow_leverage": True, "short_term": False, "profile": 4, "protection": 0.0,
+    "ruhig": {"name": "Ruhig (15 % Maximal-Regel, Rest sicher)", **_SLEEVE_BASE, "mix": 0.15,
+              "sleeves": [("maximal", 0.15), ("sicher", 0.85)]},
+    # Clever 3.0 (README „Neu in Version 3.0“) – ohne „mix“ (= 0): so bleiben bestehende Clever-Depots erkannt
+    "clever": {"name": "Clever (30 % Maximal-Regel, Rest sicher)", **_SLEEVE_BASE,
                "sleeves": [("maximal", 0.3), ("sicher", 0.7)]},
-    # Turbo: gestreuter Korb mit Krypto und Tech, Supertrend je Wert, Hebel 2x nur im Aufwärtstrend,
-    # Gewinnsicherung 30 % (README Abschnitt 2d). Höchste gemessene Rendite – und deutliche Einbrüche.
-    "turbo": {"name": "Turbo (max. Rendite)", "assets": ["anleihen", "gold", "aktien_etf", "tech", "krypto"],
-              "allow_short": False, "allow_leverage": True, "short_term": False, "profile": 3, "protection": 0.3},
+    "mutig": {"name": "Mutig (50 % Maximal-Regel, Rest sicher)", **_SLEEVE_BASE, "mix": 0.5,
+              "sleeves": [("maximal", 0.5), ("sicher", 0.5)]},
     # Maximal: Nasdaq-100 + Bitcoin/Ether, Supertrend je Wert, Hebel 2x NUR in Gier-Phasen (Angst-und-Gier-Index ≥ 60),
     # sonst 1x, ohne Gewinnsicherung (README „Neu in Version 1.9“). Höchste gemessene Rendite – und tiefe Einbrüche.
-    "maximal": {"name": "Maximal (Hebel nach Stimmung)", "assets": ["tech", "krypto"], "allow_short": True,
+    "maximal": {"name": "Maximal (100 %, Hebel nach Stimmung)", "assets": ["tech", "krypto"], "allow_short": True,
                 "allow_leverage": True, "short_term": False, "profile": 4, "protection": 0.0},
+    # Nicht mehr angeboten (Version 3.5, gemessen unterlegen) – nur noch, um bestehende Depots zu erkennen.
+    # Simulationen wechseln beim Öffnen auf die Nachfolge-Stufe, echtes Geld läuft unverändert weiter.
+    "ausgewogen": {"name": "Ausgewogen (nicht mehr angeboten)", "assets": ["anleihen", "gold", "aktien_etf"],
+                   "allow_short": False, "allow_leverage": False, "short_term": False, "retired": "ruhig"},
+    "wachstum": {"name": "Mehr Wachstum (nicht mehr angeboten)", "assets": ["gold", "aktien_etf", "einzelaktien"],
+                 "allow_short": False, "allow_leverage": False, "short_term": False, "retired": "ruhig"},
+    "riskant": {"name": "Auch mal Risiko (nicht mehr angeboten)",
+                "assets": ["aktien_etf", "einzelaktien", "krypto", "gold"],
+                "allow_short": False, "allow_leverage": False, "short_term": False, "retired": "clever"},
+    "turbo": {"name": "Turbo (nicht mehr angeboten)", "assets": ["anleihen", "gold", "aktien_etf", "tech", "krypto"],
+              "allow_short": False, "allow_leverage": True, "short_term": False, "profile": 3, "protection": 0.3,
+              "retired": "mutig"},
 }
+#: Stufen, die angeboten werden (in dieser Reihenfolge: von ruhig nach riskant)
+OFFERED_PRESETS = [k for k, p in RISK_PRESETS.items() if not p.get("retired")]
+#: Empfehlung für neue Konten
+RECOMMENDED_PRESET = "clever"
 
 #: Gemessen mit echten Tageskursen 02.01.2018–30.11.2026, 10.000 € Start, 1 € je Auftrag, vor Steuern
 #: (README Abschnitt 2b). Keine Vorhersage.
 PRESET_FACTS = {
-    "sicher": "Test 2018–2026: Autopilot 4,9 % pro Jahr, größter Einbruch −6 % (einfach Halten: 4,5 %, −12 %).",
-    "ausgewogen": "Test 2018–2026: Autopilot 9,3 % pro Jahr, größter Einbruch −14 % (einfach Halten: 8,0 %, −19 %).",
-    "wachstum": "Test 2018–2026: Autopilot 8,5 % pro Jahr, größter Einbruch −28 % (einfach Halten: 11,7 %, −35 %).",
-    "riskant": ("Live-Simulation 2019–2026: 10.000 € → 38.660 € bei −16 % größtem Rückgang (vorheriger Autopilot: "
-                "38.404 €, −39 %); 2022–2026: 15.101 €, −14 % (Autopilot 15.551 €, −26 %). Gleiche Rendite, "
-                "halb so tiefe Einbrüche – Supertrend-Regel, weil Krypto dabei ist."),
-    "maximal": ("Live-Simulation, 10.000 € Start: 2018–2026 → 2,86 Mio. € (größter Rückgang −48 %), 2022–2026 → "
-                "119.946 € (−37 %); Turbo zum Vergleich 121.121 € bzw. 20.756 €. Vergangenheit mit Krypto-Boom und den "
-                "stärksten Indizes des Jahrzehnts – keine Vorhersage."),
-    "clever": ("Clever 3.0 – Live-Simulation, 10.000 € Start: 2018–2026 → 87.467 € (größter Rückgang −15 %), "
-               "2022–2026 → 28.255 € (−11 %); „Ausgewogen“ zum Vergleich 26.216 € (−20 %) bzw. 18.877 € (−13 %). "
-               "30 % folgen der Maximal-Regel, 70 % liegen sicher in Geldmarkt, Staatsanleihen und Gold statt als "
-               "Bargeld – kein Kredit für den sicheren Teil. Vergangenheit mit starkem Nasdaq und Krypto – keine "
-               "Vorhersage."),
-    "turbo": ("Test 2018–2026: 32,0 % pro Jahr, größter Einbruch −28 % (Halten: 16,7 %, −40 %); in 20 % aller "
-              "3-Monats-Zeiträume ≥ +20 %. Nur 2022–2026 (mit Krypto-Crash): 16,7 % pro Jahr, −23 % (Halten: "
-              "8,1 %, −30 %), ≥ +20 % in 13 % der 3-Monats-Zeiträume. Keine Vorhersage."),
+    "sicher": ("Live-Simulation, 10.000 € Start: 2018–2026 → 15.051 € (größter Rückgang −9 %), 2022–2026 → 13.502 € "
+               "(−8 %). Ohne Aktien und Krypto – kleinste Schwankung, kleinste Rendite."),
+    "ruhig": ("Live-Simulation, 10.000 € Start: 2018–2026 → 37.369 € (größter Rückgang −9 %), 2022–2026 → 19.208 € "
+              "(−8 %). Nicht mehr Schwankung als „Sicher“, aber gut doppelt so viel Rendite. 15 % folgen der "
+              "Maximal-Regel (Nasdaq-100, Bitcoin, Ether), 85 % liegen sicher."),
+    "clever": ("Live-Simulation, 10.000 € Start: 2018–2026 → 87.467 € (größter Rückgang −15 %), 2022–2026 → "
+               "28.255 € (−11 %). 30 % folgen der Maximal-Regel, 70 % liegen sicher in Geldmarkt, Staatsanleihen und "
+               "Gold – kein Kredit für den sicheren Teil."),
+    "mutig": ("Live-Simulation, 10.000 € Start: 2018–2026 → 243.870 € (größter Rückgang −21 %), 2022–2026 → "
+              "42.729 € (−18 %). Halb Maximal-Regel, halb sicher. Ersetzt „Turbo“ (131.593 € bei −28 % bzw. "
+              "21.067 € bei −23 %)."),
+    "maximal": ("Live-Simulation, 10.000 € Start: 2018–2026 → 3,0 Mio. € (größter Rückgang −48 %), 2022–2026 → "
+                "119.946 € (−37 %). Höchste Rendite, tiefste Einbrüche."),
+    "ausgewogen": "Nicht mehr angeboten: „Ruhig“ brachte mehr Rendite bei kleineren Einbrüchen (README 3.5).",
+    "wachstum": "Nicht mehr angeboten: entsprach genau einfachem Halten – „Ruhig“ brachte mehr bei viel kleineren "
+                "Einbrüchen (README 3.5).",
+    "riskant": "Nicht mehr angeboten: „Clever“ brachte mehr Rendite bei kleineren Einbrüchen (README 3.5).",
+    "turbo": "Nicht mehr angeboten: „Mutig“ brachte mehr Rendite bei kleineren Einbrüchen (README 3.5).",
 }
+#: gilt für alle Stufen-Zahlen oben
+PRESET_FACTS_NOTE = ("Vergangenheit mit starkem Nasdaq und Krypto-Boom – keine Vorhersage. Gewinn ist nicht garantiert.")
 #: Gewinnsicherung (TIPP mit Umschichtung ab halbem Weg zur Grenze), gemessen auf 12 Märkten 2000–2026
 PROTECTION_OPTIONS = {
     0.0: ("Aus", "Volle Investition. Test: Ø 8,6 % pro Jahr, Ø größter Einbruch −28 %."),
@@ -395,12 +411,12 @@ PRESET_FIELDS = ("allow_short", "allow_leverage", "short_term")
 SELF_CHECK = {"days": 200, "margin": 0.05, "factor": 0.5}
 #: „Automatisch“ = nur bei den Stufen, bei denen sie mit echten Kursen gemessen praktisch nichts kostet und in
 #: künstlichen Krisen klar schützt (research/robust.py)
-SELF_CHECK_PRESETS = ("clever", "riskant")
+SELF_CHECK_PRESETS = ("ruhig", "clever", "mutig", "riskant")      # „riskant“: nur für bestehende Depots
 SELF_CHECK_OPTIONS = {
-    "auto": ("Automatisch (empfohlen)", "An bei „Clever“ und „Auch mal Risiko“ – dort kostet sie mit echten Kursen "
+    "auto": ("Automatisch (empfohlen)", "An bei „Ruhig“, „Clever“ und „Mutig“ – dort kostet sie mit echten Kursen "
                                         "gemessen praktisch nichts und halbiert fast die Verluste in künstlichen "
-                                        "Krisen. Aus bei den anderen Stufen."),
-    "an": ("Immer an", "Auch bei Turbo/Maximal/Ausgewogen: schützt in unbekannten Krisen, kostet dort aber "
+                                        "Krisen. Aus bei „Sicher“ und „Maximal“."),
+    "an": ("Immer an", "Auch bei Maximal: schützt in unbekannten Krisen, kostet dort aber "
                        "gemessen Rendite (Maximal ab 2022: 42 % statt 52 % pro Jahr)."),
     "aus": ("Aus", "Keine Selbstkontrolle."),
 }
@@ -412,8 +428,10 @@ def is_old_clever(ap: "AutopilotConfig") -> bool:
             and bool(ap.allow_leverage) and abs(float(getattr(ap, "risk_share", 1.0) or 1.0) - 0.3) < 0.01)
 
 
-def migrate_config(cfg: "AppConfig") -> list[str]:
-    """Umstellungen beim Laden. Nur Simulationen – echtes Geld wechselt nie von selbst die Strategie."""
+def migrate_config(cfg: "AppConfig", retire: bool = True) -> list[str]:
+    """Umstellungen beim Laden. Nur Simulationen – echtes Geld wechselt nie von selbst die Strategie.
+    ``retire``: nicht mehr angebotene Stufen auf den Nachfolger umstellen (nur in eingerichteten Konten – dort hat
+    jemand die Stufe bewusst gewählt; die Grundeinstellung ohne Konto bleibt unberührt)."""
     notes = []
     if cfg.mode == Mode.PAPER.value and cfg.autopilot.enabled and is_old_clever(cfg.autopilot):
         keep = cfg.autopilot.self_check
@@ -421,6 +439,18 @@ def migrate_config(cfg: "AppConfig") -> list[str]:
         cfg.autopilot.self_check = keep
         notes.append("„Clever“ auf Version 3.0 umgestellt: 70 % arbeiten jetzt sicher (Geldmarkt, Staatsanleihen, "
                      "Gold) statt als Bargeld zu liegen – gemessen mehr Rendite bei kleineren Einbrüchen.")
+    key = matching_preset(cfg.autopilot) if cfg.autopilot.enabled and cfg.autopilot.assets else None
+    successor = RISK_PRESETS[key].get("retired") if key else None
+    if retire and successor and cfg.mode == Mode.PAPER.value:
+        old_name = RISK_PRESETS[key]["name"].split(" (")[0]
+        keep = cfg.autopilot.self_check
+        apply_risk_preset(cfg.autopilot, successor)
+        cfg.autopilot.self_check = keep
+        new_name = RISK_PRESETS[successor]["name"].split(" (")[0]
+        crypto = "" if "krypto" in RISK_PRESETS[key]["assets"] else (
+            " Neu dabei: ein kleiner Teil Nasdaq-100 und Krypto (Bitcoin, Ether) – wer das nicht möchte, wählt „Sicher“.")
+        notes.append(f"Stufe „{old_name}“ gibt es nicht mehr – gemessen brachte „{new_name}“ mehr Rendite bei "
+                     f"kleineren Einbrüchen. Diese Simulation läuft jetzt mit „{new_name}“.{crypto}")
     return notes
 
 
@@ -469,6 +499,7 @@ def apply_risk_preset(ap: "AutopilotConfig", key: str) -> "AutopilotConfig":
     ap.profile = int(p.get("profile", 1))
     ap.protection = float(p.get("protection", 0.0))
     ap.risk_share = float(p.get("risk_share", 1.0))
+    ap.mix = float(p.get("mix", 0.0))
     return ap
 
 
@@ -479,7 +510,8 @@ def matching_preset(ap: "AutopilotConfig") -> str | None:
     for key, p in RISK_PRESETS.items():
         if sorted(p["assets"]) == sorted(ap.assets) and all(bool(p[f]) == bool(getattr(ap, f)) for f in PRESET_FIELDS) \
                 and special(p.get("profile", 1)) == special(ap.profile) \
-                and abs(float(p.get("risk_share", 1.0)) - float(getattr(ap, "risk_share", 1.0) or 1.0)) < 0.01:
+                and abs(float(p.get("risk_share", 1.0)) - float(getattr(ap, "risk_share", 1.0) or 1.0)) < 0.01 \
+                and abs(float(p.get("mix", 0.0)) - float(getattr(ap, "mix", 0.0) or 0.0)) < 0.01:
             return key
     return None
 
@@ -569,7 +601,7 @@ NON_TRADING_KEYS = ("theme", "ui_expert", "ui_overview", "tax", "notify", "extra
 
 #: Felder ab 2.6 in Unterabschnitten: mit Standardwert nicht im Hash (sonst passten alte Läufe nicht mehr)
 NEW_NESTED_DEFAULTS = {("trading", "risk_share"): 1.0, ("autopilot", "risk_share"): 1.0,
-                       ("autopilot", "self_check"): "auto",
+                       ("autopilot", "self_check"): "auto", ("autopilot", "mix"): 0.0,
                        ("risk", "price_check"): True, ("trading", "self_check_days"): 0,
                        ("trading", "self_check_factor"): 0.5, ("trading", "self_check_margin"): 0.0}
 
@@ -855,11 +887,20 @@ def load_config(path: str | Path | None = None) -> AppConfig:
         return AppConfig()
     with open(path, encoding="utf-8") as fh:
         cfg = config_from_dict(json.load(fh))
-    notes = migrate_config(cfg)
+    notes = migrate_config(cfg, retire=_account_ready(path))
     if notes:                                   # Umstellung gleich speichern und einmal im Verlauf melden
         save_config(cfg, path)
         cfg._notes = notes
     return cfg
+
+
+def _account_ready(path: Path) -> bool:
+    """Eingerichtetes Konto (Assistent fertig)? Nur dort wurde eine Stufe bewusst gewählt."""
+    meta = path.parent / "konto.json"
+    try:
+        return not json.loads(meta.read_text(encoding="utf-8")).get("needs_setup", True)
+    except (OSError, ValueError):
+        return False
 
 
 def save_config(cfg: AppConfig, path: str | Path | None = None) -> Path:

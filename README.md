@@ -85,19 +85,21 @@ powershell -ExecutionPolicy Bypass -File scripts\autostart_windows.ps1
 | + Hebel 2x | Kredit, doppelte Schwankung, Zinsen | stark erhöht |
 | + kurzfristige Strategien | mehr Handel | im Test schlechter |
 
-Schnellwahl im Assistenten, gemessen mit echten Tageskursen vom 02.01.2018 bis 30.11.2026:
-- 10.000 € Start, 1 € je Auftrag, vor Steuern
-- Autopilot gegen einfaches Halten derselben Werte
+Schnellwahl im Assistenten (ab Version 3.5: nur noch die Stufen, die gemessen etwas bringen, von ruhig nach riskant):
+- Live-Simulation über den echten Programmablauf, 10.000 € Start, Gebühren eingerechnet, vor Steuern
+- Einzelheiten und alle drei Messarten: Abschnitt „Neu in Version 3.5“
 - **keine Vorhersage**
 
-| Schnellwahl | Autopilot | Einfach Halten |
+| Schnellwahl | 2018–2026 | 2022–2026 |
 |---|---|---|
-| Nur sehr sicher (Geldmarkt, Anleihen, Gold) | 4,9 % p. a., Einbruch max. −6 % | 4,5 %, −12 % |
-| **Ausgewogen** (Anleihen, Gold, Aktien-ETFs) – empfohlen | **9,3 %, −14 %** | 8,0 %, −19 % |
-| Mehr Wachstum (+ Einzelaktien) | 8,5 %, −28 % | 11,7 %, −35 % |
-| Auch mal Risiko (+ Krypto) – ab 1.6 mit Supertrend | Live-Simulation 2019–26: ×3,9 bei −16 % (Autopilot vorher: ×3,8 bei −39 %) | 16,1 % p. a., −38 % |
-| Turbo (max. Rendite, Hebel 2x) – Supertrend | 32,0 %, −28 % (ab 2022: 16,7 %, −23 %) | 16,7 %, −40 % (ab 2022: 8,1 %, −30 %) |
-| **Maximal** (Nasdaq + Krypto, Hebel 2x nur bei Gier, Short) – ab 1.9 | Live-Simulation 2018–26: ×286 bei −48 %; 2022–26: ×12 bei −37 % (Abschnitt „Neu in Version 1.9“) | – |
+| **Sicher** (Geldmarkt, Anleihen, Gold – ohne Aktien und Krypto) | 15.051 €, größter Rückgang −9 % | 13.502 €, −8 % |
+| **Ruhig** (15 % Maximal-Regel, 85 % sicher) | 37.369 €, −9 % | 19.208 €, −8 % |
+| **Clever** (30 % Maximal-Regel, 70 % sicher) – empfohlen | 87.467 €, −15 % | 28.255 €, −11 % |
+| **Mutig** (50 % Maximal-Regel, 50 % sicher) | 243.870 €, −21 % | 42.729 €, −18 % |
+| **Maximal** (Nasdaq-100 + Krypto, Hebel 2x nur bei Gier, Short) | 3,0 Mio. €, −48 % | 119.946 €, −37 % |
+
+Die „Maximal-Regel“ ist der Supertrend auf Nasdaq-100, Bitcoin und Ether. Der sichere Teil liegt in Geldmarkt,
+Staatsanleihen und Gold.
 
 Zusatz-Häkchen, gemessen auf dem riskanten Korb (Basis 12,5 % p. a., Einbruch −28 %):
 
@@ -153,6 +155,58 @@ Was geändert wurde:
 - **Aktiensplits:** Stückzahl × Verhältnis, Einstandskurs ÷ Verhältnis, der Wert bleibt gleich. Danach lädt TRAID die bereinigte Kurshistorie neu, damit ein Split nicht wie ein Kurssturz aussieht und keinen Panikverkauf auslöst.
 - Beides steht im Kassenbuch. Auch das Fortsetzen nach einem Absturz rechnet es korrekt nach.
 - **Budget-Deckel bei Broker-Konten:** Das bisherige Ergebnis von TRAID wird dauerhaft gespeichert (je Broker und Konto-Art). Ein Neustart „vergisst“ also keine Verluste. Anzeigen und zurücksetzen: *Einstellungen → Echtes Geld / Broker verbinden*.
+
+### Neu in Version 3.5: Stufen aufgeräumt – nur noch, was gemessen etwas bringt
+
+Alle Stufen wurden unter gleichen Bedingungen gemessen, und zwar dreifach:
+1. **Backtest mit Vorlauf** in drei Zeiträumen: 2018–2026, ab 2022 und 2018–2021
+2. **Live-Simulation** über den echten Programmablauf, 2018–2026 und 2022–2026
+3. **Prüfstand** mit Zeiten und Krisen, die nie zum Einstellen benutzt wurden
+
+Alle Zahlen stehen in `research/ergebnisse/v35_stufen.txt`.
+
+**Regel:** Eine Stufe bleibt nur, wenn keine andere Stufe gleichzeitig mehr Rendite **und** kleinere Einbrüche
+bringt.
+
+**Entfernt** (gemessen unterlegen):
+
+| Stufe | Warum | Ersetzt durch |
+|---|---|---|
+| Ausgewogen | Rendite wie einfaches Halten; „Ruhig“ brachte mehr bei halb so tiefen Einbrüchen (Live 2018–26: 37.369 € bei −9 % statt 26.216 € bei −20 %) | Ruhig |
+| Mehr Wachstum | im Backtest **genau gleich wie einfaches Halten**, also kein Nutzen; Einbruch −35 % | Ruhig |
+| Auch mal Risiko | „Clever“ brachte in allen Zeiträumen mehr bei kleineren Einbrüchen; in Krisen auf dem Prüfstand deutlich schwächer | Clever |
+| Turbo | „Mutig“ brachte in allen Zeiträumen mehr bei kleineren Einbrüchen (Live 2022–26: 42.729 € bei −18 % statt 21.067 € bei −23 %); auf dem Prüfstand am schwächsten | Mutig |
+
+**Neu geordnet, von ruhig nach riskant:**
+
+| Stufe | Live 2018–2026 | Live 2022–2026 | Prüfstand: Krisen-Mitte | Backtest ab 2022, Rendite/Jahr |
+|---|---|---|---|---|
+| Sicher | 15.051 €, −9 % | 13.502 €, −8 % | – ¹ | 6,4 %, −6 % |
+| Ruhig (neu, 15 %) | 37.369 €, −9 % | 19.208 €, −8 % | +1,2 % | 14,6 %, −7 % |
+| Clever (30 %) | 87.467 €, −15 % | 28.255 €, −11 % | −2,4 % | 23,9 %, −10 % |
+| Mutig (neu, 50 %) | 243.870 €, −21 % | 42.729 €, −18 % | −6,9 % | 36,2 %, −18 % |
+| Maximal (100 %) | 3,0 Mio. €, −48 % | 119.946 €, −37 % | −15,4 % ² | 66,3 %, −37 % |
+
+¹ Der Prüfstand testet die Regel auf riskanten Werten; „Sicher“ hält aber nur Geldmarkt, Anleihen und Gold.
+² In den schlechtesten 5 % der künstlichen Krisen verlor Maximal fast alles. Diese Stufe nur mit Geld wählen, dessen
+Totalverlust du verkraften kannst.
+
+**Umbenannt:**
+- „Nur sehr sicher“ heißt jetzt **„Sicher“**.
+- Neu sind **„Ruhig“** und **„Mutig“**. Wie „Clever“ bestehen sie aus Bausteinen: ein Anteil folgt der Maximal-Regel,
+  der Rest liegt sicher.
+
+**Bestehende Depots:**
+- **Simulationen** auf einer entfernten Stufe wechseln beim Öffnen auf die Nachfolge-Stufe, mit Hinweis. Bei
+  „Ausgewogen“ und „Mehr Wachstum“ kommt dadurch ein kleiner Teil Krypto dazu; wer das nicht möchte, wählt „Sicher“.
+- **Echtes Geld** wechselt nie von selbst. Die alte Stufe läuft unverändert weiter und heißt in den Einstellungen
+  „(nicht mehr angeboten)“.
+
+**Ehrlich:**
+- Die Messzeiträume enthalten einen starken Nasdaq und den Krypto-Boom; die Zukunft kann anders verlaufen.
+- Gefunden und behoben: Der einfache Backtest startete ohne Vorlauf. Dadurch saß der Autopilot das erste Jahr in
+  Bargeld, und Autopilot-Stufen sahen zu schlecht aus („Sicher“ ab 2022: 0,6 % statt richtig 6,4 % pro Jahr). Die
+  Messung zur Entscheidung lief deshalb mit Vorlauf und mit der Live-Simulation.
 
 ### Neu in Version 3.4: Sicherheitsprüfung
 
@@ -1011,7 +1065,7 @@ Auswahl: Assistent oder *Einstellungen → Schnellwahl „Turbo (max. Rendite)�
 | **Handy-Benachrichtigung** | Einstellungen → Benachrichtigungen | **ntfy** (App, ohne Konto; zufälliger Themenname wie ein Passwort) oder **Telegram-Bot** (Token in der Windows-Anmeldeinformationsverwaltung, „Chat suchen“ findet die Chat-ID). Wählbar: Käufe/Verkäufe, Probleme, Tages-/Wochen-/Monatsbericht. Höchstens 30 Nachrichten pro Stunde, Doppeltes wird unterdrückt; Netzprobleme stören den Handel nie. |
 | **Wochen-/Monatsbericht** | Berichte → „Wochenbericht“ / „Monatsbericht“ | HTML mit Depotwert-Kurve (Maus zeigt Werte), Monatsrenditen-Tabelle (bereinigt um Ein-/Auszahlungen), Käufen/Verkäufen, Auffälligkeiten und Steuern. Entsteht automatisch zum Wochen-/Monatswechsel; im Browser per Strg+P als PDF speicherbar. |
 | **Symbol neben der Uhr** | Einstellungen → Extras | Schließen des Fensters lässt den Autopiloten im Infobereich weiterlaufen. Menü: Öffnen, Pause/Fortsetzen, NOT-AUS, Beenden. Hinweise erscheinen dann als Windows-Benachrichtigung. |
-| **Mehrere Testdepots** | Einstellungen → Extras, Ansicht „Vergleich“ | Weitere Risikostufen („Nur sehr sicher“ … „Auch mal Risiko“) laufen virtuell mit gleichem Startbetrag und denselben echten Kursen mit. Kurse werden geteilt abgefragt (schont Yahoo). Vergleichstabelle und gemeinsame Kurve. |
+| **Mehrere Testdepots** | Einstellungen → Extras, Ansicht „Vergleich“ | Weitere Risikostufen („Sicher“ … „Mutig“) laufen virtuell mit gleichem Startbetrag und denselben echten Kursen mit. Kurse werden geteilt abgefragt (schont Yahoo). Vergleichstabelle und gemeinsame Kurve. |
 | **Xetra-Echtzeit über IBKR** | Einstellungen → Kursquelle „Interactive Brokers“ | Kurse direkt aus TWS/IB Gateway (eigene, nur lesende API-Verbindung) statt ~15 Min. verzögert – auch im Testbetrieb mit virtuellem Geld. Braucht das IBKR-Marktdaten-Abo für Xetra. |
 | **Krypto echt mit Kraken** | Einstellungen → „Echtes Geld / Broker verbinden“ | Offizielle Kraken-API, rund um die Uhr, nur Long, kein Hebel. Kraken hat **kein Demokonto** – üben im Testbetrieb. Schlüssel **ohne** Auszahlungsrecht anlegen. Not-Aus verkauft nur die Werte, die TRAID verwaltet. Ältere Kurse (über 720 Kerzen) ergänzt TRAID aus Yahoo. |
 | **Update-Prüfung** | Einstellungen → Extras | Einmal am Tag Blick auf die GitHub-Releases (ohne persönliche Daten). Bei neuer Version öffnet TRAID auf Wunsch die Download-Seite; Datenbank und Einstellungen bleiben beim Installieren erhalten. |

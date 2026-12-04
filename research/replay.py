@@ -27,6 +27,12 @@ from traid.money import D  # noqa: E402
 from traid.storage import Store  # noqa: E402
 from traid.strategies import create_strategy  # noqa: E402
 
+# Forschung (Version 3.5): Mischung der Stufe „Clever“ verändern, z. B. TRAID_MIX=0.5 → 50 % Maximal + 50 % sicher
+import os as _os  # noqa: E402
+if _os.environ.get("TRAID_MIX"):
+    _mix = float(_os.environ["TRAID_MIX"])
+    RISK_PRESETS["clever"]["sleeves"] = [("maximal", _mix), ("sicher", round(1 - _mix, 4))]
+
 UTC = timezone.utc
 TICKS = [(0, 5), (8, 20), (12, 0), (16, 45), (21, 30)]
 

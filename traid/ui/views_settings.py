@@ -7,7 +7,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from ..config import (ASSET_CLASSES, FLAG_FACTS, INTERVALS, MAXIMAL_TEXT, PRESET_FACTS, PRESETS, PROFILE_TEXT,
                       PROTECTION_OPTIONS,
-                      RISK_FLAGS, RISK_PRESETS, RISK_SHARE_OPTIONS, SELF_CHECK_OPTIONS, STYLES, TURBO_TEXT,
+                      OFFERED_PRESETS, RISK_FLAGS, RISK_PRESETS, RISK_SHARE_OPTIONS, SELF_CHECK_OPTIONS, STYLES,
                       AppConfig, AutopilotConfig,
                       risk_level)
 from ..credentials import HAVE_KEYRING, alpaca_keys, mask, set_secret
@@ -330,8 +330,8 @@ class SettingsView(View):
         check(f, fr, "ap_enabled", "Autopilot", "TRAID wählt Werte, Strategie und Zeitpunkt selbst",
               "Aus = Strategie und Symbole unten selbst festlegen (Expertenansicht)")
         quick = ttk.Frame(fr, style="Inner.TFrame")
-        for i, (key, preset) in enumerate(RISK_PRESETS.items()):
-            ttk.Button(quick, text=preset["name"], command=lambda k=key: self._risk_preset(k)).grid(
+        for i, key in enumerate(OFFERED_PRESETS):            # von ruhig nach riskant (Version 3.5)
+            ttk.Button(quick, text=RISK_PRESETS[key]["name"], command=lambda k=key: self._risk_preset(k)).grid(
                 row=i // 2, column=i % 2, sticky="we", padx=(0, 6), pady=(0, 4))   # 2 Spalten: nichts abgeschnitten
         f.add("Schnellwahl Risiko", quick).grid_configure(columnspan=2)   # darf die Hinweis-Spalte mitnutzen
         assets = ttk.Frame(fr, style="Inner.TFrame")
@@ -348,12 +348,9 @@ class SettingsView(View):
             cb = ttk.Checkbutton(flags, text=label, variable=var, command=self._update_risk)
             cb.pack(anchor="w")
             ToolTip(cb, f"{text}\n{FLAG_FACTS[key]}", lambda: self.app.pal)
-        self.v["ap_turbo"] = tk.BooleanVar()
+        self.v["ap_turbo"] = tk.BooleanVar()       # nur noch für bestehende Turbo-Depots (Version 3.5 nicht mehr angeboten)
         self.v["ap_max"] = tk.BooleanVar()
-        cb = ttk.Checkbutton(flags, text="Turbo-Strategie (Supertrend, für maximale Rendite)", variable=self.v["ap_turbo"],
-                             command=lambda: self._strategy_choice("ap_turbo"))
-        cb.pack(anchor="w")
-        ToolTip(cb, TURBO_TEXT + "\n" + PRESET_FACTS["turbo"], lambda: self.app.pal)
+        self.v["ap_mix"] = tk.DoubleVar()          # Bausteine-Stufen: Anteil der Maximal-Regel (Ruhig/Clever/Mutig)
         cb = ttk.Checkbutton(flags, text="Maximal: Hebel 2× nur in Gier-Phasen (Internet-Stimmung)",
                              variable=self.v["ap_max"], command=lambda: self._strategy_choice("ap_max"))
         cb.pack(anchor="w")
@@ -627,9 +624,10 @@ class SettingsView(View):
         check(f, fr, "ex_maker", "Kraken: Limit zuerst", "Erst Limit zum besten Kurs (Gebühr 0,25 % statt 0,40 %), "
                                                          "Rest nach 5 Minuten als Market; Not-Aus immer sofort")
         comp = ttk.Frame(fr, style="Inner.TFrame")
-        for key, preset in RISK_PRESETS.items():
+        for key in OFFERED_PRESETS:
             self.v[f"cmp_{key}"] = tk.BooleanVar()
-            ttk.Checkbutton(comp, text=preset["name"], variable=self.v[f"cmp_{key}"]).pack(side="left", padx=(0, 12))
+            ttk.Checkbutton(comp, text=RISK_PRESETS[key]["name"].split(" (")[0],
+                            variable=self.v[f"cmp_{key}"]).pack(side="left", padx=(0, 12))
         f.add("Vergleichsdepots", comp)
         f.full(ttk.Label(fr, style="Muted.TLabel", wraplength=760, justify="left", text=(
             "Angehakte Risikostufen laufen beim Start zusätzlich als virtuelle Depots mit echten Kursen und gleichem "
@@ -664,6 +662,7 @@ class SettingsView(View):
             self.v[f"flag_{k}"].set(bool(preset[k]))
         self.v["ap_turbo"].set(preset.get("profile") == 3)
         self.v["ap_max"].set(preset.get("profile") == 4)
+        self.v["ap_mix"].set(float(preset.get("mix", 0.0)))
         if "protection" in preset:
             self.v["ap_protect"].set(PROTECTION_OPTIONS[preset["protection"]][0])
         self.v["ap_share"].set(RISK_SHARE_OPTIONS[float(preset.get("risk_share", 1.0))][0])
@@ -678,6 +677,7 @@ class SettingsView(View):
         for k in RISK_FLAGS:
             setattr(ap, k, bool(self.v[f"flag_{k}"].get()))
         ap.risk_share = self._share_value()
+        ap.mix = float(self.v["ap_mix"].get())
         ap.profile = 4 if self.v["ap_max"].get() else 3 if self.v["ap_turbo"].get() else 1
         level, word = risk_level(ap)
         if self.v["ap_turbo"].get():
@@ -831,6 +831,7 @@ class SettingsView(View):
         v["ap_share"].set(share[0] if share else RISK_SHARE_OPTIONS[1.0][0])
         v["ap_selfcheck"].set(SELF_CHECK_OPTIONS.get(c.autopilot.self_check, SELF_CHECK_OPTIONS["auto"])[0])
         v["ap_max"].set(int(c.autopilot.profile) == 4)
+        v["ap_mix"].set(float(getattr(c.autopilot, "mix", 0.0) or 0.0))
         self._update_risk()
         v["ap_auto"].set(c.autopilot.auto_start)
         v["ap_notify"].set(c.autopilot.notify)
@@ -918,7 +919,7 @@ class SettingsView(View):
         v["ex_tray"].set(c.extras.tray)
         v["ex_awake"].set(c.extras.keep_awake)
         v["ex_maker"].set(c.extras.kraken_maker_first)
-        for key in RISK_PRESETS:
+        for key in OFFERED_PRESETS:
             v[f"cmp_{key}"].set(key in c.extras.compare)
         self._update_key_info()
         self.msg.configure(text="")
@@ -937,6 +938,7 @@ class SettingsView(View):
         c.autopilot.protection = next(val for val, (label, _) in PROTECTION_OPTIONS.items()
                                       if label == v["ap_protect"].get())
         c.autopilot.risk_share = self._share_value()
+        c.autopilot.mix = float(v["ap_mix"].get())
         c.autopilot.self_check = next((k for k, (label, _) in SELF_CHECK_OPTIONS.items()
                                        if label == v["ap_selfcheck"].get()), "auto")
         for key in RISK_FLAGS:
@@ -991,7 +993,7 @@ class SettingsView(View):
         c.extras.tray = bool(v["ex_tray"].get())
         c.extras.keep_awake = bool(v["ex_awake"].get())
         c.extras.kraken_maker_first = bool(v["ex_maker"].get())
-        c.extras.compare = [k for k in RISK_PRESETS if v[f"cmp_{k}"].get()]
+        c.extras.compare = [k for k in OFFERED_PRESETS if v[f"cmp_{k}"].get()]
         c.mode = _inv(MODE_LABELS, v["mode"].get())
         c.broker = _inv(BROKER_LABELS, v["broker"].get())
         if c.mode == Mode.PAPER.value:

@@ -6,7 +6,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from .. import accounts as acc
-from ..config import RISK_PRESETS
+from ..config import OFFERED_PRESETS, RISK_PRESETS
 from ..money import fmt_money, fmt_pct
 from ..report_period import max_drawdown
 from .theme import L, M, S, XL, XS, px
@@ -14,7 +14,9 @@ from .views_main import View
 from .widgets import EquityChart, Table
 
 #: Farbe folgt dem Depot, nicht der Platzierung
-COLOR = {"main": "cmp1", "sicher": "cmp2", "ausgewogen": "cmp3", "wachstum": "cmp4", "riskant": "cmp5"}
+COLOR = {"main": "cmp1", "sicher": "cmp2", "ruhig": "cmp3", "clever": "cmp4", "mutig": "cmp5",
+         # frühere Stufen (bestehende Vergleichsdepots)
+         "ausgewogen": "cmp3", "wachstum": "cmp4", "riskant": "cmp5"}
 
 
 def account_rows(current_id: str | None = None) -> list[tuple]:
@@ -51,7 +53,7 @@ class NewCompareAccount(tk.Toplevel):
             anchor="w", pady=(XS, M))
         self.v_preset = tk.StringVar(value=RISK_PRESETS["maximal"]["name"])
         ttk.Label(frame, text="Risikostufe", style="Panel.TLabel").pack(anchor="w")
-        ttk.Combobox(frame, textvariable=self.v_preset, values=[p["name"] for p in RISK_PRESETS.values()],
+        ttk.Combobox(frame, textvariable=self.v_preset, values=[RISK_PRESETS[k]["name"] for k in OFFERED_PRESETS],
                      state="readonly", width=34).pack(anchor="w", pady=(XS, M))
         ttk.Label(frame, text="Startkapital (virtuell)", style="Panel.TLabel").pack(anchor="w")
         self.v_cash = tk.StringVar(value="10.000")

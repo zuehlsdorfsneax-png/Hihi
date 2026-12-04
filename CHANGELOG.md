@@ -1,5 +1,38 @@
 # Änderungen
 
+## 3.5.0 – 04.12.2026 – Stufen aufgeräumt: nur noch, was gemessen etwas bringt
+- **Alle Stufen gleich gemessen:**
+  - Backtest mit Vorlauf in 3 Zeiträumen
+  - Live-Simulation 2018–26 und 2022–26
+  - Prüfstand für unbekannte Lagen
+  - Ergebnisse: `research/ergebnisse/v35_stufen.txt`
+- **Entfernt:**
+  - Ausgewogen (≈ Halten) → Ruhig
+  - Mehr Wachstum (= Halten) → Ruhig
+  - Auch mal Risiko → Clever
+  - Turbo → Mutig
+  - Jede Nachfolge-Stufe bringt mehr Rendite bei kleineren Einbrüchen.
+- **Neu:**
+  - **Ruhig** (15 % Maximal-Regel + 85 % sicher)
+  - **Mutig** (50 % + 50 %)
+  - Beide sind Bausteine wie Clever, mit Selbstkontrolle.
+- **Umbenannt und neu geordnet:** Sicher → Ruhig → Clever → Mutig → Maximal („Nur sehr sicher“ heißt jetzt „Sicher“).
+- **Neues Feld `autopilot.mix`** (Anteil der Maximal-Regel):
+  - mit Standardwert nicht im Konfigurations-Hash, laufende Depots bleiben fortsetzbar
+  - bestehende Clever-Depots (ohne Feld) bleiben Clever
+- **Bestehende Depots:**
+  - Simulationen in eingerichteten Konten wechseln beim Öffnen auf die Nachfolge-Stufe, mit Hinweis (bei neu
+    hinzukommender Krypto ausdrücklich).
+  - Echtes Geld wechselt nie von selbst; die alte Stufe läuft weiter und heißt „(nicht mehr angeboten)“.
+- **Oberfläche:**
+  - Assistent, Einstellungen, Vergleich und Zeitreise zeigen nur noch die fünf Stufen.
+  - Das Turbo-Häkchen ist entfernt.
+  - Die Kommandozeile nennt bei alten Stufen den Nachfolger.
+- **Forschung:**
+  - `research/turbo.py` hat Sätze mit Vorlauf (`P:<stufe> w …`). Ohne Vorlauf saß der Autopilot das erste Jahr in
+    Bargeld.
+  - `TRAID_MIX=x` verändert die Clever-Mischung für Messungen (turbo.py, replay.py, robust.py).
+
 ## 3.4.0 – 04.12.2026 – Sicherheitsprüfung: Echtgeld-Weg und Datenschutz
 Prüfung des Programms aus Sicht von Handel und Sicherheit. Jeder Befund hat einen Test in `tests/test_audit_v34.py`.
 - **Risikosperre übersteht Neustarts (Broker-Konten):**

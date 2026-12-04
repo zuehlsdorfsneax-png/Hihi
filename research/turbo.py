@@ -12,6 +12,12 @@ from traid.factory import make_calendar, make_sim_broker
 from traid.engine import TradingEngine
 from traid.strategies import create_strategy
 
+# Forschung (Version 3.5): Mischung der Stufe „Clever“ verändern, z. B. TRAID_MIX=0.5 → 50 % Maximal + 50 % sicher
+import os as _os  # noqa: E402
+if _os.environ.get("TRAID_MIX"):
+    _mix = float(_os.environ["TRAID_MIX"])
+    RISK_PRESETS["clever"]["sleeves"] = [("maximal", _mix), ("sicher", round(1 - _mix, 4))]
+
 DATA = Path(sys.argv[1]); SPECS = sys.argv[2].split(";")
 import traid.data.sentiment as _sentiment  # noqa: E402
 _sentiment.load_folder(DATA)                     # Angst-und-Gier-Index, Wikipedia-Aufrufe (fetch_extra.py)
@@ -62,6 +68,16 @@ SETS += [("HAA-US 2008", HAA_US, "NYSE", "2007-07-26>2008-08-01"),
          ("SPY+IEF 08m", ["SPY", "IEF"], "NYSE", "2007-07-26>2008-08-01"),
          ("SPY+IEF 18m", ["SPY", "IEF"], "NYSE", "2017-01-03>2018-01-02"),
          ("SPY+IEF 22m", ["SPY", "IEF"], "NYSE", "2021-01-04>2022-01-03")]
+#: Version 3.5: alle Stufen in denselben drei Zeiträumen
+for _k in RISK_PRESETS:
+    for _tag, _span in (("ab 2022", "2022-01-03|2026-12-01"), ("18-21", "2018-01-02|2021-12-31")):
+        if not any(s[0] == f"P:{_k} {_tag}" for s in SETS):
+            SETS.append((f"P:{_k} {_tag}", None, "XETRA", _span))
+    # … und fair MIT Vorlauf (Kurse davor nur zum Einlesen): ohne Vorlauf sitzt der Autopilot (braucht 1 Jahr
+    # Geschichte) das erste Jahr in Bargeld – die Supertrend-Stufen (wenige Wochen) wären bevorzugt
+    SETS += [(f"P:{_k} w", None, "XETRA", "2015-01-02>2018-01-02"),
+             (f"P:{_k} w ab 2022", None, "XETRA", "2018-01-02>2022-01-03|2026-12-01"),
+             (f"P:{_k} w 18-21", None, "XETRA", "2015-01-02>2018-01-02|2021-12-31")]
 #: Vergleich mit dem Grid-Bot (research/grid.py, Stundenkurse 04.12.2024–02.12.2026)
 SETS += [(f"{c} Grid-Zeit", [f"{c}-EUR"], "24/7", "2024-01-01>2024-12-04|2026-12-02") for c in ("BTC", "ETH", "SOL")]
 #: HAA mit UCITS-ETFs (Xetra, Euro): S&P 500, Russell 2000, Europa, Schwellenländer, Immobilien, Rohstoffe,

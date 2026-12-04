@@ -34,6 +34,13 @@ from traid.data.csv_provider import load_csv  # noqa: E402
 from traid.engine import TradingEngine  # noqa: E402
 from traid.factory import make_calendar, make_sim_broker  # noqa: E402
 from traid.models import Bar  # noqa: E402
+
+# Forschung (Version 3.5): Mischung der Stufe „Clever“ verändern, z. B. TRAID_MIX=0.5 → 50 % Maximal + 50 % sicher
+import os as _os  # noqa: E402
+from traid.config import RISK_PRESETS as _RP  # noqa: E402
+if _os.environ.get("TRAID_MIX"):
+    _mix = float(_os.environ["TRAID_MIX"])
+    _RP["clever"]["sleeves"] = [("maximal", _mix), ("sicher", round(1 - _mix, 4))]
 from traid.strategies import create_strategy  # noqa: E402
 import traid.data.sentiment as sentiment  # noqa: E402
 
