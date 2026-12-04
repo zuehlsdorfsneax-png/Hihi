@@ -752,8 +752,7 @@ class SettingsView(View):
         from ..accounts import KIND_LABEL
         self.account_note.configure(text=(
             f"Konto „{account.name}“ · {KIND_LABEL.get(c.mode, 'Simulation')} · eröffnet am {account.created_date}. "
-            "Die Art gehört fest zum Konto – für Echtgeld lege in der Kontenauswahl ein eigenes Konto an. So bleiben "
-            "Simulation und echtes Geld sauber getrennt."))
+            "Echtes Geld läuft immer in einem eigenen Konto (Kontenauswahl)."))
         self.mode_box.state(["disabled"])
         running_depot = self.app.controller.account_run_id() is not None
         if c.mode != "paper":

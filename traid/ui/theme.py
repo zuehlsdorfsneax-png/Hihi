@@ -236,13 +236,15 @@ def apply_theme(root: tk.Misc, name: str) -> dict:
               bordercolor=[("disabled", pal["chip"])],
               lightcolor=[("disabled", pal["chip"]), ("active", pal["neg_soft"])],
               darkcolor=[("disabled", pal["chip"]), ("active", pal["neg_soft"])])
-    # Marken (Betriebsart): helle Fläche + farbige Schrift; nur Echtgeld kräftig
+    # Betriebsart (Version 3.6): als Text in der Kopfzeile – nur Echtgeld bleibt ein kräftiges rotes Feld, damit es
+    # niemand übersieht
     for kind in ("sim", "paper", "live", "warn", "pos", "neg"):
         if kind == "live":
-            bg, fg = pal["live"], contrast_fg(pal["live"])
+            style.configure(f"Badge.{kind}.TLabel", background=pal["live"], foreground=contrast_fg(pal["live"]),
+                            font=strong, padding=(M, XS))
         else:
-            bg, fg = pal.get(f"{kind}_soft", pal["chip"]), pal[kind]
-        style.configure(f"Badge.{kind}.TLabel", background=bg, foreground=fg, font=strong, padding=(M, XS))
+            style.configure(f"Badge.{kind}.TLabel", background=pal["bg"],
+                            foreground=pal["muted"] if kind == "sim" else pal[kind], font=strong, padding=(0, XS))
     # Tabellen
     style.configure("Treeview", background=pal["panel"], fieldbackground=pal["panel"], foreground=pal["fg"],
                     rowheight=px(28), bordercolor=pal["border"], lightcolor=pal["panel"], darkcolor=pal["panel"],

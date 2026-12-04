@@ -175,12 +175,9 @@ def test_theme_switch_and_titles(tmp_home):
         app.show("overview")
         app.update()
         view = app.views["overview"]
-        for mode in ("einfach", "genau"):                # beide Übersichten: nie gequetscht
-            view._set_mode(mode)
-            app.update()
-            page = view.simple.page if mode == "einfach" else view.page
-            assert page.inner.winfo_height() >= page.inner.winfo_reqheight()
-        assert app.controller.cfg.ui_overview == "genau"
+        page = view.simple.page                          # Version 3.6: eine Übersicht – nie gequetscht
+        assert page.inner.winfo_height() >= page.inner.winfo_reqheight()
+        assert not view.mode.winfo_ismapped()            # kein zweiter Umschalter „Einfach/Genau“ mehr
         for name in ("dark", "light", "dark"):           # Thema mehrfach wechseln: keine doppelten Elemente
             app.apply_theme(name)
             app.update()

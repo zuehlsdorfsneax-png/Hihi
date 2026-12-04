@@ -78,6 +78,19 @@ for _k in RISK_PRESETS:
     SETS += [(f"P:{_k} w", None, "XETRA", "2015-01-02>2018-01-02"),
              (f"P:{_k} w ab 2022", None, "XETRA", "2018-01-02>2022-01-03|2026-12-01"),
              (f"P:{_k} w 18-21", None, "XETRA", "2015-01-02>2018-01-02|2021-12-31")]
+#: Version 3.6 – zukunftsfest: breit gestreute Trendfolge (Moskowitz/Ooi/Pedersen 2012, Hurst/Ooi/Pedersen 2017).
+#: US-Korb über 10 Anlageklassen – Zeiten, die nie zum Einstellen von TRAID benutzt wurden (Finanzkrise 2008 ff.)
+US_BREIT = ["SPY", "QQQ", "IWM", "VEA", "VWO", "TLT", "IEF", "GLD", "DBC", "VNQ"]
+SETS += [("US-Breit 08-26", US_BREIT, "NYSE", "2007-07-26>2008-08-01"),
+         ("US-Breit 08-12", US_BREIT, "NYSE", "2007-07-26>2008-08-01|2012-12-31"),
+         ("US-Breit 13-17", US_BREIT, "NYSE", "2007-07-26>2013-01-02|2017-12-29"),
+         ("US-Breit 22-26", US_BREIT, "NYSE", "2007-07-26>2022-01-03")]
+#: derselbe Gedanke mit Xetra-ETFs (in Deutschland handelbar) plus Krypto
+WELT_TREND = ["EUNL.DE", "IS3N.DE", "SXR8.DE", "SXRV.DE", "4GLD.DE", "EXXY.DE", "EUNH.DE", "IQQ6.DE", "BTC-EUR",
+              "ETH-EUR"]
+SETS += [("WeltTrend w", WELT_TREND, "24/7", "2015-01-02>2018-01-02"),
+         ("WeltTrend w ab 2022", WELT_TREND, "24/7", "2015-01-02>2022-01-03|2026-12-01"),
+         ("WeltTrend w 18-21", WELT_TREND, "24/7", "2015-01-02>2018-01-02|2021-12-31")]
 #: Vergleich mit dem Grid-Bot (research/grid.py, Stundenkurse 04.12.2024–02.12.2026)
 SETS += [(f"{c} Grid-Zeit", [f"{c}-EUR"], "24/7", "2024-01-01>2024-12-04|2026-12-02") for c in ("BTC", "ETH", "SOL")]
 #: HAA mit UCITS-ETFs (Xetra, Euro): S&P 500, Russell 2000, Europa, Schwellenländer, Immobilien, Rohstoffe,

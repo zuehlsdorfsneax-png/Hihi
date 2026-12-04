@@ -85,21 +85,21 @@ powershell -ExecutionPolicy Bypass -File scripts\autostart_windows.ps1
 | + Hebel 2x | Kredit, doppelte Schwankung, Zinsen | stark erhöht |
 | + kurzfristige Strategien | mehr Handel | im Test schlechter |
 
-Schnellwahl im Assistenten (ab Version 3.5: nur noch die Stufen, die gemessen etwas bringen, von ruhig nach riskant):
+Schnellwahl im Assistenten (ab Version 3.5: nur noch die Stufen, die gemessen etwas bringen, von ruhig nach riskant; Zahlen mit der Schwankungs-Bremse aus Version 3.6):
 - Live-Simulation über den echten Programmablauf, 10.000 € Start, Gebühren eingerechnet, vor Steuern
-- Einzelheiten und alle drei Messarten: Abschnitt „Neu in Version 3.5“
+- Einzelheiten und alle drei Messarten: Abschnitte „Neu in Version 3.6“ und „Neu in Version 3.5“
 - **keine Vorhersage**
 
 | Schnellwahl | 2018–2026 | 2022–2026 |
 |---|---|---|
 | **Sicher** (Geldmarkt, Anleihen, Gold – ohne Aktien und Krypto) | 15.051 €, größter Rückgang −9 % | 13.502 €, −8 % |
-| **Ruhig** (15 % Maximal-Regel, 85 % sicher) | 37.369 €, −9 % | 19.208 €, −8 % |
-| **Clever** (30 % Maximal-Regel, 70 % sicher) – empfohlen | 87.467 €, −15 % | 28.255 €, −11 % |
-| **Mutig** (50 % Maximal-Regel, 50 % sicher) | 243.870 €, −21 % | 42.729 €, −18 % |
-| **Maximal** (Nasdaq-100 + Krypto, Hebel 2x nur bei Gier, Short) | 3,0 Mio. €, −48 % | 119.946 €, −37 % |
+| **Ruhig** (15 % Maximal-Regel, 85 % sicher) | 37.900 €, −8 % | 19.152 €, −8 % |
+| **Clever** (30 % Maximal-Regel, 70 % sicher) – empfohlen | 91.199 €, −13 % | 28.095 €, −11 % |
+| **Mutig** (50 % Maximal-Regel, 50 % sicher) | 248.863 €, −19 % | 42.215 €, −18 % |
+| **Maximal** (Nasdaq-100 + Krypto, Hebel 2x nur bei Gier, Short) | 3,4 Mio. €, −38 % | 119.118 €, −37 % |
 
-Die „Maximal-Regel“ ist der Supertrend auf Nasdaq-100, Bitcoin und Ether. Der sichere Teil liegt in Geldmarkt,
-Staatsanleihen und Gold.
+Die „Maximal-Regel“ ist der Supertrend auf Nasdaq-100, Bitcoin und Ether (seit 3.6 mit Schwankungs-Bremse). Der
+sichere Teil liegt in Geldmarkt, Staatsanleihen und Gold.
 
 Zusatz-Häkchen, gemessen auf dem riskanten Korb (Basis 12,5 % p. a., Einbruch −28 %):
 
@@ -155,6 +155,90 @@ Was geändert wurde:
 - **Aktiensplits:** Stückzahl × Verhältnis, Einstandskurs ÷ Verhältnis, der Wert bleibt gleich. Danach lädt TRAID die bereinigte Kurshistorie neu, damit ein Split nicht wie ein Kurssturz aussieht und keinen Panikverkauf auslöst.
 - Beides steht im Kassenbuch. Auch das Fortsetzen nach einem Absturz rechnet es korrekt nach.
 - **Budget-Deckel bei Broker-Konten:** Das bisherige Ergebnis von TRAID wird dauerhaft gespeichert (je Broker und Konto-Art). Ein Neustart „vergisst“ also keine Verluste. Anzeigen und zurücksetzen: *Einstellungen → Echtes Geld / Broker verbinden*.
+
+### Neu in Version 3.6: zukunftsfest gemessen und eine ruhigere, klarere Oberfläche
+
+**Frage:** Funktionieren die Stufen nur, weil 2018–2026 Nasdaq und Krypto so stark liefen? Oder auch in Märkten,
+die anders verlaufen?
+
+**Gesucht:** Strategien, die in der Forschung über Jahrzehnte und viele Märkte belegt sind, nicht nur in einem
+Rückblick. Veröffentlichte Börsenregeln verlieren nach der Veröffentlichung im Schnitt etwa ein Drittel ihrer Wirkung
+([McLean/Pontiff 2016](https://doi.org/10.1111/jofi.12365)). Deshalb zählt nur, was TRAID auf Daten bestätigt, die nie
+zum Einstellen benutzt wurden.
+
+**Gemessen** mit `research/zukunft.py`; alle Zahlen stehen in `research/ergebnisse/v36_zukunft.txt`.
+- **US-Welt 2008–2026:** nie zum Einstellen benutzt. Enthält die Finanzkrise, die Euro-Krise und Jahre ganz ohne
+  Krypto. Maximal-Regel auf QQQ + Bitcoin, sicherer Teil BIL/IEF/GLD.
+- **Xetra/Krypto 2018–2026:** die Werte, die TRAID wirklich handelt, in drei Teilzeiträumen.
+- Dazu der Prüfstand mit echten Kursen aus unbekannten Zeiten und künstlichen Krisen, und die Live-Simulation.
+
+| Idee (Quelle) | Ergebnis | Übernommen? |
+|---|---|---|
+| Breite Trendfolge über viele Anlageklassen (Aktien weltweit, Schwellenländer, Anleihen, Rohstoffe, Immobilien) als eigener Baustein – [Moskowitz/Ooi/Pedersen 2012](https://doi.org/10.1016/j.jfineco.2011.11.003), [Hurst/Ooi/Pedersen 2017](https://www.aqr.com/insights/research/journal-article/a-century-of-evidence-on-trend-following-investing), [Faber 2007](https://papers.ssrn.com/sol3/papers.cfm?abstract_id=962461) | allein nur 3,6 % (US) bzw. 3,7 % (EU) pro Jahr; jede Mischung mit diesem Baustein lag bei gleichem Einbruch **unter** der Mischung ohne | nein |
+| Zeitreihen-Momentum mit Ziel-Schwankung 10–15 %, ohne Hebel | 1–4 % pro Jahr – mit wenig Schwankung, aber zu wenig Ertrag | nein |
+| **Schwankungs-Bremse:** einen Wert kleiner kaufen, wenn er gerade sehr wild schwankt – [Moreira/Muir 2017](https://www.nber.org/papers/w22208), [Harvey u. a. 2018](https://people.duke.edu/~charvey/Research/Published_Papers/P135_The_impact_of.pdf) | bei Grenze 80 % pro Jahr: in beiden Welten gleich oder besser, in keiner künstlichen Krise schlechter | **ja** |
+
+**Die aktuellen Stufen in der unbekannten US-Welt (2008–2026)** – Rendite pro Jahr, größter Einbruch. Einfaches
+Halten eines breiten Korbs brachte dort 7,6 % bei −36 %:
+
+| Stufe | 2008–2026 | Finanz-/Euro-Krise 2008–2012 | 2022–2026 |
+|---|---|---|---|
+| Ruhig (mit Bremse) | 8,5 %, −9 % | 7,1 %, −7 % | 11,3 %, −8 % |
+| Clever (mit Bremse) | 13,4 %, −13 % | 6,6 %, −6 % | 16,5 %, −11 % |
+| Mutig (mit Bremse) | 19,4 %, −20 % | 5,9 %, −6 % | 22,9 %, −15 % |
+| Maximal (mit Bremse) | 29,7 %, −37 % | 3,9 %, −10 % | 30,4 %, −30 % |
+
+Alle Stufen blieben auch in der Krisenzeit im Plus und brachen deutlich weniger ein als einfaches Halten. Das ist
+ein gutes Zeichen, aber keine Garantie.
+
+**Schwankungs-Bremse – was sich ändert:**
+- Die Maximal-Regel (in Ruhig, Clever, Mutig und Maximal) schaut auf die Schwankung der letzten 60 Tage. Liegt sie
+  über 80 % pro Jahr, kauft TRAID entsprechend weniger. Beispiel: Bei 120 % Schwankung werden zwei Drittel gekauft.
+- Bei Nasdaq-ETF, Bitcoin und Ether greift sie selten, meist in wilden Phasen. Genau dort entstehen die tiefsten
+  Einbrüche.
+- Live-Simulation (10.000 € Start, bis 30.11.2026):
+
+| Stufe | 2018–2026 vorher → jetzt | 2022–2026 vorher → jetzt |
+|---|---|---|
+| Ruhig | 37.369 € (−9 %) → **37.900 € (−8 %)** | 19.208 € (−8 %) → 19.152 € (−8 %) |
+| Clever | 87.467 € (−15 %) → **91.199 € (−13 %)** | 28.255 € (−11 %) → 28.095 € (−11 %) |
+| Mutig | 243.870 € (−21 %) → **248.863 € (−19 %)** | 42.729 € (−18 %) → 42.215 € (−18 %) |
+| Maximal | 3,0 Mio. € (−48 %) → **3,4 Mio. € (−38 %)** | 119.946 € (−37 %) → 119.118 € (−37 %) |
+
+- 2018–2026 bei allen vier Stufen mehr Ertrag bei kleinerem Rückgang; 2022–2026 praktisch gleich (0,3 bis
+  1,2 % weniger Endwert, gleicher Rückgang). Fehler im Protokoll: 0, Kassenbuch stimmt in allen Läufen.
+- Prüfstand, schlechteste 5 % aller künstlichen Krisen: Maximal −94,8 % statt −96,9 %, Mutig −55,0 % statt −58,9 %,
+  Clever −42,1 % statt −45,2 %. In der Krise „Plötzlich wild“ verlor Maximal in der Mitte −32 % statt −49 %.
+- **Widerspruch zu früher, ehrlich:**
+  - In Version 1.8 wurde „Positionsgröße nach Marktunruhe“ verworfen. Die Grenze lag damals bei 60 % und weniger
+    und kostete Krypto-Rendite (43–52 % statt 57 % pro Jahr).
+  - Eine große Nachprüfung fand bei ganzen Depots außerhalb der Originaldaten keinen sicheren Vorteil
+    ([Cederburg u. a. 2020](https://www.lehigh.edu/~xuy219/research/COWY.pdf)).
+  - Der Unterschied jetzt: Die Grenze liegt so hoch (80 %), dass sie nur in Ausnahmephasen greift. Genau dort zeigt
+    die Forschung den klarsten Nutzen: seltener extreme Verluste ([Harvey u. a. 2018](https://people.duke.edu/~charvey/Research/Published_Papers/P135_The_impact_of.pdf)).
+  - Auch hier gemessen: 60 % kostet weiterhin Rendite, 80 % nicht.
+- **Preis, ehrlich:** Wer statt Bitcoin/Ether extrem wilde Coins wie Solana handeln lässt, bekommt mit Bremse deutlich
+  weniger Rendite (im Prüfstand +176 % statt +271 % pro Jahr). Stärkere Bremsen (60 % oder 40 %) machten Krisen noch
+  milder, kosteten aber in beiden Welten Rendite. Deshalb 80 %.
+
+**Oberfläche – weniger Dekoration, mehr Klartext:**
+- **Übersicht wie ein Kontoauszug:**
+  - oben Depotwert, Veränderung und Verlauf
+  - darunter drei Tabellen mit Spaltenköpfen: *Aufteilung* (Ziel und jetzt angelegt je Teil), *Bestand* (Einstand,
+    jetzt, Ergebnis; Short mit negativem Betrag, damit Bestand + Bargeld = Depotwert) und *Letzte Käufe und Verkäufe*
+  - Kein Infobanner, kein Umschalter „Einfach/Genau“ mehr; alle Kennzahlen stehen im Dashboard der Expertenansicht.
+- **Hinweise bei Käufen und Verkäufen in Worten:** „Verkauft – Nasdaq-100: 10 Stück zu je 1.040,50 € = 10.405,00 €,
+  Ergebnis +123,40 €“ statt „Verkauf 10 SXRV.DE @ 1040.5“. Ein neuer Hinweis ersetzt den vorigen, statt sich zu stapeln.
+- **Assistent:** Die Risiko-Frage ist jetzt eine Auswahl aus fünf Stufen, jede mit ihren gemessenen Zahlen. Die
+  14 Häkchen für Fortgeschrittene liegen unter „Selbst zusammenstellen“.
+- **Verlauf:** zeigt standardmäßig nur *Wichtiges* in ganzen Sätzen (Käufe, Verkäufe, Warnungen, Start/Stopp).
+  Datenzeilen und Kürzel gibt es weiter unter „Alle“ bzw. in der Expertenansicht.
+- **Kopfzeile:** ruhiger Text statt farbiger Etiketten; Farbe nur noch, wenn etwas zu beachten ist (Echtgeld,
+  Warnung, Verlust).
+- **Vergleich:** Leere Tabellen und leere Kurven werden ausgeblendet.
+- **Dashboard:** Kennzahlen in einer Leiste.
+- **Zeitreise:** ohne Platzhalter-Uhr.
+- Kürzere Texte auf mehreren Seiten.
 
 ### Neu in Version 3.5: Stufen aufgeräumt – nur noch, was gemessen etwas bringt
 

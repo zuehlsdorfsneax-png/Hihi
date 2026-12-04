@@ -1,5 +1,38 @@
 # Änderungen
 
+## 3.6.0 – 04.12.2026 – zukunftsfest gemessen, Schwankungs-Bremse, ruhigere Oberfläche
+- **Neue Messwelt:** `research/zukunft.py` prüft die Stufen als Bausteine in einer nie benutzten US-Welt 2008–2026
+  (Finanzkrise, Euro-Krise, Jahre ohne Krypto) und in der Xetra/Krypto-Welt 2018–2026. Ergebnisse:
+  `research/ergebnisse/v36_zukunft.txt`.
+- **Gemessen und nicht übernommen:**
+  - breite Trendfolge über viele Anlageklassen als eigener Baustein (3,6–3,7 % pro Jahr; jede Mischung schlechter)
+  - Zeitreihen-Momentum mit Ziel-Schwankung 10–15 % ohne Hebel (1–4 % pro Jahr)
+  - stärkere Bremsen 0,6 und 0,4 (kosten Rendite)
+- **Übernommen: Schwankungs-Bremse** in der Maximal-Regel (`MAXIMAL_PARAMS["vol_target"] = 0.8`; wirkt in Ruhig,
+  Clever, Mutig, Maximal):
+  - Schwankt ein Wert über 60 Tage stärker als 80 % pro Jahr, kauft TRAID entsprechend weniger.
+  - Live-Simulation 2018–2026, mehr Ertrag bei kleinerem Rückgang:
+    - Clever 91.199 € (−13 %) statt 87.467 € (−15 %)
+    - Maximal 3,4 Mio. € (−38 %) statt 3,0 Mio. € (−48 %)
+  - 2022–2026 praktisch gleich.
+  - Prüfstand: in keiner künstlichen Krise schlechter.
+  - Preis: mit sehr wilden Coins (Solana) deutlich weniger Rendite.
+  - Konfigurations-Hash unverändert.
+- **Oberfläche:**
+  - Übersicht wie ein Kontoauszug: Depotwert mit Verlauf, dann Tabellen *Aufteilung*, *Bestand* und
+    *Letzte Käufe und Verkäufe*; ohne Infobanner und ohne Umschalter.
+  - Kopfzeile: ruhiger Text statt farbiger Etiketten.
+  - Hinweise bei Käufen/Verkäufen in Worten mit Name, Stückzahl, Preis in Euro. Neue ersetzen alte.
+  - Assistent: Risiko als Auswahl aus fünf Stufen mit gemessenen Zahlen; Häkchen unter „Selbst zusammenstellen“.
+  - Verlauf: Filter „Wichtiges“ in ganzen Sätzen als Standard, Spalten Stufe/Kategorie nur in der Expertenansicht.
+  - Vergleich ohne leere Tabellen und Kurven.
+  - Dashboard: Kennzahlen in einer Leiste.
+  - Zeitreise ohne Platzhalter-Uhr.
+  - Kürzere Texte.
+- **Technik:** Ausführungs-Ereignisse tragen jetzt Symbol, Seite, Menge, Preis, Gebühr und Ergebnis als Daten. Der
+  Protokolltext bleibt gleich.
+- **Tests:** `tests/test_zukunft_v36.py`.
+
 ## 3.5.0 – 04.12.2026 – Stufen aufgeräumt: nur noch, was gemessen etwas bringt
 - **Alle Stufen gleich gemessen:**
   - Backtest mit Vorlauf in 3 Zeiträumen

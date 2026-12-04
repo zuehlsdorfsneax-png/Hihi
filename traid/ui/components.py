@@ -3,6 +3,7 @@ Live-Kursen (Farbblitz bei Kursänderung)."""
 from __future__ import annotations
 
 import tkinter as tk
+from tkinter import ttk
 from decimal import Decimal
 
 from ..money import fmt_money, fmt_pct
@@ -91,18 +92,29 @@ class StatCard(tk.Frame):
 
 
 class Pill(tk.Label):
-    """Kleine Marke mit heller Fläche und farbiger Schrift, z. B. „Gehalten“ oder „Hebel 1,5×“."""
+    """Kurzer Zusatz wie „Short“ oder „Hebel 1,5×“ – seit Version 3.6 als ruhiger Text auf der Fläche darunter (keine
+    farbigen Kästchen mehr). Farbe nur, wo sie etwas bedeutet (Verlust, Warnung); sonst gedämpft."""
 
     def __init__(self, parent, pal: dict, text: str = "", tone: str = "muted"):
-        super().__init__(parent, text=text, font=type_font("caption"), padx=S, pady=2)
+        super().__init__(parent, text=text, font=type_font("caption"), padx=0, pady=0)
         self.pal = pal
         self.set(text, tone)
 
+    def _surface(self) -> str:
+        try:
+            return self.master.cget("background")                 # tk-Fläche
+        except tk.TclError:
+            style = ""
+            try:
+                style = str(self.master.cget("style"))
+            except tk.TclError:
+                pass
+            return ttk.Style(self).lookup(style or self.master.winfo_class(), "background") or self.pal["bg"]
+
     def set(self, text: str, tone: str = "muted") -> None:
         self.tone = tone
-        bg = self.pal.get(f"{tone}_soft", self.pal["chip"])
-        fg = self.pal.get(tone, self.pal["fg"]) if tone != "muted" else self.pal["muted"]
-        self.configure(text=text, bg=bg, fg=fg)
+        fg = self.pal.get(tone, self.pal["muted"]) if tone in ("neg", "warn", "live") else self.pal["muted"]
+        self.configure(text=text, bg=self._surface(), fg=fg)
 
     def set_palette(self, pal: dict) -> None:
         self.pal = pal

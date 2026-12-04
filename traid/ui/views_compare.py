@@ -48,8 +48,7 @@ class NewCompareAccount(tk.Toplevel):
         frame.pack(fill="both", expand=True)
         ttk.Label(frame, text="Vergleichskonto anlegen", style="H2.TLabel").pack(anchor="w")
         ttk.Label(frame, style="Muted.TLabel", wraplength=px(420), justify="left", text=(
-            "Ein eigenes Simulations-Konto mit einer anderen Risikostufe. Es öffnet sich in einem neuen Fenster und "
-            "läuft dort mit echten Kursen – so siehst du, welche Einstellung besser abschneidet.")).pack(
+            "Eigenes Simulations-Konto mit einer anderen Stufe, in einem neuen Fenster.")).pack(
             anchor="w", pady=(XS, M))
         self.v_preset = tk.StringVar(value=RISK_PRESETS["maximal"]["name"])
         ttk.Label(frame, text="Risikostufe", style="Panel.TLabel").pack(anchor="w")
@@ -101,31 +100,35 @@ class CompareView(View):
         ttk.Button(head, text="Konto in neuem Fenster öffnen …", command=app.open_other_account).pack(
             side="right", padx=(0, S))
         ttk.Label(self, style="MutedBg.TLabel", wraplength=1000, justify="left", text=(
-            "Jedes Konto ist ein eigenes Depot und läuft in seinem eigenen Fenster. Werte aktualisieren sich etwa "
-            "jede Minute, solange das Fenster eines Kontos offen ist. Aussagekräftig erst nach Wochen bis Monaten – "
-            "kurzfristig entscheidet oft der Zufall.")).pack(anchor="w", pady=(0, S))
+            "Aussagekräftig erst nach Wochen bis Monaten – kurzfristig entscheidet oft der Zufall.")).pack(
+            anchor="w", pady=(0, S))
         self.accounts = Table(self, [("konto", "Konto", 220, "w"), ("art", "Art", 150, "w"),
                                      ("risiko", "Risikostufe", 240, "w"), ("start", "Startkapital", 110, "e"),
                                      ("wert", "Wert", 120, "e"), ("ergebnis", "Ergebnis", 110, "e"),
                                      ("pct", "in %", 70, "e"), ("status", "Fenster", 90, "w")], height=6, name="konten")
         self.accounts.pack(fill="x")
 
-        # Vergleichsdepots im selben Fenster (Einstellungen → Mehr → Extras)
-        ttk.Label(self, text="Vergleichsdepots in diesem Fenster", style="H2Bg.TLabel").pack(anchor="w",
-                                                                                             pady=(L, XS))
-        self.info = ttk.Label(self, style="MutedBg.TLabel", wraplength=1000, justify="left", text="")
+        # Vergleichsdepots im selben Fenster (Einstellungen → Mehr → Extras) – nur zeigen, wenn eingerichtet
+        self.extra_hint = ttk.Label(self, style="MutedBg.TLabel", wraplength=1000, justify="left", text=(
+            "Andere Stufen nebenher im selben Fenster mitlaufen lassen: Einstellungen → Mehr → Extras."))
+        self.extra = ttk.Frame(self)
+        ttk.Label(self.extra, text="Vergleichsdepots in diesem Fenster", style="H2Bg.TLabel").pack(anchor="w",
+                                                                                                   pady=(L, XS))
+        self.info = ttk.Label(self.extra, style="MutedBg.TLabel", wraplength=1000, justify="left", text=(
+            "Gleicher Startbetrag, gleiche echte Kurse, gleiche Gebühren – nur die Stufe unterscheidet sich."))
         self.info.pack(anchor="w", pady=(0, 8))
-        self.table = Table(self, [("depot", "Depot", 220, "w"), ("value", "Depotwert", 120, "e"),
-                                  ("pnl", "Ergebnis", 110, "e"), ("pct", "in %", 80, "e"),
-                                  ("dd", "Rückgang", 130, "e"), ("trades", "Käufe/Verk.", 110, "e"),
-                                  ("strategy", "Autopilot wählt gerade", 260, "w")], height=4, name="vergleichsdepots")
+        self.table = Table(self.extra, [("depot", "Depot", 220, "w"), ("value", "Depotwert", 120, "e"),
+                                        ("pnl", "Ergebnis", 110, "e"), ("pct", "in %", 80, "e"),
+                                        ("dd", "Rückgang", 130, "e"), ("trades", "Käufe/Verk.", 110, "e"),
+                                        ("strategy", "Autopilot wählt gerade", 260, "w")], height=4,
+                           name="vergleichsdepots")
         self.table.pack(fill="x")
-        panel = ttk.Frame(self, style="Panel.TFrame", padding=10)
+        panel = ttk.Frame(self.extra, style="Panel.TFrame", padding=10)
         panel.pack(fill="both", expand=True, pady=(12, 0))
         ttk.Label(panel, text="Depotwert im Vergleich", style="H2.TLabel").pack(anchor="w")
-        self.chart = EquityChart(panel, app.pal, height=2.6, empty_text="Vergleichsdepots unter Einstellungen → "
-                                 "Mehr → Extras ankreuzen und den Autopiloten starten.")
+        self.chart = EquityChart(panel, app.pal, height=2.6, empty_text="Startet mit dem Autopiloten.")
         self.chart.pack(fill="both", expand=True)
+        self._extra_shown = None
         self._sig = None
         self._acc_sig = None
         self._acc_at = 0.0
@@ -152,6 +155,7 @@ class CompareView(View):
         if rows == self._acc_sig:
             return
         self._acc_sig = rows
+        self.accounts.tree.configure(height=max(1, min(6, len(rows))))   # kein großer leerer Kasten bei 1 Konto
         self.accounts.set_rows(rows)
 
     def refresh(self, snap):
@@ -162,13 +166,17 @@ class CompareView(View):
             rows.append(("main", "Dieses Konto · " + snap.mode.label, snap))
         for key, csnap in ctl.compare_snapshots():
             rows.append((key, "Vergleich: " + RISK_PRESETS[key]["name"], csnap))
-        if not ctl.cfg.extras.compare:
-            self.info.configure(text="Keine eingerichtet. Unter Einstellungen → Mehr → Extras Risikostufen ankreuzen – "
-                                     "sie laufen dann in diesem Fenster virtuell mit gleichem Startbetrag mit. "
-                                     "Einfacher: oben ein Vergleichskonto anlegen.")
-        else:
-            self.info.configure(text="Gleicher Startbetrag, gleiche echte Kurse, gleiche Gebühren – nur die "
-                                     "Risiko-Häkchen unterscheiden sich.")
+        shown = bool(ctl.cfg.extras.compare)
+        if shown != self._extra_shown:
+            self._extra_shown = shown
+            if shown:
+                self.extra_hint.pack_forget()
+                self.extra.pack(fill="both", expand=True)
+            else:
+                self.extra.pack_forget()
+                self.extra_hint.pack(anchor="w", pady=(L, 0))
+        if not shown:
+            return
         sig = tuple((k, s.account.equity if s else None, len(s.recent_fills) if s else 0) for k, _, s in rows)
         if sig == self._sig:
             return

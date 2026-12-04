@@ -21,12 +21,11 @@ class OverviewView(View):
         super().__init__(parent, app)
         from .components import HoldingsTable, InfoBar, Segmented, Sparkline, StatCard, TradeList
         from .simple_overview import SimpleOverview
-        # Umschalter: „Einfach“ (große Zahl, kurze Sätze) oder „Genau“ (alle Kennzahlen, Erklärungen, Tabelle)
+        # Version 3.6: nur noch EINE Übersicht (früher Umschalter „Einfach/Genau“ – zwei Schalter für dieselbe Frage
+        # neben der Expertenansicht waren verwirrend). Alle Kennzahlen: Expertenansicht → Dashboard.
         modebar = ttk.Frame(self)
-        modebar.pack(fill="x", pady=(0, M))
-        self.mode = Segmented(modebar, app.pal, [("einfach", "Einfach"), ("genau", "Genau")],
-                              "genau" if app.controller.cfg.ui_overview == "genau" else "einfach", self._set_mode)
-        self.mode.pack(side="left")
+        self.mode = Segmented(modebar, app.pal, [("einfach", "Einfach"), ("genau", "Genau")], "einfach",
+                              self._set_mode)
         self.simple = SimpleOverview(self, app)
         self.detail = ttk.Frame(self)
         # unten fest: Knopfleiste (zuerst packen, damit sie nie abgeschnitten wird); darüber eine rollbare Seite –
@@ -183,7 +182,7 @@ class OverviewView(View):
         self.refresh(self.app.controller.snapshot())
 
     def _apply_mode(self) -> None:
-        simple = self.app.controller.cfg.ui_overview != "genau"
+        simple = True                                  # Version 3.6: immer die neue Übersicht
         if simple:
             self.detail.pack_forget()
             self.simple.pack(fill="both", expand=True)

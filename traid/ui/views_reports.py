@@ -57,11 +57,8 @@ class ReportsView(View):
         ttk.Button(bar, text="Berichte-Ordner öffnen", command=lambda: open_path(reports_dir())).pack(side="left", padx=8)
         ttk.Button(bar, text="Diagnosepaket erstellen …", command=self._diagnose).pack(side="right")
         ttk.Label(self, style="MutedBg.TLabel", wraplength=1000, justify="left", text=(
-            "TRAID schreibt jeden Tag automatisch einen Bericht (nach Mitternacht für den Vortag und beim Stoppen): "
-            "was gekauft/verkauft wurde, was schieflief – mit Tipps – und was der Autopilot daraus lernt. "
-            "Wochen- und Monatsberichte (mit Grafik und Monatsrenditen) entstehen automatisch zum Wochen-/"
-            "Monatswechsel und öffnen sich im Browser – dort per Strg+P auch als PDF speicherbar. "
-            "Das Diagnosepaket enthält Protokolle und Berichte ohne Schlüssel/Passwörter – zum Weitergeben bei Problemen."
+            "Ein Bericht je Tag entsteht von selbst, Wochen- und Monatsberichte zum Wechsel (im Browser, als PDF "
+            "druckbar)."
         )).pack(anchor="w", pady=(0, 8))
         body = ttk.Frame(self)
         body.pack(fill="both", expand=True)

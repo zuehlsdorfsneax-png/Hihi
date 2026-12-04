@@ -1,0 +1,161 @@
+Version 3.6 – zukunftsfest: Was trägt auch in Märkten, die anders laufen als 2018–2026?
+=====================================================================================
+Werkzeuge: research/zukunft.py (Stufen als Bausteine in zwei Welten), research/turbo.py (Strategien je Korb),
+research/robust.py (Prüfstand: echte Kurse aus nie benutzten Zeiten/Märkten + künstliche Krisen),
+research/replay.py (Live-Simulation über den echten Programmablauf).
+Mischung = Maximal-Regel / Welt-Trend / Sicher in Prozent. Kennzahl: Rendite pro Jahr, DD = größter Einbruch.
+
+US-Welt 2008–2026 (nie zum Einstellen benutzt; Finanzkrise, Jahre ohne Krypto):
+  Maximal = QQQ + Bitcoin (ab 2014) · Welt-Trend = SPY, IWM, VEA, VWO, TLT, DBC, VNQ · Sicher = BIL, IEF, GLD
+EU-Welt 2018–2026 (die Werte, die TRAID handelt):
+  Maximal = SXRV + BTC + ETH · Welt-Trend = EUNL, IS3N, SXR8, EUNK, IQQ6, EXXY · Sicher = XEON, EUNH, 4GLD
+
+== 1) Breite Trendfolge über viele Anlageklassen (Moskowitz/Ooi/Pedersen 2012, Hurst/Ooi/Pedersen 2017, Faber 2007)
+   Ergebnis: bringt als Baustein nichts – jede Mischung mit Welt-Trend liegt bei gleichem Einbruch unter der
+   Mischung ohne. Allein: US 3,6 % pro Jahr, EU 3,7 % – weniger als einfach Halten (US breit 7,6 %, DD 36).
+EU 0/100/0      2018–26   3.7% DD 10 | ab 2022   3.6% DD 10 | 2018–21   3.8% DD  9
+EU 10/10/80     2018–26  11.3% DD  7 | ab 2022  10.1% DD  6 | 2018–21  12.7% DD  7
+EU 15/0/85      2018–26  16.0% DD  9 | ab 2022  13.8% DD  7 | 2018–21  18.7% DD  9
+EU 15/15/70     2018–26  15.6% DD  9 | ab 2022  13.3% DD  7 | 2018–21  18.4% DD  9
+EU 20/15/65     2018–26  19.2% DD 11 | ab 2022  16.6% DD  8 | 2018–21  22.6% DD 11
+EU 20/20/60     2018–26  19.2% DD 11 | ab 2022  16.5% DD  8 | 2018–21  22.7% DD 11
+EU 30/0/70      2018–26  27.8% DD 15 | ab 2022  23.2% DD 10 | 2018–21  33.8% DD 15
+EU 30/20/50     2018–26  27.5% DD 16 | ab 2022  22.8% DD 11 | 2018–21  33.5% DD 16
+EU 35/25/40     2018–26  32.0% DD 16 | ab 2022  25.9% DD 12 | 2018–21  40.0% DD 16
+EU 50/0/50      2018–26  43.2% DD 21 | ab 2022  32.6% DD 18 | 2018–21  57.5% DD 21
+EU 8/7/85       2018–26   9.6% DD  7 | ab 2022   8.8% DD  6 | 2018–21  10.5% DD  7
+US 0/100/0      2008–26   3.6% DD 15 | 2008–12   5.1% DD 15 | 2013–17   2.4% DD  7 | 2018–21   4.0% DD  9 | 2022–26   2.5% DD  8
+US 10/10/80     2008–26   6.5% DD  8 | 2008–12   6.6% DD  6 | 2013–17   1.5% DD  7 | 2018–21   9.8% DD  7 | 2022–26   8.7% DD  8
+US 15/0/85      2008–26   8.4% DD  9 | 2008–12   7.1% DD  7 | 2013–17   3.5% DD  6 | 2018–21  13.1% DD  8 | 2022–26  11.0% DD  9
+US 15/15/70     2008–26   8.2% DD 10 | 2008–12   6.4% DD  6 | 2013–17   3.7% DD  5 | 2018–21  13.0% DD  9 | 2022–26  10.6% DD  8
+US 20/15/65     2008–26   9.9% DD 11 | 2008–12   6.3% DD  6 | 2013–17   5.6% DD  6 | 2018–21  16.4% DD 10 | 2022–26  12.4% DD  9
+US 20/20/60     2008–26   9.9% DD 11 | 2008–12   6.2% DD  6 | 2013–17   5.9% DD  6 | 2018–21  16.4% DD 10 | 2022–26  12.3% DD  9
+US 30/0/70      2008–26  13.2% DD 15 | 2008–12   6.6% DD  6 | 2013–17   9.3% DD  7 | 2018–21  21.9% DD 12 | 2022–26  16.6% DD 11
+US 30/20/50     2008–26  12.9% DD 15 | 2008–12   5.8% DD  6 | 2013–17   9.9% DD  8 | 2018–21  21.9% DD 13 | 2022–26  15.9% DD 11
+US 35/25/40     2008–26  14.3% DD 16 | 2008–12   5.5% DD  6 | 2013–17  12.1% DD  9 | 2018–21  25.3% DD 15 | 2022–26  16.5% DD 12
+US 50/0/50      2008–26  19.3% DD 20 | 2008–12   5.9% DD  6 | 2013–17  17.1% DD 11 | 2018–21  35.0% DD 20 | 2022–26  22.9% DD 15
+US 8/7/85       2008–26   5.7% DD  9 | 2008–12   6.6% DD  7 | 2013–17   0.6% DD  7 | 2018–21   8.4% DD  7 | 2022–26   8.1% DD  8
+
+-- Strategien direkt auf den breiten Körben (turbo.py, mit Vorlauf); tsmom = Zeitreihen-Momentum mit Ziel-Schwankung
+Markt             buy_hold                                 | lev_trend:sma=200,max_lev=1.0            | tsmom:multi=1,vol_target=0.15,rebalance= | tsmom:multi=1,vol_target=0.1,rebalance=1 | tsmom:multi=0,vol_target=0.15,rebalance= | supertrend                               | autopilot                               
+US-Breit 08-12      6.8% DD 36 3M≥20: 1.1% ≤-20: 3.0%      |   4.1% DD 11 3M≥20: 0.0% ≤-20: 0.0%      |   2.0% DD  5 3M≥20: 0.0% ≤-20: 0.0%      |   0.8% DD  5 3M≥20: 0.0% ≤-20: 0.0%      |   3.1% DD  9 3M≥20: 0.0% ≤-20: 0.0%      |   5.8% DD 12 3M≥20: 1.0% ≤-20: 0.0%      |   3.1% DD 36 3M≥20: 1.1% ≤-20: 3.0%     
+US-Breit 08-26      7.6% DD 36 3M≥20: 0.4% ≤-20: 0.7%      |   4.3% DD 11 3M≥20: 0.0% ≤-20: 0.0%      |   2.0% DD  7 3M≥20: 0.0% ≤-20: 0.0%      |   1.0% DD  7 3M≥20: 0.0% ≤-20: 0.0%      |   4.2% DD 10 3M≥20: 0.0% ≤-20: 0.0%      |   4.0% DD 12 3M≥20: 0.2% ≤-20: 0.0%      |   6.2% DD 36 3M≥20: 0.4% ≤-20: 0.7%     
+US-Breit 13-17      6.1% DD 14 3M≥20: 0.0% ≤-20: 0.0%      |   3.5% DD 11 3M≥20: 0.0% ≤-20: 0.0%      |   1.4% DD  6 3M≥20: 0.0% ≤-20: 0.0%      |   0.8% DD  5 3M≥20: 0.0% ≤-20: 0.0%      |   4.5% DD  6 3M≥20: 0.0% ≤-20: 0.0%      |   2.1% DD  8 3M≥20: 0.0% ≤-20: 0.0%      |   5.5% DD 12 3M≥20: 0.0% ≤-20: 0.0%     
+US-Breit 22-26      6.4% DD 21 3M≥20: 0.0% ≤-20: 0.0%      |   3.3% DD  9 3M≥20: 0.0% ≤-20: 0.0%      |   1.8% DD  5 3M≥20: 0.0% ≤-20: 0.0%      |   0.7% DD  5 3M≥20: 0.0% ≤-20: 0.0%      |   4.1% DD  9 3M≥20: 0.0% ≤-20: 0.0%      |   3.4% DD  6 3M≥20: 0.0% ≤-20: 0.0%      |   5.1% DD 24 3M≥20: 0.0% ≤-20: 0.0%     
+WeltTrend w        15.3% DD 30 3M≥20: 5.3% ≤-20: 0.2%      |  12.6% DD 19 3M≥20: 3.6% ≤-20: 0.0%      |   4.1% DD  8 3M≥20: 0.0% ≤-20: 0.0%      |   2.5% DD  7 3M≥20: 0.0% ≤-20: 0.0%      |   6.0% DD 12 3M≥20: 0.0% ≤-20: 0.0%      |  15.1% DD 14 3M≥20: 2.9% ≤-20: 0.0%      |   6.9% DD 29 3M≥20: 0.5% ≤-20: 0.0%     
+WeltTrend w 18-21  24.1% DD 30 3M≥20:11.2% ≤-20: 0.0%      |  19.2% DD 19 3M≥20: 8.3% ≤-20: 0.0%      |   5.6% DD  8 3M≥20: 0.0% ≤-20: 0.0%      |   3.5% DD  6 3M≥20: 0.0% ≤-20: 0.0%      |   7.8% DD 12 3M≥20: 0.0% ≤-20: 0.0%      |  23.0% DD 14 3M≥20: 6.6% ≤-20: 0.0%      |   8.1% DD 29 3M≥20: 1.3% ≤-20: 0.0%     
+WeltTrend w ab 2022   8.4% DD 25 3M≥20: 0.9% ≤-20: 0.4%      |   7.4% DD 12 3M≥20: 0.0% ≤-20: 0.0%      |   2.9% DD  6 3M≥20: 0.0% ≤-20: 0.0%      |   1.7% DD  5 3M≥20: 0.0% ≤-20: 0.0%      |   4.4% DD 12 3M≥20: 0.0% ≤-20: 0.0%      |   9.1% DD 11 3M≥20: 0.0% ≤-20: 0.0%      |   5.8% DD  9 3M≥20: 0.0% ≤-20: 0.0%     
+
+== 2) Aktuelle Stufen in der unbekannten US-Welt (Prüfung, ob die Regeln nur zu 2018–2026 passen)
+   Ruhig 15/0/85 · Clever 30/0/70 · Mutig 50/0/50 · Maximal 100/0/0 – alle über einfachem Halten (7,6 %, DD 36)
+   bei deutlich kleineren Einbrüchen, auch 2008–2012 (Finanzkrise, Euro-Krise) im Plus.
+US 100/0/0      2008–26  29.0% DD 40 | 2008–12   3.9% DD 10 | 2013–17  36.7% DD 22 | 2018–21  52.3% DD 37 | 2022–26  30.4% DD 30
+US 15/0/85      2008–26   8.4% DD  9 | 2008–12   7.1% DD  7 | 2013–17   3.5% DD  6 | 2018–21  13.1% DD  8 | 2022–26  11.0% DD  9
+US 30/0/70      2008–26  13.2% DD 15 | 2008–12   6.6% DD  6 | 2013–17   9.3% DD  7 | 2018–21  21.9% DD 12 | 2022–26  16.6% DD 11
+US 50/0/50      2008–26  19.3% DD 20 | 2008–12   5.9% DD  6 | 2013–17  17.1% DD 11 | 2018–21  35.0% DD 20 | 2022–26  22.9% DD 15
+
+== 3) Schwankungs-Bremse für die Maximal-Regel (Moreira/Muir 2017, Harvey u. a. 2018)
+   vol_target = x: schwankt ein Wert in den letzten 60 Tagen stärker als x pro Jahr, wird er im Verhältnis kleiner
+   gekauft. Ohne „@“ = bisher (keine Bremse).
+EU 100/0/0      2018–26  74.7% DD 42 | ab 2022  48.5% DD 37 | 2018–21 113.5% DD 42
+EU 100/0/0@0.4  2018–26  64.7% DD 35 | ab 2022  43.9% DD 35 | 2018–21  94.7% DD 27
+EU 100/0/0@0.6  2018–26  74.8% DD 37 | ab 2022  47.7% DD 37 | 2018–21 115.4% DD 33
+EU 100/0/0@0.8  2018–26  78.4% DD 37 | ab 2022  48.3% DD 37 | 2018–21 124.3% DD 35
+EU 100/0/0@1.0  2018–26  78.0% DD 38 | ab 2022  48.5% DD 37 | 2018–21 122.7% DD 38
+EU 15/0/85      2018–26  16.0% DD  9 | ab 2022  13.8% DD  7 | 2018–21  18.7% DD  9
+EU 30/0/70      2018–26  27.8% DD 15 | ab 2022  23.2% DD 10 | 2018–21  33.8% DD 15
+EU 30/0/70@0.4  2018–26  23.1% DD 10 | ab 2022  20.7% DD 10 | 2018–21  26.2% DD 10
+EU 30/0/70@0.6  2018–26  27.2% DD 13 | ab 2022  22.8% DD 10 | 2018–21  32.9% DD 13
+EU 30/0/70@0.8  2018–26  28.1% DD 15 | ab 2022  23.1% DD 10 | 2018–21  34.6% DD 15
+EU 50/0/50      2018–26  43.2% DD 21 | ab 2022  32.6% DD 18 | 2018–21  57.5% DD 21
+EU 50/0/50@0.4  2018–26  37.1% DD 15 | ab 2022  31.5% DD 15 | 2018–21  44.4% DD 14
+EU 50/0/50@0.6  2018–26  41.9% DD 18 | ab 2022  31.9% DD 18 | 2018–21  55.2% DD 17
+EU 50/0/50@0.8  2018–26  43.5% DD 19 | ab 2022  32.1% DD 18 | 2018–21  58.9% DD 19
+EU 50/0/50@1.0  2018–26  43.6% DD 19 | ab 2022  32.6% DD 18 | 2018–21  58.6% DD 19
+US 100/0/0      2008–26  29.0% DD 40 | 2008–12   3.9% DD 10 | 2013–17  36.7% DD 22 | 2018–21  52.3% DD 37 | 2022–26  30.4% DD 30
+US 100/0/0@0.4  2008–26  26.9% DD 34 | 2008–12   4.2% DD 10 | 2013–17  26.7% DD 20 | 2018–21  56.3% DD 28 | 2022–26  28.4% DD 34
+US 100/0/0@0.6  2008–26  28.6% DD 31 | 2008–12   4.0% DD 10 | 2013–17  33.8% DD 22 | 2018–21  52.8% DD 31 | 2022–26  30.3% DD 30
+US 100/0/0@0.8  2008–26  29.7% DD 37 | 2008–12   3.9% DD 10 | 2013–17  36.9% DD 22 | 2018–21  55.1% DD 37 | 2022–26  30.4% DD 30
+US 100/0/0@1.0  2008–26  28.6% DD 40 | 2008–12   3.9% DD 10 | 2013–17  36.8% DD 22 | 2018–21  49.6% DD 37 | 2022–26  30.4% DD 30
+US 15/0/85      2008–26   8.4% DD  9 | 2008–12   7.1% DD  7 | 2013–17   3.5% DD  6 | 2018–21  13.1% DD  8 | 2022–26  11.0% DD  9
+US 30/0/70      2008–26  13.2% DD 15 | 2008–12   6.6% DD  6 | 2013–17   9.3% DD  7 | 2018–21  21.9% DD 12 | 2022–26  16.6% DD 11
+US 30/0/70@0.4  2008–26  11.9% DD 11 | 2008–12   6.6% DD  6 | 2013–17   6.4% DD  6 | 2018–21  19.8% DD 11 | 2022–26  16.3% DD 11
+US 30/0/70@0.6  2008–26  13.1% DD 12 | 2008–12   6.6% DD  6 | 2013–17   8.2% DD  7 | 2018–21  22.9% DD 11 | 2022–26  16.6% DD 11
+US 30/0/70@0.8  2008–26  13.4% DD 13 | 2008–12   6.6% DD  6 | 2013–17   9.2% DD  7 | 2018–21  23.4% DD 12 | 2022–26  16.5% DD 11
+US 50/0/50      2008–26  19.3% DD 20 | 2008–12   5.9% DD  6 | 2013–17  17.1% DD 11 | 2018–21  35.0% DD 20 | 2022–26  22.9% DD 15
+US 50/0/50@0.4  2008–26  16.9% DD 16 | 2008–12   6.0% DD  6 | 2013–17  12.3% DD 10 | 2018–21  29.0% DD 16 | 2022–26  22.5% DD 14
+US 50/0/50@0.6  2008–26  18.9% DD 17 | 2008–12   5.9% DD  6 | 2013–17  15.4% DD 11 | 2018–21  34.9% DD 17 | 2022–26  22.7% DD 15
+US 50/0/50@0.8  2008–26  19.4% DD 20 | 2008–12   5.9% DD  6 | 2013–17  16.9% DD 11 | 2018–21  35.3% DD 20 | 2022–26  22.9% DD 15
+US 50/0/50@1.0  2008–26  19.3% DD 20 | 2008–12   5.9% DD  6 | 2013–17  17.1% DD 11 | 2018–21  35.0% DD 20 | 2022–26  22.9% DD 15
+
+-- Prüfstand (robust.py, je 10 Läufe pro Krise) – alle Krisen zusammen
+  clever                                   alle Krisen: Mitte   -2.4% · schlechteste 5 %  -45.2% · Verlust in 56.7% der Läufe · schlimmster Einbruch 55.0%
+  clever |vt=0.4                           alle Krisen: Mitte   -1.4% · schlechteste 5 %  -34.4% · Verlust in 55.6% der Läufe · schlimmster Einbruch 39.3%
+  clever |vt=0.6                           alle Krisen: Mitte   -2.2% · schlechteste 5 %  -38.4% · Verlust in 56.7% der Läufe · schlimmster Einbruch 45.7%
+  clever |vt=0.8                           alle Krisen: Mitte   -2.4% · schlechteste 5 %  -42.1% · Verlust in 57.8% der Läufe · schlimmster Einbruch 50.4%
+  clever |vt=1.0                           alle Krisen: Mitte   -2.2% · schlechteste 5 %  -45.1% · Verlust in 57.8% der Läufe · schlimmster Einbruch 54.0%
+  maximal                                  alle Krisen: Mitte  -15.4% · schlechteste 5 %  -96.9% · Verlust in 61.1% der Läufe · schlimmster Einbruch 99.4%
+  maximal |vt=0.4                          alle Krisen: Mitte  -13.6% · schlechteste 5 %  -82.8% · Verlust in 62.2% der Läufe · schlimmster Einbruch 89.6%
+  maximal |vt=0.6                          alle Krisen: Mitte  -14.1% · schlechteste 5 %  -90.7% · Verlust in 62.2% der Läufe · schlimmster Einbruch 95.9%
+  maximal |vt=0.8                          alle Krisen: Mitte  -15.4% · schlechteste 5 %  -94.8% · Verlust in 60.0% der Läufe · schlimmster Einbruch 98.4%
+  maximal |vt=1.0                          alle Krisen: Mitte  -15.4% · schlechteste 5 %  -96.8% · Verlust in 61.1% der Läufe · schlimmster Einbruch 99.3%
+  mutig                                    alle Krisen: Mitte   -6.9% · schlechteste 5 %  -58.9% · Verlust in 56.7% der Läufe · schlimmster Einbruch 69.9%
+  mutig |vt=0.4                            alle Krisen: Mitte   -5.6% · schlechteste 5 %  -44.7% · Verlust in 61.1% der Läufe · schlimmster Einbruch 50.5%
+  mutig |vt=0.6                            alle Krisen: Mitte   -6.1% · schlechteste 5 %  -50.3% · Verlust in 57.8% der Läufe · schlimmster Einbruch 58.0%
+  mutig |vt=0.8                            alle Krisen: Mitte   -6.2% · schlechteste 5 %  -55.0% · Verlust in 56.7% der Läufe · schlimmster Einbruch 65.1%
+  mutig |vt=1.0                            alle Krisen: Mitte   -6.2% · schlechteste 5 %  -58.2% · Verlust in 55.6% der Läufe · schlimmster Einbruch 68.8%
+
+-- Prüfstand – echte Kurse aus nie benutzten Zeiten (Maximal; Spalten: ohne | 0,8 | 1,0)
+== Echte Kurse aus Zeiten/Märkten, die nie zum Einstellen benutzt wurden (pro Jahr, größter Einbruch)
+Dotcom 00-03 QQQ+IWM         -0.6% DD 24    |   -0.6% DD 24    |   -0.6% DD 24   
+Dotcom 00-03 QQQ+SPY+TLT     +5.1% DD 12    |   +5.1% DD 12    |   +5.1% DD 12   
+Finanzkrise 07-09            +9.2% DD 28    |   +9.4% DD 27    |   +9.2% DD 28   
+US 2000-2017                 +6.2% DD 19    |   +6.2% DD 19    |   +6.2% DD 19   
+Schwellenl.+Immob. 05-17     +4.5% DD 27    |   +4.5% DD 26    |   +4.5% DD 27   
+DAX-Aktien 2000-17           +2.2% DD 35    |   +2.2% DD 35    |   +2.2% DD 35   
+Solana statt BTC/ETH       +270.9% DD 53    | +176.5% DD 50    | +217.1% DD 53   
+Gold+Rohstoffe 06-17         +4.2% DD 25    |   +4.2% DD 25    |   +4.2% DD 25   
+  maximal                                  Ø  +37.7% pro Jahr · schlechtester   -0.6% · Ø Einbruch 28.0% · tiefster 52.8%
+  maximal |vt=0.8                          Ø  +25.9% pro Jahr · schlechtester   -0.6% · Ø Einbruch 27.3% · tiefster 50.3%
+  maximal |vt=1.0                          Ø  +31.0% pro Jahr · schlechtester   -0.6% · Ø Einbruch 27.9% · tiefster 52.5%
+
+-- Prüfstand – künstliche Krisen (Maximal; Spalten: ohne | 0,8 | 1,0)
+== Künstliche Krisen, je 10 Zufallsläufe (Endergebnis gesamt: Mitte / schlechteste 10 %, größter Einbruch: Mitte / schlimmster)
+Normale Zukunft         -15.4%/ -38.9% DD 33/ 53      |  -15.4%/ -38.9% DD 33/ 53      |  -15.4%/ -38.9% DD 33/ 53     
+Absturz über Nacht       -8.4%/ -68.1% DD 42/ 74      |   -5.7%/ -62.0% DD 41/ 75      |   -6.3%/ -63.7% DD 41/ 75     
+Langer Bärenmarkt       -34.4%/ -49.4% DD 57/ 69      |  -33.7%/ -49.2% DD 57/ 69      |  -34.4%/ -49.4% DD 57/ 69     
+Zickzack ohne Trend     -96.8%/ -98.2% DD 97/ 99      |  -94.7%/ -96.9% DD 95/ 98      |  -96.7%/ -98.1% DD 97/ 99     
+Blase und Platzen       +21.3%/ -52.0% DD 59/ 73      |  +22.0%/ -49.7% DD 57/ 70      |  +20.8%/ -52.1% DD 58/ 72     
+Plötzlich wild          -48.5%/ -91.8% DD 79/ 96      |  -32.4%/ -69.2% DD 61/ 82      |  -37.8%/ -75.1% DD 67/ 87     
+Krypto-Winter           +52.4%/ -33.8% DD 31/ 61      |  +52.1%/ -33.8% DD 32/ 60      |  +52.4%/ -33.8% DD 31/ 61     
+Datenfehler              +6.6%/ -14.2% DD 20/ 36      |   +6.6%/ -14.2% DD 20/ 36      |   +6.6%/ -14.2% DD 20/ 36     
+Alles fällt             -15.6%/ -26.4% DD 27/ 46      |  -15.6%/ -26.4% DD 27/ 46      |  -15.6%/ -26.4% DD 27/ 46     
+
+   Entscheidung: 0,8 übernommen. In beiden Welten gleich oder besser (EU Maximal 2018–2026 78,4 % statt 74,7 % bei
+   Einbruch 37 statt 42 %, US 29,7 % statt 29,0 % bei 37 statt 40 %), ab 2022 praktisch gleich (−0,1 bis −0,5
+   Punkte), in keiner künstlichen Krise schlechter, bei „Plötzlich wild“, „Absturz über Nacht“, „Blase
+   und Platzen“ und „Zickzack“ kleinere Verluste im schlechtesten Fall. Preis: Wer statt Bitcoin/Ether
+   extrem wilde Coins wie Solana handeln lässt, bekommt deutlich weniger Rendite (+176 % statt +271 % pro Jahr in
+   jenem Zeitraum). 0,6 und 0,4 bremsen stärker (Krisen noch milder), kosten aber in beiden Welten Rendite –
+   nicht übernommen.
+   Zeitreihen-Momentum mit Ziel-Schwankung 10–15 % (tsmom) ohne Hebel: zu schwach (1–4 % pro Jahr) – nicht übernommen.
+
+== 4) Live-Simulation mit Schwankungs-Bremse 0,8 (research/replay.py), 10.000 € Start bis 30.11.2026
+   vorher (v35_stufen.txt): Ruhig 37.369/−8,9 % und 19.208/−7,6 % · Clever 87.467/−15,1 % und 28.255/−10,7 % ·
+   Mutig 243.870/−21,2 % und 42.729/−17,9 % · Maximal 3.002.039/−48,2 % und 119.946/−37,0 %
+live_ruhig      2018  Depotwert 37899.94 € Größter Rückgang (live): −8.3 % Fehler im Protokoll: 0 Kassenbuch = Cash: True 
+live_ruhig      2022  Depotwert 19152.02 € Größter Rückgang (live): −7.6 % Fehler im Protokoll: 0 Kassenbuch = Cash: True 
+live_clever     2018  Depotwert 91199.36 € Größter Rückgang (live): −13.2 % Fehler im Protokoll: 0 Kassenbuch = Cash: True 
+live_clever     2022  Depotwert 28094.58 € Größter Rückgang (live): −10.7 % Fehler im Protokoll: 0 Kassenbuch = Cash: True 
+live_mutig      2018  Depotwert 248862.97 € Größter Rückgang (live): −19.2 % Fehler im Protokoll: 0 Kassenbuch = Cash: True 
+live_mutig      2022  Depotwert 42215.32 € Größter Rückgang (live): −17.9 % Fehler im Protokoll: 0 Kassenbuch = Cash: True 
+live_maximal    2018  Depotwert 3416416.97 € Größter Rückgang (live): −37.6 % Fehler im Protokoll: 0 Kassenbuch = Cash: True 
+live_maximal    2022  Depotwert 119117.52 € Größter Rückgang (live): −37.0 % Fehler im Protokoll: 0 Kassenbuch = Cash: True 
+   Ergebnis: 2018–2026 alle vier Stufen mehr Ertrag bei kleinerem Rückgang; 2022–2026 praktisch gleich
+   (−0,3 bis −1,2 % Endwert, gleicher Rückgang). „Sicher“ nutzt die Maximal-Regel nicht und bleibt unverändert.
+
+-- Kontrolle mit eingebauter Bremse (Ruhig/Clever ohne „@“ = mit 0,8):
+US 15/0/85      2008–26   8.5% DD  9 | 2008–12   7.1% DD  7 | 2013–17   3.4% DD  6 | 2018–21  13.2% DD  7 | 2022–26  11.3% DD  8
+US 30/0/70      2008–26  13.4% DD 13 | 2008–12   6.6% DD  6 | 2013–17   9.2% DD  7 | 2018–21  23.4% DD 12 | 2022–26  16.5% DD 11
+EU 15/0/85      2018–26  16.2% DD  9 | ab 2022  13.8% DD  7 | 2018–21  19.3% DD  9
+EU 30/0/70      2018–26  28.1% DD 15 | ab 2022  23.1% DD 10 | 2018–21  34.6% DD 15

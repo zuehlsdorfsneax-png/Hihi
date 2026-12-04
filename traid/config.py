@@ -260,7 +260,11 @@ ASSET_CLASSES: dict[str, dict] = {
 #: Maximal: Hebel nach Internet-Stimmung. Normal 1x (halbe Größe bei Hebel 2), volle 2x nur, wenn der Krypto-
 #: Angst-und-Gier-Index ≥ 60 zeigt (Gier-Phase) und der Trend nach oben zeigt – gilt für Krypto und Nasdaq.
 #: Gemessen 2018–2026 (research/turbo.py): wie 2x dauerhaft fast ganz die Rendite, aber deutlich kleinere Einbrüche.
-MAXIMAL_PARAMS = {"base_size": 0.5, "fng_boost": 60, "sent_all": 1}
+#: Version 3.6 – Schwankungs-Bremse (Moreira/Muir 2017, Harvey u. a. 2018): Schwankt ein Wert in den letzten 60 Tagen
+#: stärker als 80 % pro Jahr, wird er kleiner gekauft. Gemessen (research/zukunft.py, ergebnisse/v36_zukunft.txt):
+#: US-Welt 2008–2026 und Xetra/Krypto 2018–2026 gleich oder besser, in allen künstlichen Krisen kleinere Verluste;
+#: Preis: bei extrem wilden Coins (Solana) deutlich weniger Rendite.
+MAXIMAL_PARAMS = {"base_size": 0.5, "fng_boost": 60, "sent_all": 1, "vol_target": 0.8}
 
 #: Short bei Krypto (research/turbo.py, README „Neu in Version 1.7“): nur im Abwärtsjahr (Kurs unter dem von vor
 #: 12 Monaten), eigene engere Short-Linie (ATR × 2), Aktien/ETFs nie short. Gemessen mit Kraken-Leihkosten 25 % p. a.
@@ -320,22 +324,31 @@ RECOMMENDED_PRESET = "clever"
 PRESET_FACTS = {
     "sicher": ("Live-Simulation, 10.000 € Start: 2018–2026 → 15.051 € (größter Rückgang −9 %), 2022–2026 → 13.502 € "
                "(−8 %). Ohne Aktien und Krypto – kleinste Schwankung, kleinste Rendite."),
-    "ruhig": ("Live-Simulation, 10.000 € Start: 2018–2026 → 37.369 € (größter Rückgang −9 %), 2022–2026 → 19.208 € "
+    "ruhig": ("Live-Simulation, 10.000 € Start: 2018–2026 → 37.900 € (größter Rückgang −8 %), 2022–2026 → 19.152 € "
               "(−8 %). Nicht mehr Schwankung als „Sicher“, aber gut doppelt so viel Rendite. 15 % folgen der "
               "Maximal-Regel (Nasdaq-100, Bitcoin, Ether), 85 % liegen sicher."),
-    "clever": ("Live-Simulation, 10.000 € Start: 2018–2026 → 87.467 € (größter Rückgang −15 %), 2022–2026 → "
-               "28.255 € (−11 %). 30 % folgen der Maximal-Regel, 70 % liegen sicher in Geldmarkt, Staatsanleihen und "
+    "clever": ("Live-Simulation, 10.000 € Start: 2018–2026 → 91.199 € (größter Rückgang −13 %), 2022–2026 → "
+               "28.095 € (−11 %). 30 % folgen der Maximal-Regel, 70 % liegen sicher in Geldmarkt, Staatsanleihen und "
                "Gold – kein Kredit für den sicheren Teil."),
-    "mutig": ("Live-Simulation, 10.000 € Start: 2018–2026 → 243.870 € (größter Rückgang −21 %), 2022–2026 → "
-              "42.729 € (−18 %). Halb Maximal-Regel, halb sicher. Ersetzt „Turbo“ (131.593 € bei −28 % bzw. "
+    "mutig": ("Live-Simulation, 10.000 € Start: 2018–2026 → 248.863 € (größter Rückgang −19 %), 2022–2026 → "
+              "42.215 € (−18 %). Halb Maximal-Regel, halb sicher. Ersetzt „Turbo“ (131.593 € bei −28 % bzw. "
               "21.067 € bei −23 %)."),
-    "maximal": ("Live-Simulation, 10.000 € Start: 2018–2026 → 3,0 Mio. € (größter Rückgang −48 %), 2022–2026 → "
-                "119.946 € (−37 %). Höchste Rendite, tiefste Einbrüche."),
+    "maximal": ("Live-Simulation, 10.000 € Start: 2018–2026 → 3,4 Mio. € (größter Rückgang −38 %), 2022–2026 → "
+                "119.118 € (−37 %). Höchste Rendite, tiefste Einbrüche."),
     "ausgewogen": "Nicht mehr angeboten: „Ruhig“ brachte mehr Rendite bei kleineren Einbrüchen (README 3.5).",
     "wachstum": "Nicht mehr angeboten: entsprach genau einfachem Halten – „Ruhig“ brachte mehr bei viel kleineren "
                 "Einbrüchen (README 3.5).",
     "riskant": "Nicht mehr angeboten: „Clever“ brachte mehr Rendite bei kleineren Einbrüchen (README 3.5).",
     "turbo": "Nicht mehr angeboten: „Mutig“ brachte mehr Rendite bei kleineren Einbrüchen (README 3.5).",
+}
+#: Dieselben Live-Simulationen als Zahlen (Assistent, Tabelle): Stufe → ((Endwert 2018–26, Rückgang %),
+#: (Endwert 2022–26, Rückgang %)), jeweils 10.000 € Start, Gebühren eingerechnet, vor Steuern.
+PRESET_LIVE = {
+    "sicher": ((15051, 9), (13502, 8)),
+    "ruhig": ((37900, 8), (19152, 8)),
+    "clever": ((91199, 13), (28095, 11)),
+    "mutig": ((248863, 19), (42215, 18)),
+    "maximal": ((3416417, 38), (119118, 37)),
 }
 #: gilt für alle Stufen-Zahlen oben
 PRESET_FACTS_NOTE = ("Vergangenheit mit starkem Nasdaq und Krypto-Boom – keine Vorhersage. Gewinn ist nicht garantiert.")

@@ -43,9 +43,8 @@ class TimeTravelView(View):
         # ---------------------------------------------------------------- Steuerung
         ctl = ttk.Frame(body, style="Panel.TFrame", padding=(16, 12))
         ctl.pack(fill="x")
-        ttk.Label(ctl, text="Zurück in der Zeit: TRAID handelt ab einem Tag deiner Wahl – Tag für Tag, so wie es "
-                            "damals live gelaufen wäre. TRAID kennt dabei nur die Kurse bis zum jeweiligen Moment. "
-                            "Eigenes Übungskonto, dein Depot bleibt unberührt.",
+        ttk.Label(ctl, text="TRAID handelt ab einem Tag deiner Wahl Tag für Tag mit den damaligen Kursen. Dein Depot "
+                            "bleibt unberührt.",
                   style="Muted.TLabel", wraplength=1000, justify="left").pack(anchor="w", pady=(0, 8))
         # Zeile 1: Zeitraum und Startgeld, rechts Schnellwahl für bekannte Marktphasen
         row1 = ttk.Frame(ctl, style="Inner.TFrame")
@@ -120,7 +119,7 @@ class TimeTravelView(View):
         top.pack(fill="x")
         clock = tk.Frame(top, bg=pal["panel"])
         clock.pack(side="left", anchor="n")
-        self.sim_clock = tk.Label(clock, text="––.––.––––  ––:––", bg=pal["panel"], fg=pal["fg"],
+        self.sim_clock = tk.Label(clock, text="–", bg=pal["panel"], fg=pal["fg"],
                                   font=type_font("title"), anchor="w")
         self.sim_clock.pack(anchor="w")
         self.status = tk.Label(clock, text="Noch nicht gestartet", bg=pal["panel"], fg=pal["muted"],

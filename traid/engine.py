@@ -742,7 +742,9 @@ class TradingEngine:
                       f"Ausgeführt: {side}{kind} {fmt_qty(fill.qty)} {fill.symbol} @ {fill.price} "
                       f"– Gebühr {fmt_money(fill.fee, ccy)}" +
                       (f", realisiert {fmt_money(realized, ccy, signed=True)}" if realized else ""),
-                      {"fill_id": fill.fill_id, "order_id": fill.order_id}, ts=fill.ts)
+                      {"fill_id": fill.fill_id, "order_id": fill.order_id, "symbol": fill.symbol,
+                       "side": side, "kind": kind.strip(" ()"), "qty": str(fill.qty), "price": str(fill.price),
+                       "fee": str(fill.fee), "realized": str(realized or 0), "ccy": ccy}, ts=fill.ts)
         if isinstance(self.broker, SimBroker):
             for ev in self.broker.pop_events():
                 self.emit(ev.level, ev.category, ev.message, ev.data, ts=ev.ts)

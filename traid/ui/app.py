@@ -210,12 +210,11 @@ class TraidApp(tk.Tk):
         self.mode_badge = ttk.Label(header, text="", style="Badge.sim.TLabel")
         self.mode_badge.pack(side="right")
         from .components import Pill
-        self.clock_pill = Pill(header, self.pal, "", "muted")
-        self.clock_pill.pack(side="right", padx=(8, 0))
+        self.clock_pill = Pill(header, self.pal, "", "muted")     # Version 3.6: nicht angezeigt (Windows-Uhr genügt)
         self.market_pill = Pill(header, self.pal, "", "muted")
-        self.market_pill.pack(side="right", padx=(8, 0))
+        self.market_pill.pack(side="right", padx=(16, 16))
         self.state_label = ttk.Label(header, text="", style="MutedBg.TLabel")
-        self.state_label.pack(side="right", padx=12)
+        self.state_label.pack(side="right", padx=0)
 
         # Jede Seite rollt, wenn das Fenster zu klein ist (statt Inhalte unten abzuschneiden)
         from .widgets import ScrollFrame
@@ -287,11 +286,6 @@ class TraidApp(tk.Tk):
         for item in (*self.nav_buttons.values(), self.expert_btn):
             item.set_dense(dense)
         ttk.Style(self).configure("Treeview", rowheight=px(22) if dense else px(28))
-        # Uhr in der Kopfzeile: bei kompakter Darstellung weg (die Windows-Uhr ist ohnehin sichtbar)
-        if dense and self.clock_pill.winfo_manager():
-            self.clock_pill.pack_forget()
-        elif not dense and not self._compact and not self.clock_pill.winfo_manager():
-            self.clock_pill.pack(side="right", padx=(8, 0), before=self.market_pill)
         for v in self.views.values():
             fn = getattr(v, "on_density", None)
             if fn:
@@ -311,9 +305,8 @@ class TraidApp(tk.Tk):
             else:
                 w.pack(**w._pack_opts)
         # Kopfzeile: im schmalen Fenster nur Titel, Börsen und Betriebsart (Uhr und Status überlappten sonst)
-        for w, opts in ((self.clock_pill, {"side": "right", "padx": (8, 0), "before": self.market_pill}),
-                        (self.state_label, {"side": "right", "padx": 12})):
-            if compact or (w is self.clock_pill and getattr(self, "_dense", False)):
+        for w, opts in ((self.state_label, {"side": "right", "padx": 0}),):
+            if compact:
                 w.pack_forget()
             elif not w.winfo_manager():
                 w.pack(**opts)
@@ -331,7 +324,8 @@ class TraidApp(tk.Tk):
         row.pack(anchor="w", pady=(XS, 0))
         self.account_pill = Pill(row, self.pal, "", "sim")
         self.account_pill.pack(side="left")
-        self.account_menu_btn = ttk.Button(row, text="Konto …", style="Small.TButton", command=self._account_menu)
+        self.account_menu_btn = ttk.Button(row, text="Konto wechseln …", style="Small.TButton",
+                                           command=self._account_menu)
         self.account_menu_btn.pack(side="left", padx=(XS * 2, 0))
         self._refresh_account_box()
 
@@ -768,11 +762,9 @@ class TraidApp(tk.Tk):
             from .. import exchanges
             venues = exchanges.summary(list(snap.names))
             if venues:
-                self.market_pill.set("  ·  ".join(f"{name} {state}" for name, _, state in venues[:3]),
-                                     "pos" if any(open_ for _, open_, _ in venues) else "muted")
+                self.market_pill.set("  ·  ".join(f"{name} {state}" for name, _, state in venues[:3]), "muted")
             else:
-                self.market_pill.set("Börse offen" if snap.market_open else "Börse geschlossen",
-                                     "pos" if snap.market_open else "muted")
+                self.market_pill.set("Börse offen" if snap.market_open else "Börse geschlossen", "muted")
             age = (datetime.now(snap.ts.tzinfo) - snap.ts).total_seconds() if snap.ts.tzinfo else 0
             fresh = "gerade eben" if age < 90 else f"vor {int(age // 60)} Min." if age < 3600 else \
                 f"um {local(snap.ts, '%H:%M')}"
@@ -796,21 +788,18 @@ class TraidApp(tk.Tk):
         if ev.category == "fill" and not ev.message.startswith("Ausgeführt:"):
             self._toast("Dividende" if "Dividende" in ev.message else "Kapitalmaßnahme", ev.message, "pos")
         elif ev.category == "fill":
-            text = ev.message.replace("Ausgeführt: ", "")
-            snap = self.controller.snapshot()
-            if snap:
-                for sym, name in snap.names.items():
-                    if f" {sym} " in text and name != sym:
-                        text = text.replace(f" {sym} ", f" {name} ({sym}) ")
-            self._toast("Ausgeführt", text, "pos" if "Kauf" in ev.message else "neg")
+            from .simple_overview import fill_toast
+            nice = fill_toast(ev.data or {}, self.controller.snapshot())
+            title, text = nice or ("Ausgeführt", ev.message.replace("Ausgeführt: ", ""))
+            self._toast(title, text, "info", replace=True)
         elif ev.level == "error" or (ev.level == "warn" and ev.category == "risk"):
             self._toast("Achtung", ev.message, "warn", seconds=12)
 
-    def _toast(self, title, text, tone, seconds=8):
+    def _toast(self, title, text, tone, seconds=8, replace=False):
         if self.tray is not None and self.state() == "withdrawn":
             self.tray.notify(title, text)        # Fenster ist im Infobereich: Windows-Hinweis statt Fenster
             return
-        Toast(self, title, text, self.pal, tone, seconds=seconds)
+        Toast(self, title, text, self.pal, tone, seconds=seconds, replace=replace)
 
     def _on_close(self):
         if self.tray is not None and self.controller.is_running:

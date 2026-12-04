@@ -15,8 +15,9 @@ from matplotlib.ticker import FuncFormatter
 class Card(ttk.Frame):
     """Kennzahl-Karte (Dashboard) – gleiche Maße und Schrift wie components.StatCard."""
 
-    def __init__(self, parent, title: str, hint: str = ""):
-        super().__init__(parent, style="Panel.TFrame", padding=(16, 12))
+    def __init__(self, parent, title: str, hint: str = "", flat: bool = False):
+        # flat (Version 3.6): Kennzahl ohne eigenen Kasten – mehrere stehen ruhig nebeneinander in EINER Fläche
+        super().__init__(parent, style="Inner.TFrame" if flat else "Panel.TFrame", padding=(0, 0) if flat else (16, 12))
         ttk.Label(self, text=title, style="Muted.TLabel").pack(anchor="w")
         self.value = ttk.Label(self, text="–", style="KPI.TLabel")
         self.value.pack(anchor="w", pady=(2, 0))
@@ -302,7 +303,7 @@ class EquityChart(ttk.Frame):
         self.canvas = FigureCanvasTkAgg(self.fig, master=self)
         self.canvas.get_tk_widget().pack(fill="both", expand=True)
         self._signature = None
-        self.empty_text = empty_text or "Noch keine Daten – Lauf starten oder Backtest ausführen"
+        self.empty_text = empty_text or "Noch keine Depotwerte – die Kurve beginnt mit dem ersten gespeicherten Wert"
         self._style_axes()
         self.plot([])                                   # leerer Zustand mit Hinweis statt nackter 0–1-Achsen
 
@@ -500,7 +501,12 @@ class Toast:
     """Kleines Hinweisfenster unten rechts, verschwindet nach einigen Sekunden."""
     _open: list["Toast"] = []
 
-    def __init__(self, root: tk.Tk, title: str, text: str, pal: dict, tone: str = "sim", seconds: int = 7):
+    def __init__(self, root: tk.Tk, title: str, text: str, pal: dict, tone: str = "sim", seconds: int = 7,
+                 replace: bool = False):
+        if replace:                     # Käufe/Verkäufe: nur die neueste Meldung zeigen, keinen Stapel
+            for t in [t for t in Toast._open if t.replaceable]:
+                t.close()
+        self.replaceable = replace
         self.win = tk.Toplevel(root)
         self.win.wm_overrideredirect(True)
         try:
@@ -522,12 +528,13 @@ class Toast:
             self._img = img
         tk.Label(head, text=title, bg=pal["panel"], fg=pal["fg"], font=type_font("body_strong"),
                  anchor="w").pack(side="left", fill="x")
-        tk.Label(frame, text=text, bg=pal["panel"], fg=pal["fg"], wraplength=320, justify="left",
+        tk.Label(frame, text=text, bg=pal["panel"], fg=pal["fg"], wraplength=px(340), justify="left",
                  font=type_font("body"), anchor="w").pack(fill="x", padx=16, pady=(4, 14))
         self.win.update_idletasks()
         Toast._open = [t for t in Toast._open if t.win.winfo_exists()]
+        text_w = px(380)
         offset = sum(t.win.winfo_height() + 8 for t in Toast._open)
-        w, h = 360, self.win.winfo_reqheight()
+        w, h = text_w, self.win.winfo_reqheight()
         x = root.winfo_screenwidth() - w - 24
         y = root.winfo_screenheight() - h - 60 - offset
         self.win.wm_geometry(f"{w}x{h}+{x}+{y}")

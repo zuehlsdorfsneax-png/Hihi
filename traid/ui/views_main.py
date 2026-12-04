@@ -52,7 +52,8 @@ class DashboardView(View):
 
     def __init__(self, parent, app):
         super().__init__(parent, app)
-        cards = ttk.Frame(self)
+        # Version 3.6: Kennzahlen in EINER Fläche nebeneinander (statt einer Reihe einzelner Kacheln)
+        cards = ttk.Frame(self, style="Panel.TFrame", padding=(16, 12))
         cards.pack(fill="x")
         self.cards = {}
         tips = {"equity": "Alles zusammen: Wertpapiere zum aktuellen Kurs plus Bargeld (geliehenes Geld abgezogen).",
@@ -65,14 +66,11 @@ class DashboardView(View):
         for i, (key, title) in enumerate([("equity", "Depotwert"), ("pnl", "Gewinn/Verlust netto"),
                                           ("cash", "Bargeld"), ("exposure", "Long / Short"),
                                           ("lev", "Hebel"), ("dd", "Max. Rückgang")]):
-            card = Card(cards, title)
-            card.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 8, 0))
+            card = Card(cards, title, flat=True)
+            card.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 16, 0))
             cards.columnconfigure(i, weight=1)
             self.cards[key] = card
             ToolTip(card, tips[key], lambda: self.app.pal)
-        ttk.Label(self, style="MutedBg.TLabel", wraplength=1000, justify="left", text=(
-            "Alle Zahlen für Fortgeschrittene – beim Darüberfahren steht, was sie bedeuten. Für den schnellen Blick: "
-            "Übersicht → Einfach.")).pack(anchor="w", pady=(8, 0))
 
         panel = ttk.Frame(self, style="Panel.TFrame", padding=10)
         panel.pack(fill="both", expand=True, pady=(12, 0))
@@ -122,9 +120,15 @@ class DashboardView(View):
         self.btn_start.state(["disabled"] if running else ["!disabled"])
         for b in (self.btn_pause, self.btn_stop, self.btn_flat, self.btn_kill):
             b.state(["!disabled"] if running and snap else ["disabled"])
-        cfg = self.app.controller.cfg
-        self.mode_label.configure(text=f"Modus: {cfg.mode_enum.label} · {cfg.strategy.name} · "
-                                       f"{', '.join(cfg.symbols)} · {cfg.interval}")
+        from ..config import effective_config
+        cfg = effective_config(self.app.controller.cfg)       # was wirklich gehandelt wird (Autopilot-Stufe)
+        from ..config import RISK_PRESETS, matching_preset
+        ap = self.app.controller.cfg.autopilot
+        key = matching_preset(ap) if ap.enabled and ap.assets else None
+        what = (f"Stufe {RISK_PRESETS[key]['name'].split(' (')[0]}" if key else
+                "Autopilot, eigene Auswahl" if ap.enabled else f"Strategie {cfg.strategy.name}")
+        self.mode_label.configure(text=f"{cfg.mode_enum.label} · {what} · {len(cfg.symbols)} Werte · "
+                                       f"{'Tageskurse' if cfg.interval == '1d' else cfg.interval}")
         if snap is None:
             for c in self.cards.values():
                 c.set("–", "")
@@ -599,16 +603,36 @@ class RiskView(View):
 
 
 # ====================================================================== Aktivität
+def important_event(e) -> bool:
+    """Für „Wichtiges“: Käufe/Verkäufe, Warnungen, Fehler, Risiko-Sperren, Start/Stopp – keine Daten-/Signalzeilen."""
+    if e.category == "fill" or e.level in ("warn", "error") or e.category == "risk":
+        return True
+    return e.category == "system" and any(w in e.message for w in ("gestartet", "gestoppt", "angehalten",
+                                                                   "fortgesetzt", "NOT-AUS"))
+
+
+def event_text(e) -> str:
+    """Ereignis als Satz: Ausführungen ohne Kürzel („Verkauft – Ether: 4,2718 Stück zu je 458,59 € …“)."""
+    if e.category == "fill":
+        from .simple_overview import fill_toast
+        nice = fill_toast(e.data or {})
+        if nice:
+            return f"{nice[0]} – {nice[1]}".replace("\n", " · ")
+    if e.category == "system" and e.message.startswith("Lauf ") and " gestartet" in e.message:
+        return "Autopilot gestartet"
+    return e.message
+
+
 class ActivityView(View):
     title = "Aktivität"
-    FILTERS = {"Alle": None, "Fehler & Warnungen": ("error", "warn"), "Handel": ("trade",),
+    FILTERS = {"Wichtiges": "wichtig", "Alle": None, "Fehler & Warnungen": ("error", "warn"), "Handel": ("trade",),
                "Daten": "data", "Risiko": "risk", "System": "system"}
 
     def __init__(self, parent, app):
         super().__init__(parent, app)
         bar = ttk.Frame(self)
         bar.pack(fill="x", pady=(0, 8))
-        self.filter = tk.StringVar(value="Alle")
+        self.filter = tk.StringVar(value="Wichtiges")      # Käufe, Verkäufe, Warnungen – ohne Datenzeilen
         ttk.Combobox(bar, textvariable=self.filter, state="readonly", width=20,
                      values=list(self.FILTERS)).pack(side="left")
         self.filter.trace_add("write", lambda *_: self._render())
@@ -636,14 +660,21 @@ class ActivityView(View):
 
     def _render(self):
         f = self.FILTERS[self.filter.get()]
+        expert = bool(getattr(self.app.controller.cfg, "ui_expert", False))
+        cols = ("ts", "level", "cat", "msg") if expert else ("ts", "msg")
+        if tuple(self.table.tree.cget("displaycolumns")) != cols:
+            self.table.tree.configure(displaycolumns=cols)   # einfache Ansicht: nur Zeit und Satz
         rows, tags = [], []
         for e in reversed(self.events[-1500:]):
+            if f == "wichtig" and not important_event(e):
+                continue
             if isinstance(f, tuple) and e.level not in f:
                 continue
-            if isinstance(f, str) and e.category != f:
+            if isinstance(f, str) and f != "wichtig" and e.category != f:
                 continue
             rows.append((local(e.ts), {"info": "Info", "warn": "Warnung", "error": "FEHLER",
-                                       "trade": "Handel"}.get(e.level, e.level), e.category, e.message))
+                                       "trade": "Handel"}.get(e.level, e.level), e.category,
+                         event_text(e) if f == "wichtig" else e.message))
             tags.append(e.level)
         self.table.set_rows(rows, tags)
 

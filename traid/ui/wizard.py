@@ -7,7 +7,8 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from ..config import (ASSET_CLASSES, FLAG_FACTS, MAXIMAL_TEXT, PRESET_FACTS, PROTECTION_OPTIONS, RISK_FLAGS,
-                      OFFERED_PRESETS, PRESET_FACTS_NOTE, RISK_PRESETS, RISK_SHARE_OPTIONS,
+                      OFFERED_PRESETS, PRESET_FACTS_NOTE, PRESET_LIVE, RECOMMENDED_PRESET, RISK_PRESETS,
+                      RISK_SHARE_OPTIONS,
                       AutopilotConfig, matching_preset, risk_level)
 from ..fees import FEE_PROFILES
 
@@ -231,14 +232,66 @@ class SetupWizard(tk.Toplevel):
         update()
 
     def _step2(self):
-        self.hint.configure(text="Hake an, was TRAID kaufen darf. Mehr Häkchen bei „riskant“ = mehr Chance, aber auch "
-                                 "größere Einbrüche. Keine Auswahl garantiert Gewinn.")
-        quick = ttk.Frame(self.body, style="Inner.TFrame")
-        quick.pack(anchor="w")
-        ttk.Label(quick, text="Schnellwahl:", style="Panel.TLabel").grid(row=0, column=0, sticky="w", padx=(0, 8))
-        for i, key in enumerate(OFFERED_PRESETS):            # von ruhig nach riskant (Version 3.5)
-            ttk.Button(quick, text=RISK_PRESETS[key]["name"], command=lambda k=key: self._apply_preset(k)).grid(
-                row=i // 2, column=1 + i % 2, sticky="we", padx=(0, 6), pady=(0, 4))   # 2 Spalten: nichts abgeschnitten
+        self.hint.configure(text="Wähle, wie stark dein Depot schwanken darf. Die Zahlen sind gemessen – "
+                                 "keine Vorhersage, Gewinn ist nicht garantiert.")
+        current = self._matching_preset()
+        self.v_level = tk.StringVar(value=current if current in OFFERED_PRESETS else "")
+        table = ttk.Frame(self.body, style="Inner.TFrame")
+        table.pack(fill="x")
+        table.columnconfigure(1, weight=1)
+        for col, text in ((2, "Start 2018"), (3, "Start 2022")):
+            ttk.Label(table, text=text, style="Muted.TLabel", anchor="e").grid(row=0, column=col, sticky="e",
+                                                                               padx=(16, 0))
+        for row, key in enumerate(OFFERED_PRESETS, start=1):   # von ruhig nach riskant
+            title, _, what = RISK_PRESETS[key]["name"].partition(" (")
+            ttk.Radiobutton(table, text=title + ("  – empfohlen" if key == RECOMMENDED_PRESET else ""),
+                            value=key, variable=self.v_level, command=lambda k=key: self._apply_preset(k)).grid(
+                row=row, column=0, sticky="w", pady=(6, 0))
+            ttk.Label(table, text=what.rstrip(")"), style="Muted.TLabel").grid(row=row, column=1, sticky="w",
+                                                                              padx=(12, 0), pady=(6, 0))
+            for col, (value, dd) in zip((2, 3), PRESET_LIVE[key]):
+                money = (f"{value / 1e6:.1f} Mio. €".replace(".", ",") if value >= 1e6
+                         else fmt_money(value, "EUR").replace(",00", ""))
+                ttk.Label(table, text=f"{money}   −{dd} %", style="Panel.TLabel", anchor="e").grid(
+                    row=row, column=col, sticky="e", padx=(16, 0), pady=(6, 0))
+        ttk.Label(self.body, style="Muted.TLabel", wraplength=px(700), justify="left", text=(
+            "Was aus 10.000 € bis Ende November 2026 wurde, daneben der größte Rückgang zwischendurch. "
+            "Live-Simulation über den echten Programmablauf, Gebühren eingerechnet, vor Steuern. Maximal-Regel = Trendfolge auf Nasdaq-100, Bitcoin und Ether: kauft im "
+            "Aufwärtstrend, verkauft, wenn der Trend kippt. Sicher = Geldmarkt, Staatsanleihen, Gold. "
+            + PRESET_FACTS_NOTE)).pack(anchor="w", pady=(10, 0))
+        self.meter = ttk.Label(self.body, text="", style="H2.TLabel")
+        self.meter.pack(anchor="w", pady=(12, 0))
+        self.fact = ttk.Label(self.body, text="", style="Muted.TLabel", wraplength=700, justify="left")
+        self.fact.pack(anchor="w")
+        ttk.Separator(self.body).pack(fill="x", pady=(12, 8))
+        self.custom = ttk.Frame(self.body, style="Inner.TFrame")
+        self.custom_btn = ttk.Button(self.body, text="", command=self._toggle_custom)
+        self.custom_btn.pack(anchor="w")
+        self._custom_open = not self.v_level.get()          # eigene Auswahl: gleich aufgeklappt
+        body, self.body = self.body, self.custom              # Häkchen-Liste in den Klappbereich bauen
+        try:
+            self._custom_controls()
+        finally:
+            self.body = body
+        self._show_custom()
+        self._update_meter()
+
+    def _toggle_custom(self):
+        self._custom_open = not self._custom_open
+        self._show_custom()
+
+    def _show_custom(self):
+        if self._custom_open:
+            self.custom.pack(fill="x", pady=(8, 0))
+            self.custom_btn.configure(text="Selbst zusammenstellen ▾")
+        else:
+            self.custom.pack_forget()
+            self.custom_btn.configure(text="Selbst zusammenstellen ▸")
+
+    def _custom_controls(self):
+        ttk.Label(self.body, style="Muted.TLabel", wraplength=px(700), justify="left", text=(
+            "Für Fortgeschrittene: Hake an, was TRAID kaufen darf. Gemessen sind nur die fünf Stufen oben.")).pack(
+            anchor="w", pady=(0, 6))
         grid = ttk.Frame(self.body, style="Inner.TFrame")
         grid.pack(fill="x", pady=(12, 0))
         visible = [(k, a) for k, a in ASSET_CLASSES.items() if k != "eigene" or self.cfg.custom_assets]
@@ -272,11 +325,6 @@ class SetupWizard(tk.Toplevel):
                             command=self._update_meter).pack(side="left", padx=(0, 10))
         self.share_fact = ttk.Label(self.body, text="", style="Muted.TLabel", wraplength=700, justify="left")
         self.share_fact.pack(anchor="w", padx=(24, 0))
-        self.meter = ttk.Label(self.body, text="", style="H2.TLabel")
-        self.meter.pack(anchor="w", pady=(12, 0))
-        self.fact = ttk.Label(self.body, text="", style="Muted.TLabel", wraplength=700, justify="left")
-        self.fact.pack(anchor="w")
-        self._update_meter()
 
     def render_cleanup(self):
         for var, tid in self._traces:
@@ -314,8 +362,10 @@ class SetupWizard(tk.Toplevel):
         level, word = risk_level(ap)
         self.meter.configure(text=f"Gesamtrisiko: {stars_text(level, word)}")
         key = self._matching_preset()
-        self.fact.configure(text=f"{PRESET_FACTS[key]} {PRESET_FACTS_NOTE}" if key else
-                            "Eigene Auswahl – die gemessenen Werte gelten für die Schnellwahl-Stufen.")
+        if hasattr(self, "v_level"):
+            self.v_level.set(key if key in OFFERED_PRESETS else "")
+        self.fact.configure(text="" if key in OFFERED_PRESETS else (
+            f"{PRESET_FACTS[key]}" if key else "Eigene Auswahl – gemessen sind nur die fünf Stufen oben."))
         protect = PROTECTION_OPTIONS.get(round(float(self.v_protect.get()), 2), ("", ""))
         self.protect_fact.configure(text=protect[1] + " Bei Verlusten schichtet TRAID schrittweise in Cash um und "
                                     "steigt bei Erholung wieder ein. Kurslücken können die Grenze überschreiten.")
