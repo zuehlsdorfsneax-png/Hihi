@@ -262,7 +262,7 @@ def cmd_autopilot(args) -> int:
     engine.listener = _with_notifier(cfg, lambda ev: print(f"{ev.ts.astimezone():%d.%m. %H:%M:%S} [{ev.level:5}] "
                                                           f"{ev.message}", flush=True))
     if account_run is not None:
-        engine.resume_run(account_run)
+        engine.resume_run(account_run, announce=False)   # unbeaufsichtigt: keine „Fortsetzen drücken“-Warnung
         engine.state = engine.state.RUNNING      # unbeaufsichtigt: nach geprüftem Kassenbuch weiter
         store.set_run_status(account_run, "running")
         print(f"Konto-Depot (Lauf {account_run}) wird fortgesetzt.")
@@ -284,9 +284,9 @@ def cmd_autopilot(args) -> int:
               "eigene Auswahl" if cfg.autopilot.assets else PRESETS.get(cfg.autopilot.preset, {}).get("name", "–"))
     print(f"TRAID-Autopilot – {eff.mode_enum.label} – {preset}. Beenden mit Strg+C (Dienst: systemctl stop).")
     from .server import serve
-    serve(engine, cfg, args)
+    code = serve(engine, cfg, args)
     broker.close()
-    return 0
+    return code
 
 
 def cmd_accounts(args) -> int:
@@ -348,10 +348,64 @@ def cmd_phone_address(args) -> int:
     return 0
 
 
+def _new_live_account(args) -> int:
+    """Echtgeld-Konto mit Kraken direkt auf dem Server anlegen – ohne Schlüssel (die liegen in /etc/traid.env bzw.
+    im Schlüsselbund, nie in den Einstellungen). Gestartet wird es erst nach ``echtgeld-pruefen`` und bewusster
+    ECHTGELD-Bestätigung (``scripts/echtgeld_einrichten.sh``)."""
+    from .accounts import AccountError, create_account, save_meta
+    if args.echtgeld != "kraken":
+        print("Echtes Geld auf dem Server geht hier nur mit Kraken (--echtgeld kraken).")
+        return 2
+    budget = float(args.budget or 0)
+    max_order = float(args.max_auftrag or 0) or round(budget / 2, 2)
+    if not 10 <= budget <= 1_000_000:
+        print("Bitte einen Budget-Deckel zwischen 10 € und 1.000.000 € angeben (--budget), z. B. --budget 100.")
+        return 2
+    if not 0 < max_order <= budget:
+        print("Der Höchstbetrag je Auftrag (--max-auftrag) muss größer als 0 und höchstens so groß wie das Budget sein.")
+        return 2
+    try:
+        account = create_account(args.name, "live")
+    except AccountError as exc:
+        print(exc)
+        return 2
+    path = account.folder / "settings.json"
+    cfg = load_config(path)
+    cfg.mode, cfg.broker, cfg.market, cfg.currency, cfg.data_provider = "live", "kraken", "24/7", "EUR", "kraken"
+    cfg.autopilot.enabled = True
+    cfg.autopilot.assets = ["krypto"]
+    cfg.autopilot.allow_short = bool(args.short)
+    cfg.autopilot.allow_leverage = False
+    cfg.autopilot.protection = 0.0
+    cfg.trading.capital_limit = budget
+    cfg.risk.max_order_value = max_order
+    if args.ntfy:
+        from .notify import random_topic
+        cfg.notify.channel, cfg.notify.ntfy_topic = "ntfy", random_topic()
+    errors = effective_config(cfg).validate()
+    if errors:
+        import shutil
+        shutil.rmtree(account.folder, ignore_errors=True)
+        print("Konto nicht angelegt:\n  - " + "\n  - ".join(errors))
+        return 2
+    save_config(cfg, path)
+    account.needs_setup = False
+    account.risk = "Krypto-Trend über Kraken (echtes Geld)" + (" mit Short" if args.short else "")
+    save_meta(account)
+    print(f"Echtgeld-Konto „{account.name}“ ({account.id}) angelegt: Kraken, Bitcoin und Ether, Budget-Deckel "
+          f"{fmt_money(budget, 'EUR')}, höchstens {fmt_money(max_order, 'EUR')} je Auftrag"
+          + (", auch Short über Kraken-Margin" if args.short else ", ohne Short") + ". Noch NICHT gestartet.")
+    if args.ntfy:
+        print(f"Handy-Nachrichten und -Befehle: App „ntfy“ → Thema abonnieren: {cfg.notify.ntfy_topic}")
+    return 0
+
+
 def cmd_account_new(args) -> int:
     """Konto direkt auf dem Server anlegen (ohne PC): Name, Risikostufe, Startgeld."""
     from .accounts import AccountError, create_account
     from .config import RISK_PRESETS
+    if getattr(args, "echtgeld", None):
+        return _new_live_account(args)
     if args.stufe not in RISK_PRESETS:
         print("Unbekannte Stufe. Möglich: " + ", ".join(RISK_PRESETS))
         return 2
@@ -370,6 +424,52 @@ def cmd_account_new(args) -> int:
         cfg.notify.channel, cfg.notify.ntfy_topic = "ntfy", random_topic()
         save_config(cfg, path)
         print(f"Handy-Nachrichten: App „ntfy“ installieren und das Thema abonnieren: {cfg.notify.ntfy_topic}")
+    return 0
+
+
+def cmd_live_check(args) -> int:
+    """Echtgeld-Konto prüfen, OHNE etwas zu kaufen: Verbindung, Kontostand, Auszahlrecht des Schlüssels (darf es nicht
+    haben), Mindestmengen gegen den Budget-Deckel, Testauftrag nur zur Prüfung. Optional Probehandel (wenige Cent).
+    Rückgabe 0 = in Ordnung, 5 = Schlüssel darf Geld abheben (gefährlich), sonst Fehler."""
+    from .controller import Controller
+    cfg = load_config()
+    if cfg.mode != "live" or cfg.broker != "kraken":
+        print("Diese Prüfung ist für Echtgeld-Konten mit Kraken (python -m traid --konto … echtgeld-pruefen).")
+        return 2
+    checker = Controller.__new__(Controller)          # nur die Prüf-Funktionen, kein Depot, keine Oberfläche
+    r = checker.test_connection(cfg)
+    if not r.get("ok"):
+        print(f"Verbindung zu Kraken fehlgeschlagen: {r.get('error')}\nTipp: {r.get('hint')}")
+        return 1
+    ccy = r.get("currency") or "EUR"
+    print(f"Kraken verbunden: Kontowert {fmt_money(r['equity'], ccy)}, davon frei {fmt_money(r['cash'], ccy)}, "
+          f"{r.get('positions', 0)} Bestände.")
+    if r.get("can_withdraw") is True:
+        print("GEFAHR: Dieser Schlüssel darf Geld abheben (Recht „Withdraw Funds“). TRAID startet damit nicht.\n"
+              "Bei Kraken: Einstellungen → API → Schlüssel bearbeiten → „Withdraw Funds“ abwählen, oder einen neuen "
+              "Schlüssel ohne dieses Recht anlegen.")
+        return 5
+    print("Gut: Der Schlüssel darf kein Geld abheben." if r.get("can_withdraw") is False else
+          "Hinweis: Ob der Schlüssel Geld abheben darf, ließ sich nicht prüfen – bei Kraken nachsehen, dass "
+          "„Withdraw Funds“ NICHT angehakt ist.")
+    budget = cfg.trading.capital_limit
+    print(f"Budget-Deckel: {fmt_money(budget, ccy)} · höchstens {fmt_money(cfg.risk.max_order_value, ccy)} je Auftrag.")
+    if r.get("cash") is not None and float(r["cash"]) < float(budget):
+        print(f"Hinweis: Frei verfügbar sind nur {fmt_money(r['cash'], ccy)} – TRAID nutzt höchstens das.")
+    for symbol in r.get("too_small") or []:
+        print(f"Achtung: Für {symbol} ist der Budget-Anteil kleiner als Krakens Mindestauftrag "
+              f"({fmt_money(r['minimums'][symbol], ccy)}) – Budget erhöhen, sonst kauft TRAID diesen Wert nicht.")
+    ok, msg = checker.test_order(cfg)
+    print(msg)
+    if not ok:
+        return 1
+    if getattr(args, "probehandel", False):
+        ok, msg = checker.trial_trade(cfg)
+        print(msg)
+        if not ok:
+            return 1
+    print("Prüfung in Ordnung – es wurde nichts gekauft oder verkauft." if not getattr(args, "probehandel", False)
+          else "Prüfung in Ordnung.")
     return 0
 
 
@@ -645,7 +745,15 @@ def build_parser() -> argparse.ArgumentParser:
     kn.add_argument("--stufe", default="clever", help="Risikostufe, z. B. clever, ausgewogen, sicher, maximal")
     kn.add_argument("--geld", type=float, default=10000.0, help="Startgeld (virtuell)")
     kn.add_argument("--ntfy", action="store_true", help="Handy-Nachrichten über ntfy gleich einrichten")
+    kn.add_argument("--echtgeld", choices=["kraken"], help="Echtgeld-Konto (nur Kraken) statt Simulation")
+    kn.add_argument("--budget", type=float, help="Echtgeld: Budget-Deckel in Euro (so viel darf TRAID höchstens nutzen)")
+    kn.add_argument("--max-auftrag", type=float, help="Echtgeld: Höchstbetrag je Auftrag in Euro (Standard: halbes Budget)")
+    kn.add_argument("--short", action="store_true", help="Echtgeld: auch auf fallende Kurse (Kraken-Margin)")
     kn.set_defaults(func=cmd_account_new)
+    ep = sub.add_parser("echtgeld-pruefen", help="Echtgeld-Konto prüfen (Verbindung, Auszahlrecht, Testauftrag) – "
+                                                 "kauft nichts")
+    ep.add_argument("--probehandel", action="store_true", help="zusätzlich Mindestmenge kaufen und gleich verkaufen")
+    ep.set_defaults(func=cmd_live_check)
     ha = sub.add_parser("handy-adresse", help="Adresse der Handy-Seite anzeigen (mit --konto)")
     ha.set_defaults(func=cmd_phone_address)
     tk = sub.add_parser("tick", help="Tagesbetrieb: einmal handeln, Stand schreiben, beenden (z. B. GitHub Actions)")

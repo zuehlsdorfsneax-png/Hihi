@@ -1,5 +1,35 @@
 # Änderungen
 
+## 3.3.0 – 04.12.2026 – Echtes Geld mit Kraken auf dem Server, Handy-Befehle ohne VPN
+- **Handy-Befehle über ntfy** (`traid/phone_ntfy.py`): Der Server liest das ntfy-Thema mit.
+  - `status`, `pause`, `weiter` (nur Simulation), `stumm`, `laut`, `NOTAUS` (nur in Großbuchstaben)
+  - Antworten im selben Thema; Nachrichten von TRAID (mit Titel) werden nie als Befehl gelesen
+  - kein VPN, kein offener Port
+- **Pause bleibt über Neustarts** (Datei `angehalten` im Kontoordner).
+- **NOTAUS bleibt aus:** Datei `STOP` im Kontoordner, Exit-Code 4. Der Dienst startet nicht neu, bis
+  `sudo traid-weiter <konto>` ihn freigibt.
+- **Echtgeld-Konto direkt am Server:**
+  - `konto-neu … --echtgeld kraken --budget … [--max-auftrag …] [--short] [--ntfy]`
+  - Bitcoin und Ether, Budget-Deckel Pflicht, keine Schlüssel in den Einstellungen
+- **`echtgeld-pruefen [--probehandel]`:**
+  - prüft Verbindung, Kontostand und Auszahlrecht des Schlüssels (mit Auszahlrecht → Abbruch, Code 5)
+  - vergleicht Mindestmengen mit dem Budget und lässt einen Testauftrag nur prüfen
+  - kauft nichts, außer mit `--probehandel`
+- **`scripts/echtgeld_einrichten.sh`** (geführt):
+  - Schlüssel unsichtbar eingeben; gespeichert nur in `/etc/traid.env` (root, 600)
+  - Prüfung ohne Kauf, optionaler Probehandel
+  - `ECHTGELD` eintippen; danach systemd-Zusatz mit `--mode live --confirm-live ECHTGELD`
+  - bei Abbruch wird nichts gespeichert
+- **`scripts/gcloud_echtgeld.sh`:** dasselbe aus der Google Cloud Shell mit einem Befehl. `gcloud_create.sh` bietet
+  es am Ende an.
+- **Google Cloud ohne VPN:** Tailscale nur noch auf Wunsch (`TRAID_TAILSCALE=1`).
+- **Fehler behoben:**
+  - Auf dem Server fand Python TRAID nur im Programmordner. Das Startskript bei Google hätte deshalb kein Konto
+    angelegt. Jetzt macht `server_setup.sh` TRAID aus jedem Ordner startbar (`traid-app.pth`).
+  - Das Startskript startet Echtgeld-Konten nur nach `ECHTGELD`-Bestätigung.
+  - Kein Neustart-Kreislauf bei Einstellungsfehlern (`RestartPreventExitStatus=2 3 4`).
+- Verständlicher Hinweis bei unvollständigem Kraken-Secret.
+
 ## 3.2.0 – 04.12.2026 – Tagesbetrieb: ohne PC, ohne Kreditkarte, ohne VPN
 - **`python -m traid --konto … tick`** (`traid/tick.py`): ein Durchgang, dann beenden.
   - Depot laden (Kassenbuch geprüft), Handy-Befehl anwenden, Kurse holen, einen Handelsschritt machen

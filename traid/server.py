@@ -3,7 +3,13 @@
 `python -m traid --konto konto-1 autopilot --web` startet:
 * den Autopiloten des Kontos (Depot wird fortgesetzt – wie in der Oberfläche),
 * die Handy-Seite (Mini-Übersicht, Autopilot anhalten/fortsetzen, Benachrichtigungen an/aus),
-* die Benachrichtigungen (ntfy, Telegram, E-Mail) wie eingestellt.
+* die Benachrichtigungen (ntfy, Telegram, E-Mail) wie eingestellt,
+* Handy-Befehle über ntfy (``traid/phone_ntfy.py``): status, pause, weiter, stumm, laut, NOTAUS – ohne VPN und
+  ohne offenen Port.
+
+Eine Pause (Handy-Seite oder ntfy) gilt auch nach einem Neustart (Datei ``angehalten`` im Kontoordner). Nach einem
+NOTAUS bleibt TRAID aus (Datei ``STOP``) und beendet sich mit Code 4 – der Dienst startet dann nicht neu, bis
+``traid-weiter <konto>`` am Server ihn freigibt.
 
 Läuft als Dienst (systemd, siehe `scripts/server_setup.sh` und `docs/SERVER.md`) und beendet sich sauber bei
 SIGTERM/SIGINT – beim nächsten Start wird das Depot fortgesetzt. Der PC muss dafür nicht an sein.
@@ -21,6 +27,28 @@ import time
 from .config import active_account, app_home, load_config, save_config
 
 log = logging.getLogger("traid.server")
+
+PAUSE_FLAG = "angehalten"          # im Kontoordner: Autopilot bleibt auch nach einem Neustart angehalten
+STOPPED_EXIT = 4                   # Not-Aus: systemd startet den Dienst nicht neu (RestartPreventExitStatus=4)
+
+
+def pause_flag():
+    return app_home() / PAUSE_FLAG
+
+
+def set_paused(paused: bool, why: str = "") -> None:
+    flag = pause_flag()
+    try:
+        if paused:
+            flag.write_text(why or "angehalten", encoding="utf-8")
+        elif flag.exists():
+            flag.unlink()
+    except OSError:
+        log.warning("Pause-Merker nicht gespeichert", exc_info=True)
+
+
+def kill_files(engine) -> list:
+    return [f for f in (getattr(engine, "kill_file", None), getattr(engine, "global_kill_file", None)) if f]
 
 
 def _account():
@@ -116,14 +144,31 @@ def start_phone_page(engine, cfg, args, commands: "queue.Queue[str]"):
     return server
 
 
-def _handle(cmd: str, engine, cfg) -> None:
+def _resume_hint() -> str:
+    account = active_account() or "konto-1"
+    return (f"Echtes Geld startet aus Sicherheitsgründen nie vom Handy. Am Server freigeben: sudo traid-weiter "
+            f"{account} (Google Cloud Shell: gcloud compute ssh traid --zone us-central1-a -- sudo traid-weiter "
+            f"{account}).")
+
+
+def _handle(cmd: str, engine, cfg, reply=None, where: str = "Handy-Seite") -> None:
+    """Befehl von der Handy-Seite oder aus ntfy ausführen. ``reply(titel, text)`` antwortet (nur ntfy)."""
+    say = reply or (lambda *_a, **_k: None)
     if cmd == "pause":
         engine.pause()
-        engine.emit("info", "system", "Autopilot über die Handy-Seite angehalten – Bestand bleibt, Kurse werden "
-                                      "weiter verfolgt.")
-    elif cmd == "resume" and cfg.mode == "paper":
-        engine.resume()
-        engine.emit("info", "system", "Autopilot über die Handy-Seite fortgesetzt.")
+        set_paused(True, f"über {where}")
+        engine.emit("info", "system", f"Autopilot über {where} angehalten – Bestand bleibt, Kurse werden "
+                                      "weiter verfolgt (gilt auch nach einem Neustart).")
+        say("TRAID: angehalten", "⏸ Autopilot angehalten. Der Bestand bleibt, keine neuen Käufe oder Verkäufe."
+            + (" Fortsetzen mit „weiter“." if cfg.mode == "paper" else " " + _resume_hint()))
+    elif cmd == "resume":
+        if cfg.mode == "paper":
+            set_paused(False)
+            engine.resume()
+            engine.emit("info", "system", f"Autopilot über {where} fortgesetzt.")
+            say("TRAID: arbeitet wieder", "▶️ Autopilot arbeitet wieder.")
+        else:
+            say("TRAID: Echtgeld", _resume_hint())
     elif cmd in ("notify_on", "notify_off"):
         cfg.notify.paused = cmd == "notify_off"    # wirkt sofort (Benachrichtigung liest dieselben Einstellungen)
         try:
@@ -132,11 +177,58 @@ def _handle(cmd: str, engine, cfg) -> None:
             save_config(fresh)
         except Exception:
             log.warning("Stummschalten nicht gespeichert", exc_info=True)
+        say("TRAID: Nachrichten", "🔕 Nachrichten sind stumm (Antworten auf Befehle kommen trotzdem). Wieder an "
+                                  "mit „laut“." if cfg.notify.paused else "🔔 Nachrichten sind wieder an.")
+    elif cmd == "kill":
+        why = f"NOTAUS über {where}"
+        for f in kill_files(engine)[:1]:              # Konto-Datei: bleibt aus, auch nach Neustarts
+            try:
+                f.write_text(why + "\n", encoding="utf-8")
+            except OSError:
+                log.warning("Not-Aus-Datei nicht geschrieben", exc_info=True)
+        engine.kill()
+        say("TRAID: NOTAUS", "🛑 NOTAUS ausgelöst: offene Aufträge werden storniert, TRAIDs eigene Bestände "
+                             "verkauft. TRAID bleibt aus, auch nach einem Neustart. Wieder freigeben am Server: "
+                             f"sudo traid-weiter {active_account() or 'konto-1'}", 5)
+    elif cmd == "status":
+        from .phone_ntfy import status_text
+        from .webapp import status_dict
+        info = status_dict(cfg, engine.snapshot(), _account(), where=f"Server {socket.gethostname()}")
+        say(f"TRAID: Stand {info.get('account', '')}".strip(), status_text(info), 2)
+    elif cmd == "help":
+        from .phone_ntfy import HELP
+        say("TRAID: Befehle", HELP, 2)
 
 
-def serve(engine, cfg, args) -> None:
-    """Rechenkern im Hintergrund, Handy-Befehle und Konto-Stand im Vordergrund – bis SIGTERM/SIGINT."""
-    commands: "queue.Queue[str]" = queue.Queue()
+def _ntfy_listener(cfg, commands: "queue.Queue", stop: threading.Event):
+    """Hintergrund: neue Nachrichten im ntfy-Thema lesen und als Befehle einreihen."""
+    from .phone_ntfy import POLL_SECONDS, NtfyCommands
+    if cfg.notify.channel != "ntfy" or not cfg.notify.ntfy_topic:
+        return None
+    listener = NtfyCommands(cfg)
+
+    def loop():
+        while not stop.wait(POLL_SECONDS):
+            for cmd, text in listener.poll():
+                commands.put(("ntfy", cmd or "help", text))
+    thread = threading.Thread(target=loop, name="traid-ntfy-befehle", daemon=True)
+    thread.start()
+    marker = app_home() / "ntfy-hilfe-gesendet"
+    if not marker.exists():                          # einmalig erklären, wie man vom Handy bedient
+        from .phone_ntfy import HELP
+        listener.reply("TRAID: vom Handy bedienen", "Schreib ein Wort in dieses Thema – " + HELP, 3)
+        try:
+            marker.write_text("ja", encoding="utf-8")
+        except OSError:
+            pass
+    print("Handy-Befehle über ntfy: aktiv (status, pause, weiter, stumm, laut, NOTAUS).", flush=True)
+    return listener
+
+
+def serve(engine, cfg, args) -> int:
+    """Rechenkern im Hintergrund, Handy-Befehle und Konto-Stand im Vordergrund – bis SIGTERM/SIGINT.
+    Rückgabe 0, nach einem Not-Aus ``STOPPED_EXIT`` (Dienst nicht neu starten)."""
+    commands: "queue.Queue" = queue.Queue()
     stop = threading.Event()
 
     def handle_signal(*_):
@@ -147,7 +239,11 @@ def serve(engine, cfg, args) -> None:
         signal.signal(signal.SIGTERM, handle_signal)    # systemd stop / Neustart des Servers
     except (AttributeError, ValueError):
         pass
+    if pause_flag().exists():
+        engine.pause()                                  # wird vor dem ersten Handelsschritt ausgeführt
+        print("Autopilot ist angehalten (Pause vom Handy) – Bestand bleibt, keine neuen Aufträge.", flush=True)
     phone = start_phone_page(engine, cfg, args, commands)
+    listener = _ntfy_listener(cfg, commands, stop)
     worker = threading.Thread(target=engine.run_live, name="traid-engine", daemon=True)
     worker.start()
     last_meta = 0.0
@@ -156,13 +252,24 @@ def serve(engine, cfg, args) -> None:
             worker.join(timeout=1.0)
             try:
                 while True:
-                    _handle(commands.get_nowait(), engine, cfg)
+                    item = commands.get_nowait()
+                    if isinstance(item, tuple):         # aus ntfy: mit Antwort
+                        _, cmd, _text = item
+                        _handle(cmd, engine, cfg, reply=listener.reply if listener else None, where="ntfy")
+                    else:
+                        _handle(item, engine, cfg)
             except queue.Empty:
                 pass
             if time.monotonic() - last_meta > 60:
                 last_meta = time.monotonic()
                 _remember(engine)
     finally:
+        stop.set()
         _remember(engine)
         if phone is not None:
             phone.stop()
+    if any(f.exists() for f in kill_files(engine)):
+        print("Not-Aus aktiv – TRAID bleibt aus, bis es freigegeben wird (Datei STOP löschen bzw. traid-weiter).",
+              flush=True)
+        return STOPPED_EXIT
+    return 0

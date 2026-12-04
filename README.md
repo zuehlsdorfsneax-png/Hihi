@@ -154,6 +154,31 @@ Was geändert wurde:
 - Beides steht im Kassenbuch. Auch das Fortsetzen nach einem Absturz rechnet es korrekt nach.
 - **Budget-Deckel bei Broker-Konten:** Das bisherige Ergebnis von TRAID wird dauerhaft gespeichert (je Broker und Konto-Art). Ein Neustart „vergisst“ also keine Verluste. Anzeigen und zurücksetzen: *Einstellungen → Echtes Geld / Broker verbinden*.
 
+### Neu in Version 3.3: Echtes Geld mit Kraken rund um die Uhr, Handy ohne VPN
+
+TRAID kann jetzt auf dem kostenlosen Google-Server **mit echtem Geld über Kraken** handeln, also Bitcoin und Ether
+rund um die Uhr. Die Anleitung steht in [docs/SERVER.md](docs/SERVER.md#echtes-geld-mit-kraken-geführt).
+
+**Einrichten:** ein Befehl in der Google Cloud Shell, danach Schritt für Schritt:
+- Schlüssel unsichtbar eingeben
+- Budget-Deckel wählen
+- Prüfung bei Kraken, ohne Kauf. Ein Schlüssel mit Auszahlrecht wird abgelehnt.
+- `ECHTGELD` eintippen
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/zuehlsdorfsneax-png/Hihi/HEAD/scripts/gcloud_echtgeld.sh | bash
+```
+
+**Handy ohne VPN:** In der App **ntfy** kommen Käufe, Verkäufe und Warnungen an. Ins selbe Thema schreibst du
+`status`, `pause`, `stumm`, `laut` oder `NOTAUS`. Echtes Geld startet aus Sicherheitsgründen nie vom Handy. Nach
+einer Pause oder einem NOTAUS gibt `sudo traid-weiter <konto>` am Server es wieder frei.
+
+**Ehrlich:**
+- Krypto schwankt stark, Verluste sind möglich, Gewinn ist nicht garantiert.
+- TRAID nutzt höchstens den Budget-Deckel.
+- Google verlangt für den kostenlosen Server eine Kreditkarte zur Bestätigung. Im Gratis-Rahmen wird nichts
+  abgebucht.
+
 ### Neu in Version 3.2: Tagesbetrieb – ohne PC, ohne Kreditkarte, ohne VPN
 
 TRAID kann jetzt in einem **privaten GitHub-Projekt** laufen, kostenlos und ohne Kreditkarte. Die Anleitung steht in

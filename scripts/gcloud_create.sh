@@ -5,7 +5,8 @@
 #
 # Legt einen e2-micro-Server an (kostenlos im Free Tier: us-central1, Debian 12, 30 GB Standard-Festplatte),
 # installiert TRAID, legt das Konto „Mein Depot“ (Clever, 10.000 € virtuell) an, startet den Dauerbetrieb und
-# richtet Handy-Nachrichten (ntfy) ein. Danach: Tailscale-Anmeldung für die Handy-Seite. Anleitung: docs/SERVER.md
+# richtet Handy-Nachrichten und -Befehle über ntfy ein (ohne VPN). Am Ende auf Wunsch: echtes Geld mit Kraken.
+# Handy-Seite über Tailscale (VPN) nur auf Wunsch: TRAID_TAILSCALE=1 vor „bash“ setzen. Anleitung: docs/SERVER.md
 set -euo pipefail
 
 # Alles in einer Funktion: bash liest bei „curl … | bash“ erst das ganze Skript, bevor etwas läuft
@@ -37,6 +38,7 @@ main() {
     gcloud compute instances create "$NAME" --zone="$ZONE" --machine-type=e2-micro \
       --image-family=debian-12 --image-project=debian-cloud \
       --boot-disk-size=30GB --boot-disk-type=pd-standard \
+      --metadata="traid-tailscale=${TRAID_TAILSCALE:-0}" \
       --metadata-from-file=startup-script="$STARTUP"
   fi
 
@@ -58,17 +60,30 @@ main() {
   echo
   echo "== TRAID läuft jetzt rund um die Uhr auf dem Server (Konto „Mein Depot“, Clever, 10.000 € virtuell)."
   if [ -n "$THEMA" ]; then
-    echo "   Handy-Nachrichten: App „ntfy“ installieren (kostenlos) → + → Thema: $THEMA"
+    echo "   Handy (ohne VPN): App „ntfy“ installieren (kostenlos) → + → Thema abonnieren: $THEMA"
+    echo "   Ins selbe Thema schreiben: status · pause · weiter · stumm · laut"
+  fi
+  if [ "${TRAID_TAILSCALE:-0}" = "1" ]; then
+    echo
+    echo "== Handy-Seite über Tailscale: gleich erscheint ein Link – im Browser öffnen und anmelden,"
+    echo "   dann auf dem Handy die App „Tailscale“ mit demselben Konto anmelden."
+    gcloud compute ssh "$NAME" </dev/null --zone "$ZONE" --quiet --command "sudo tailscale up --timeout=10m" || true
+    gcloud compute ssh "$NAME" </dev/null --zone "$ZONE" --quiet --command \
+      "for k in /home/traid/.local/share/traid/konten/*/; do sudo -u traid /home/traid/traid/.venv/bin/python -m traid --konto \$(basename \$k) handy-adresse; done" || true
   fi
   echo
-  echo "== Letzter Schritt: Handy-Seite über Tailscale (kostenlos)."
-  echo "   1. Gleich erscheint ein Link – im Browser öffnen und anmelden (z. B. mit Google oder Apple)."
-  echo "   2. Auf dem Handy die App „Tailscale“ installieren und mit DEMSELBEN Konto anmelden."
-  gcloud compute ssh "$NAME" </dev/null --zone "$ZONE" --quiet --command "sudo tailscale up --timeout=10m" || true
-  echo
-  echo "== Adresse der Handy-Seite (die Zeile mit 100.… auf dem Handy öffnen, iPhone: Teilen → Zum Home-Bildschirm):"
-  gcloud compute ssh "$NAME" --zone "$ZONE" --quiet --command \
-    "for k in /home/traid/.local/share/traid/konten/*/; do sudo -u traid /home/traid/traid/.venv/bin/python -m traid --konto \$(basename \$k) handy-adresse; done" || true
+  if [ -r /dev/tty ]; then
+    read -r -p "Jetzt auch ECHTES Geld mit Kraken einrichten (geführt, mit Prüfung)? j/N: " ECHT </dev/tty || ECHT=""
+  else
+    ECHT=""
+  fi
+  case "$ECHT" in
+    j|J|ja|Ja)
+      gcloud compute ssh "$NAME" --zone "$ZONE" -- -t \
+        "curl -fsSL $RAW/echtgeld_einrichten.sh -o /tmp/traid-echtgeld.sh && sudo bash /tmp/traid-echtgeld.sh" </dev/tty || true ;;
+    *)
+      echo "Echtes Geld später einrichten (Cloud Shell): curl -fsSL $RAW/gcloud_echtgeld.sh | bash" ;;
+  esac
   echo
   echo "Fertig. Später nachsehen: gcloud compute ssh $NAME --zone $ZONE  (dann: journalctl -u traid@konto-1 -f)"
 }

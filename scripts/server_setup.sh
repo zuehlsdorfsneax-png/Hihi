@@ -48,6 +48,9 @@ fi
 [ -x "$PY" ] || sudo -u traid python3 -m venv "$APP/.venv"
 sudo -u traid "$APP/.venv/bin/pip" install -q --upgrade pip
 sudo -u traid "$APP/.venv/bin/pip" install -q -r "$APP/requirements.txt"
+# TRAID aus jedem Ordner startbar machen (sonst findet Python das Programm nur im Programmordner)
+SITE=$(sudo -u traid "$PY" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')
+echo "$APP" > "$SITE/traid-app.pth"
 if sudo -u traid "$PY" -m traid selftest >/dev/null 2>&1; then
   echo "Selbsttest: in Ordnung"
 else
@@ -83,6 +86,9 @@ EnvironmentFile=-/etc/traid.env
 ExecStart=/home/traid/traid/.venv/bin/python -m traid --konto %i autopilot --web
 Restart=always
 RestartSec=60
+# Nicht neu starten bei Einstellungsfehler (2), fehlender ECHTGELD-Bestätigung (3) oder nach NOTAUS (4) –
+# das behebt sich nicht von selbst; „sudo traid-weiter <konto>“ gibt ein Konto nach NOTAUS wieder frei
+RestartPreventExitStatus=2 3 4
 KillSignal=SIGTERM
 TimeoutStopSec=60
 
@@ -90,6 +96,20 @@ TimeoutStopSec=60
 WantedBy=multi-user.target
 UNIT
 systemctl daemon-reload
+
+# Konto nach Pause (Handy) oder NOTAUS am Server wieder freigeben: sudo traid-weiter konto-2
+cat > /usr/local/bin/traid-weiter <<'HELPER'
+#!/bin/bash
+set -e
+K="${1:?Konto angeben, z. B.: sudo traid-weiter konto-2}"
+D="/home/traid/.local/share/traid/konten/$K"
+[ -d "$D" ] || { echo "Konto $K nicht gefunden. Vorhanden: $(ls /home/traid/.local/share/traid/konten)"; exit 1; }
+rm -f "$D/angehalten" "$D/STOP"
+systemctl restart "traid@$K"
+echo "$K arbeitet wieder (Protokoll: journalctl -u traid@$K -f)."
+[ -f /home/traid/.local/share/traid/STOP ] && echo "Achtung: Der Not-Aus für ALLE Konten ist noch aktiv: /home/traid/.local/share/traid/STOP" || true
+HELPER
+chmod 755 /usr/local/bin/traid-weiter
 
 if [ "${1:-}" = "update" ]; then
   echo "== Laufende Konten neu starten"
@@ -112,5 +132,8 @@ Nächste Schritte:
        journalctl -u traid@konto-1 -f        # zuschauen, Strg+C beendet nur das Zuschauen
   3. Adresse der Handy-Seite:
        sudo -u traid $PY -m traid --konto konto-1 handy-adresse
-     Am einfachsten und sicher: Tailscale auf Server und Handy (kostenlos), dann die Tailscale-Adresse öffnen.
+     Ohne VPN: Handy-Nachrichten und -Befehle über die App „ntfy“ (status, pause, weiter, stumm, laut, NOTAUS).
+     Mit Handy-Seite: Tailscale auf Server und Handy (kostenlos), dann die Tailscale-Adresse öffnen.
+  4. Echtes Geld mit Kraken (geführt, mit Prüfung und ECHTGELD-Bestätigung):
+       sudo bash $APP/scripts/echtgeld_einrichten.sh
 TEXT

@@ -1,9 +1,9 @@
 # TRAID rund um die Uhr – auch wenn dein PC aus ist
 
 Krypto wird auch nachts und am Wochenende gehandelt. Damit TRAID weiterarbeitet, während dein PC aus ist, läuft es
-auf einem kleinen Server im Internet. Die **Handy-Seite** (Mini-Übersicht, Autopilot anhalten, Benachrichtigungen
-an/aus) und die **Benachrichtigungen** (ntfy, Telegram, E-Mail) kommen dann vom Server. Der PC wird dafür nicht
-gebraucht.
+auf einem kleinen Server im Internet. **Nachrichten und Befehle fürs Handy** kommen über die App ntfy, ohne VPN.
+Wer mag, nutzt zusätzlich die **Handy-Seite** über Tailscale. Der PC wird dafür nicht gebraucht. Auch **echtes Geld
+mit Kraken** lässt sich so geführt einrichten.
 
 | Weg | Kosten | Aufwand | Hinweis |
 |---|---|---|---|
@@ -39,14 +39,19 @@ Du machst nur das, was niemand anderes für dich machen darf: das Konto bei Goog
    - einen kostenlosen e2-micro-Server (us-central1, Debian 12, 30 GB Standard-Festplatte)
    - TRAID in der neuesten Version
    - das Konto „Mein Depot“ (Clever, 10.000 € virtuell) mit Dauerbetrieb, auch nach jedem Neustart des Servers
-   - Handy-Nachrichten über ntfy
+   - Handy-Nachrichten **und Handy-Befehle über ntfy**, ohne VPN und ohne offenen Port am Server
 
    **Am Ende zeigt er:**
-   - das **ntfy-Thema**: in der kostenlosen App „ntfy“ unter *+* eintragen, dann kommen Käufe, Verkäufe und Warnungen aufs Handy
-   - einen **Tailscale-Link**: im Browser öffnen und anmelden, auf dem Handy die App „Tailscale“ mit demselben Konto anmelden
-   - die **Adresse der Handy-Seite** (die Zeile mit `100.…`): auf dem Handy öffnen, iPhone: *Teilen → Zum Home-Bildschirm*
+   - das **ntfy-Thema**: in der kostenlosen App „ntfy“ unter *+* eintragen. Dann kommen Käufe, Verkäufe und
+     Warnungen aufs Handy, und du kannst ins selbe Thema `status`, `pause`, `weiter`, `stumm` oder `laut` schreiben
+     (siehe [Vom Handy bedienen](#vom-handy-bedienen-ohne-vpn)).
+   - die Frage, ob du gleich **echtes Geld mit Kraken** einrichten willst (siehe
+     [Echtes Geld mit Kraken](#echtes-geld-mit-kraken-geführt)).
 
    Fragt Google beim ersten Mal nach einer SSH-Passphrase, einfach zweimal Enter drücken.
+
+   **Handy-Seite** (Mini-Webseite mit Übersicht) statt nur ntfy: Dafür braucht es Tailscale (ein VPN, kostenlos).
+   Wer das möchte, setzt vor den Befehl `TRAID_TAILSCALE=1`, also `curl … | TRAID_TAILSCALE=1 bash`.
 4. **Eigenes Depot vom PC statt „Mein Depot“** (optional):
    1. Am PC in TRAID *Konto … → Für den Server exportieren* wählen.
    2. In der Cloud Shell *⋮ → Hochladen* wählen und die Datei hochladen.
@@ -115,7 +120,8 @@ Google bietet dauerhaft kostenlos **eine e2-micro-Maschine** in den Regionen `us
    ```
 
    Zuschauen mit `journalctl -u traid@konto-1 -f` (Strg+C beendet nur das Zuschauen, nicht TRAID).
-7. **Handy-Seite über Tailscale** (kostenlos für Privatleute, keine offenen Ports, verschlüsselt):
+7. **Optional: Handy-Seite über Tailscale** (kostenlos für Privatleute, keine offenen Ports, verschlüsselt). Ohne
+   VPN reichen Nachrichten und Befehle über ntfy, siehe [Vom Handy bedienen](#vom-handy-bedienen-ohne-vpn).
    1. Auf dem Server:
 
       ```bash
@@ -167,26 +173,86 @@ Google bietet dauerhaft kostenlos **eine e2-micro-Maschine** in den Regionen `us
 
 ---
 
-## Echtes Geld auf dem Server
+## Vom Handy bedienen (ohne VPN)
 
-1. **Schlüssel hinterlegen:** `sudo nano /etc/traid.env` öffnen und eintragen. Die Datei ist nur für root lesbar und **nie** im Programmordner:
+TRAID liest auf dem Server dein ntfy-Thema mit. Ins selbe Thema schreibst du ein Wort, in der App „ntfy“ oder im
+Browser unter `https://ntfy.sh/<dein-thema>`:
 
-   ```
-   KRAKEN_KEY=dein-api-key
-   KRAKEN_SECRET=dein-private-key
-   TRAID_PIN=deine-pin
-   ```
+| Wort | Wirkung |
+|---|---|
+| `status` | TRAID schickt den Stand: Wert, plus/minus, Bestand, letzter Kauf |
+| `pause` | Autopilot anhalten. Der Bestand bleibt, keine neuen Aufträge. Das gilt auch nach einem Neustart des Servers. |
+| `weiter` | fortsetzen, **nur bei Simulation**. Echtes Geld startet nie vom Handy, sondern nur am Server mit `sudo traid-weiter <konto>`. |
+| `stumm` / `laut` | Nachrichten aus / an. Antworten auf Befehle kommen trotzdem. |
+| `NOTAUS` | **nur in Großbuchstaben:** offene Aufträge stornieren und TRAIDs eigene Bestände verkaufen. Danach bleibt TRAID aus, auch nach Neustarts, bis `sudo traid-weiter <konto>`. |
 
-   Den Kraken-Schlüssel **ohne** Auszahlungsrecht anlegen.
-2. **Dienst für dieses Konto bewusst auf echtes Geld umstellen:** `sudo systemctl edit traid@konto-3` öffnen und eintragen:
+So funktioniert es:
+- Die Antwort kommt nach höchstens etwa 20 Sekunden.
+- Nachrichten von TRAID selbst haben immer einen Titel und werden nicht als Befehl gelesen.
+- Der Themenname ist wie ein Passwort: Wer ihn kennt, kann mitlesen und diese Befehle schicken. Geld abheben oder
+  echtes Geld starten geht darüber nie.
+- Jedes Konto hat sein eigenes Thema, die Simulation und das Echtgeld-Konto also getrennt.
 
-   ```ini
-   [Service]
-   ExecStart=
-   ExecStart=/home/traid/traid/.venv/bin/python -m traid --konto %i autopilot --web --mode live --confirm-live ECHTGELD
-   ```
+---
 
-3. **Budget-Deckel und Höchstbetrag je Auftrag** gelten wie am PC. Über die Handy-Seite lässt sich echtes Geld **nur anhalten, nie starten**.
+## Echtes Geld mit Kraken (geführt)
+
+TRAID handelt dann **Bitcoin und Ether** über dein Kraken-Konto, rund um die Uhr, mit dem Krypto-Trendverfahren
+(Supertrend) ohne Hebel.
+
+**1. Kraken-Schlüssel anlegen:** auf kraken.com → *Einstellungen → API → Schlüssel erstellen*.
+- Anhaken:
+  - Guthaben abfragen (*Query Funds*)
+  - offene und geschlossene Aufträge abfragen
+  - Aufträge erstellen und ändern
+  - Aufträge stornieren
+- **Nie** anhaken: *Withdraw Funds* (Geld abheben). TRAID prüft das und startet sonst nicht.
+- Empfohlen: die IP-Sperre auf die Adresse des Servers. Das Skript zeigt sie an.
+
+**2. Einrichten:** in der Google Cloud Shell:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/zuehlsdorfsneax-png/Hihi/HEAD/scripts/gcloud_echtgeld.sh | bash
+```
+
+(Oder direkt auf dem Server: `sudo bash /home/traid/traid/scripts/echtgeld_einrichten.sh`.)
+
+Das Skript fragt Schritt für Schritt:
+1. **Schlüssel und Secret:** Die Eingabe ist unsichtbar. Gespeichert werden sie nur in `/etc/traid.env`, lesbar nur
+   für root. Nie in den Einstellungen, nie im Datenordner.
+2. **Budget-Deckel:** so viel darf TRAID höchstens nutzen, z. B. 100 €. Den Rest deines Kraken-Kontos fasst es
+   nicht an.
+3. **Höchstbetrag je Auftrag:** Standard ist das halbe Budget.
+4. **Short (j/N):** Auch auf fallende Kurse setzen, über Kraken-Margin. Das kostet Zinsen, Standard ist aus.
+5. **Prüfung bei Kraken, ohne Kauf:**
+   - Verbindung und Kontostand
+   - Auszahlrecht des Schlüssels: Bei *Withdraw* bricht das Skript ab
+   - Mindestmengen gegen dein Budget
+   - ein Testauftrag, den Kraken nur prüft und nicht ausführt
+6. **Probehandel (j/N):** kleinste Menge kaufen und gleich wieder verkaufen. Das kostet wenige Cent.
+7. **`ECHTGELD` eintippen:** Erst dann startet der Dauerbetrieb. Ohne Bestätigung wird nichts gespeichert und das
+   Konto wieder entfernt.
+
+**3. Danach:**
+- Das Echtgeld-Konto hat ein **eigenes ntfy-Thema**. Das Skript zeigt es am Ende an, in der App abonnieren.
+- Die Simulation „Mein Depot“ läuft daneben weiter. Ausschalten mit `sudo systemctl disable --now traid@konto-1`.
+
+**Sicherheit:**
+- **Starten nur am Server:** Echtes Geld startet nie von allein. Nach einem Neustart des Servers startet nur ein
+  Konto, das mit `ECHTGELD` bestätigt wurde.
+- **Vom Handy:** Mit `pause` und `NOTAUS` stoppst du TRAID. Starten geht vom Handy nie.
+- **Bei Fehlern kein Dauer-Neustart:** Bei falschen Einstellungen, fehlender Bestätigung oder nach NOTAUS startet
+  der Dienst nicht ständig neu.
+- **Ehrlich:** TRAID handelt Krypto. Das schwankt stark, Verluste sind möglich, Gewinn ist nicht garantiert. Der
+  Server steht in den USA. Falls Kraken einzelne Funktionen von dort ablehnt, z. B. Margin für Short, meldet
+  TRAID das. Dann Short ausschalten.
+
+**Von Hand** (für Fortgeschrittene, statt des Skripts):
+- `konto-neu "Kraken echt" --echtgeld kraken --budget 100 --ntfy`
+- Schlüssel als `KRAKEN_KEY=…` und `KRAKEN_SECRET=…` in `/etc/traid.env` eintragen
+- `--konto konto-2 echtgeld-pruefen`
+- `sudo systemctl edit traid@konto-2` mit `ExecStart=` und `ExecStart=… -m traid --konto %i autopilot --mode live
+  --confirm-live ECHTGELD`
 
 ## Im Alltag
 
@@ -198,7 +264,8 @@ Google bietet dauerhaft kostenlos **eine e2-micro-Maschine** in den Regionen `us
 | Handy-Adresse | `sudo -u traid /home/traid/traid/.venv/bin/python -m traid --konto konto-1 handy-adresse` |
 | Neue TRAID-Version | `sudo bash setup.sh update` (startet laufende Konten neu, Depots laufen weiter) |
 | Sicherung herunterladen | `sudo -u traid … -m traid --konto konto-1 konto-export --ziel /tmp/konto-1.zip`, dann im SSH-Fenster *Datei herunterladen* |
-| Not-Aus | `sudo -u traid touch /home/traid/.local/share/traid/STOP` (alle Konten) |
+| Not-Aus | vom Handy `NOTAUS` ins ntfy-Thema (ein Konto) oder `sudo -u traid touch /home/traid/.local/share/traid/STOP` (alle Konten) |
+| Nach Pause oder NOTAUS wieder freigeben | `sudo traid-weiter konto-2` |
 
 Datenordner auf dem Server: `/home/traid/.local/share/traid/konten/<Kennung>/` mit Einstellungen, Kassenbuch, Berichten und täglichen Sicherungen. Bei einem Neustart des Servers beendet sich TRAID sauber und macht danach von selbst weiter.
 

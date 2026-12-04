@@ -32,6 +32,8 @@ def connection_hint(error: str, cfg: AppConfig) -> str:
                 "Gateway Demo 4002 / echt 4001.")
     if "paper" in text or "echtgeld" in text:
         return "Konto-Art passt nicht zum Modus – Demokonto mit Demo-Port, echtes Konto mit Live-Port verbinden."
+    if "base64" in text:
+        return "Der Private Key (Secret) ist unvollständig – bei Kraken komplett kopieren (endet oft auf „==“)."
     if any(k in text for k in ("401", "403", "verweigert", "schlüssel")):
         return "API-Schlüssel fehlen oder gehören zur anderen Konto-Art (Paper-Schlüssel ≠ Live-Schlüssel)."
     return "Einstellungen prüfen und erneut testen. Details stehen im Protokoll."
