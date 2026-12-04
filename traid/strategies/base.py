@@ -42,6 +42,8 @@ class Signal:
     reason: str = ""
     #: optional: Portfolio-Gewicht (Anteil am Depotwert). None = gleiches Gewicht je Symbol.
     weight: float | None = None
+    #: sicherer Baustein (Geldmarkt/Anleihen/Gold): die Selbstkontrolle verkleinert ihn nicht
+    safe: bool = False
 
 
 @dataclass(frozen=True)

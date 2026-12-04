@@ -33,6 +33,7 @@ DATA_LABELS = {"yahoo": "Yahoo Finance (kostenlos, inoffiziell)", "alpaca": "Alp
 
 
 CHURCH = {0.0: "keine", 0.08: "8 % (Bayern, Baden-Württ.)", 0.09: "9 % (andere Länder)"}
+DENSITY_LABELS = {"auto": "Automatisch", "kompakt": "Kompakt", "normal": "Normal"}
 NOTIFY_LABELS = {"": "Aus", "ntfy": "ntfy (App, ohne Konto)", "telegram": "Telegram-Bot", "email": "E-Mail"}
 
 
@@ -142,7 +143,7 @@ class StrategyView(View):
         self.table = Table(res, [("name", "Strategie", 150, "w"), ("end", "Endwert", 90, "e"),
                                  ("ret", "Rendite", 66, "e"), ("dd", "Rückgang", 76, "e"),
                                  ("sharpe", "Sharpe", 58, "e"), ("trades", "Trades", 56, "e"),
-                                 ("win", "Treffer", 60, "e"), ("fees", "Kosten", 72, "e")], height=4)
+                                 ("win", "Treffer", 60, "e"), ("fees", "Kosten", 72, "e")], height=4, name="backtest")
         self.table.pack(fill="x", pady=(6, 0))
         # Hinweis zuerst unten festmachen, damit er bei kleinen Fenstern nicht abgeschnitten wird
         self.note = ttk.Label(right, style="MutedBg.TLabel", wraplength=560, justify="left", text=(
@@ -392,6 +393,8 @@ class SettingsView(View):
         self.cash_hint = ttk.Label(fr, text="", style="Muted.TLabel", wraplength=260)
         self.cash_hint.grid(row=row, column=2, sticky="w", padx=(10, 0))
         combo(f, fr, "theme", "Darstellung", ["Hell", "Dunkel"], width=10)
+        combo(f, fr, "density", "Dichte", list(DENSITY_LABELS.values()), "Kompakt: kleinere Zeilen und Abstände – "
+              "gut für Laptops; Automatisch wählt nach Fenstergröße", width=24)
 
         f, fr = section("Markt und Daten", "experte")
         f.full(ttk.Label(fr, style="Muted.TLabel", wraplength=760, justify="left", text=(
@@ -675,6 +678,7 @@ class SettingsView(View):
         for k in RISK_FLAGS:
             setattr(ap, k, bool(self.v[f"flag_{k}"].get()))
         ap.risk_share = self._share_value()
+        ap.profile = 4 if self.v["ap_max"].get() else 3 if self.v["ap_turbo"].get() else 1
         level, word = risk_level(ap)
         if self.v["ap_turbo"].get():
             word += " · Turbo"
@@ -682,6 +686,11 @@ class SettingsView(View):
             word += " · Maximal"
         if ap.risk_share < 0.99:
             word += f" · nur {fmt_pct(ap.risk_share, digits=0)} im Risiko"
+        from ..config import preset_sleeves
+        sleeves = preset_sleeves(ap)
+        if sleeves:
+            word += " · Bausteine: " + " + ".join(f"{share * 100:.0f} % {RISK_PRESETS[k]['name'].split(' (')[0]}"
+                                                  for k, share in sleeves)
         self.risk_label.configure(text=f"Risikostufe {level} von 5 · {word}")
 
     def on_show(self):
@@ -836,6 +845,7 @@ class SettingsView(View):
         v["currency"].set(c.currency)
         v["fees"].set(FEE_PROFILES[c.fee_profile].name)
         v["theme"].set("Dunkel" if c.theme == "dark" else "Hell")
+        v["density"].set(DENSITY_LABELS.get(getattr(c, "ui_density", "auto"), DENSITY_LABELS["auto"]))
         strategies = available()
         cls = strategies.get(c.strategy.name) or next(iter(strategies.values()))
         v["strategy"].set(cls.title)
@@ -994,6 +1004,7 @@ class SettingsView(View):
         c.currency = v["currency"].get()
         c.fee_profile = next(k for k, p in FEE_PROFILES.items() if p.name == v["fees"].get())
         c.theme = "dark" if v["theme"].get() == "Dunkel" else "light"
+        c.ui_density = _inv(DENSITY_LABELS, v["density"].get()) if v["density"].get() else "auto"
         c.strategy.name = next(k for k, cl in available().items() if cl.title == v["strategy"].get())
         c.strategy.params = self.param_editor.values()
         t = c.trading

@@ -97,6 +97,25 @@ def event_sentences(snap, limit: int = 5) -> list[tuple[str, str]]:
     return out
 
 
+def sleeve_line(snap, cfg) -> str:
+    """Bausteine (z. B. Clever 3.0): wie viel gerade in welchem Teil steckt – „Maximal-Regel 3.120 € (Ziel 30 %) ·
+    Nur sehr sicher 6.540 € (Ziel 70 %) · Bargeld 340 €“. Leer, wenn die Stufe keine Bausteine hat."""
+    from ..config import effective_config
+    if snap is None or cfg is None:
+        return ""
+    eff = effective_config(cfg)
+    if eff.strategy.name != "bausteine":
+        return ""
+    ccy = snap.account.currency
+    parts = []
+    for sl in eff.strategy.params["sleeves"]:
+        value = sum((p.qty * p.last_price for s, p in snap.account.positions.items() if s in sl["symbols"]),
+                    Decimal(0))
+        parts.append(f"{sl['name']} {fmt_money(value, ccy)} (Ziel {float(sl['share']) * 100:.0f} %)")
+    parts.append(f"Bargeld {fmt_money(snap.account.cash, ccy)}")
+    return "Bausteine: " + "  ·  ".join(parts)
+
+
 def status_sentence(snap, running: bool) -> tuple[str, str]:
     if snap is None:
         if running:
@@ -149,6 +168,8 @@ class SimpleOverview(ttk.Frame):
         self.have = ttk.Frame(body, style="Panel.TFrame", padding=(L, M))
         self.have.pack(fill="x", pady=(M, 0))
         ttk.Label(self.have, text="Was du hast", style="H2.TLabel").pack(anchor="w")
+        self.sleeves = ttk.Label(self.have, text="", style="Muted.TLabel", wraplength=900, justify="left")
+        self.sleeves.pack(anchor="w")
         self.have_rows = tk.Frame(self.have)
         self.have_rows.pack(fill="x", pady=(S, 0))
 
@@ -212,6 +233,7 @@ class SimpleOverview(ttk.Frame):
         self.l_recent.configure(text=lines["recent"] if not loading else "")
         from .components import holding_rows
         rows = holding_rows(snap, ctl.quotes_for_display(snap))
+        self.sleeves.configure(text=sleeve_line(snap, ctl.cfg))
         self._rows(holding_lines(snap, rows), event_sentences(snap))
 
     def _rows(self, holdings: list[dict], events: list[tuple[str, str]]) -> None:

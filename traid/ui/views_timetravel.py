@@ -79,18 +79,23 @@ class TimeTravelView(View):
         speed = ttk.Combobox(row2, textvariable=self.v_speed, values=list(SPEEDS), state="readonly", width=24)
         speed.pack(side="left", padx=(6, 16))
         speed.bind("<<ComboboxSelected>>", lambda e: self._speed())
-        self.btn_start = ttk.Button(row2, text="Zeitreise starten", style="Accent.TButton", command=self._start)
+        # Zeile 3: Knöpfe (eigene Zeile – passt auch auf 1366 Pixel Breite)
+        actions = ttk.Frame(ctl, style="Inner.TFrame")
+        actions.pack(fill="x", pady=(10, 0))
+        self.btn_start = ttk.Button(actions, text="Zeitreise starten", style="Accent.TButton", command=self._start)
         self.btn_start.pack(side="left")
-        self.btn_pause = ttk.Button(row2, text="Pause", command=self._pause)
+        self.btn_pause = ttk.Button(actions, text="Pause", command=self._pause)
         self.btn_pause.pack(side="left", padx=(8, 0))
-        self.btn_stop = ttk.Button(row2, text="Stopp", command=self._stop)
+        self.btn_stop = ttk.Button(actions, text="Stopp", command=self._stop)
         self.btn_stop.pack(side="left", padx=(8, 0))
-        self.btn_report = ttk.Button(row2, text="Bericht zum Weitergeben", command=self._report)
+        self.btn_batch = ttk.Button(actions, text="5 Durchläufe vergleichen", command=self._batch_start)
+        self.btn_batch.pack(side="left", padx=(24, 0))
+        self.btn_report = ttk.Button(actions, text="Bericht zum Weitergeben", command=self._report)
         self.btn_report.pack(side="left", padx=(8, 0))
         self.btn_report.state(["disabled"])
-        # Zeile 3: Zufall wie im echten Leben, mehrere Durchläufe vergleichen
+        # Zeile 4: Zufall wie im echten Leben
         row3 = ttk.Frame(ctl, style="Inner.TFrame")
-        row3.pack(fill="x", pady=(10, 0))
+        row3.pack(fill="x", pady=(8, 0))
         self.v_real = tk.BooleanVar(value=True)
         real = ttk.Checkbutton(row3, text="Wie im echten Leben (kleiner Zufall – jeder Durchlauf etwas anders)",
                                variable=self.v_real)
@@ -99,8 +104,6 @@ class TimeTravelView(View):
                       "echten Betrieb. Die Kurse der Vergangenheit und die Regeln bleiben exakt gleich, deshalb "
                       "unterscheiden sich die Ergebnisse meist nur wenig.\nAus: exakte Wiederholung – gleiche "
                       "Einstellungen ergeben immer genau denselben Betrag.", lambda: self.app.pal)
-        self.btn_batch = ttk.Button(row3, text="5 Durchläufe vergleichen", command=self._batch_start)
-        self.btn_batch.pack(side="left", padx=(16, 0))
         self.runs_label = ttk.Label(ctl, text="", style="Muted.TLabel", wraplength=1000, justify="left")
         self.runs_label.pack(anchor="w", pady=(6, 0))
         self.runs: list[dict] = []                 # beendete Durchläufe (nur in diesem Fenster)
@@ -149,20 +152,40 @@ class TimeTravelView(View):
         # ---------------------------------------------------------------- Kurve und Käufe/Verkäufe
         mid = ttk.Frame(body)
         mid.pack(fill="both", expand=True, pady=(12, 0))
+        self.mid = mid
         left = ttk.Frame(mid, style="Panel.TFrame", padding=10)
         left.pack(side="left", fill="both", expand=True)
+        self.chart_panel = left
         ttk.Label(left, text="Depot gegen „einfach halten“", style="H2.TLabel").pack(anchor="w")
         self.chart = EquityChart(left, pal, height=2.4,
                                  empty_text="Startdatum wählen und „Zeitreise starten“ drücken")
         self.chart.pack(fill="both", expand=True)
         feed = ttk.Frame(mid, style="Panel.TFrame", padding=10)
         feed.pack(side="left", fill="both", padx=(12, 0))
+        self.feed_panel = feed
+        self._stacked = False
+        mid.bind("<Configure>", self._on_mid_width, add="+")
         ttk.Label(feed, text="Käufe und Verkäufe", style="H2.TLabel").pack(anchor="w")
         self.feed = TradeList(feed, pal, "Noch keine – TRAID wartet auf ein Signal.", width=px(420),
                               height=px(220))
         self.feed.pack(fill="both", expand=True, pady=(6, 0))
         self._fast = False
         self._update_buttons()
+
+    def _on_mid_width(self, event) -> None:
+        """Schmales Fenster: Käufe/Verkäufe unter die Kurve statt daneben (sonst werden Namen abgeschnitten)."""
+        stacked = event.width < px(1050)
+        if stacked == self._stacked:
+            return
+        self._stacked = stacked
+        self.chart_panel.pack_forget()
+        self.feed_panel.pack_forget()
+        if stacked:
+            self.chart_panel.pack(side="top", fill="both", expand=True)
+            self.feed_panel.pack(side="top", fill="x", pady=(12, 0))
+        else:
+            self.chart_panel.pack(side="left", fill="both", expand=True)
+            self.feed_panel.pack(side="left", fill="both", padx=(12, 0))
 
     # ------------------------------------------------------------------ Steuerung
     def _start(self, batch: bool = False):
@@ -370,8 +393,8 @@ class TimeTravelView(View):
         bench = float(tt.benchmark[-1][1]) if tt.benchmark else None
         if bench is not None:
             diff = float(a.equity) - bench
-            self.c_bench.set(fmt_money(bench, a.currency), f"TRAID {'vorn' if diff >= 0 else 'hinten'}: "
-                                                           f"{fmt_money(diff, a.currency, True)}")
+            self.c_bench.set(fmt_money(bench, a.currency), f"{fmt_money(diff, a.currency, True)} "
+                                                           f"{'vorn' if diff >= 0 else 'hinten'}")
         curve = [float(v) for _, v in snap.equity_curve] or [cash0]
         peak, dd = curve[0], 0.0
         for v in curve:

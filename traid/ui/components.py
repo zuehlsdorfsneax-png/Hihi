@@ -225,12 +225,36 @@ class HoldingsTable(tk.Frame):
         self.columnconfigure(0, weight=3)
         for i in range(1, len(COLUMNS)):
             self.columnconfigure(i, weight=1)
+        self._narrow = False
         self._header()
+        self.bind("<Configure>", self._on_width, add="+")
+
+    #: Spalten, die bei schmaler Tabelle wegfallen (Einstand, Heute, Anteil) – Name, Status, Kurs, Wert, Gewinn bleiben
+    OPTIONAL = (3, 5, 8)
+
+    def _on_width(self, event) -> None:
+        if event.widget is not self:
+            return
+        narrow = event.width < px(860)
+        if narrow != self._narrow:
+            self._narrow = narrow
+            self._apply_narrow()
+
+    def _apply_narrow(self) -> None:
+        for w in self.winfo_children():
+            if getattr(w, "_optional", False):
+                w.grid_remove() if self._narrow else w.grid()
+        for col in self.OPTIONAL:
+            self.columnconfigure(col, weight=0 if self._narrow else 1, minsize=0)
 
     def _header(self) -> None:
         for i, (title, width, anchor) in enumerate(COLUMNS):
-            tk.Label(self, text=title, bg=self.pal["panel"], fg=self.pal["muted"], font=type_font("caption"),
-                     anchor=anchor, width=width).grid(row=0, column=i, sticky="ew", padx=XS, pady=(0, XS))
+            lbl = tk.Label(self, text=title, bg=self.pal["panel"], fg=self.pal["muted"], font=type_font("caption"),
+                           anchor=anchor, width=width)
+            lbl.grid(row=0, column=i, sticky="ew", padx=XS, pady=(0, XS))
+            lbl._optional = i in self.OPTIONAL
+        if getattr(self, "_narrow", False):
+            self._apply_narrow()
 
     def set_palette(self, pal: dict) -> None:
         self.pal = pal
@@ -258,6 +282,8 @@ class HoldingsTable(tk.Frame):
                                                                 padx=4, pady=6)
             for n, r in enumerate(rows, start=1):
                 self._rows[r["symbol"]] = self._make_row(n, r)
+            if self._narrow:
+                self._apply_narrow()
         for r in rows:
             self._fill(self._rows[r["symbol"]], r, currency)
 
@@ -280,9 +306,11 @@ class HoldingsTable(tk.Frame):
             lbl = tk.Label(self, bg=bg, fg=self.pal["fg"], font=type_font("body_strong" if key in ("price", "value")
                                                                              else "body"), anchor="e")
             lbl.grid(row=n, column=col, sticky="nsew", ipadx=6)
+            lbl._optional = col in self.OPTIONAL
             cells[key] = lbl
         share = tk.Canvas(self, bg=bg, height=18, width=80, highlightthickness=0)
         share.grid(row=n, column=8, sticky="nsew", padx=(6, 4))
+        share._optional = True
         share.share_value = 0.0
         share.bind("<Configure>", lambda e, cv=share: self._draw_share(cv))   # nach jeder Größenänderung neu
         cells["share"] = share
@@ -450,6 +478,14 @@ class NavItem(tk.Frame):
             self.label.pack(side="left", fill="x", expand=True, padx=(M, S), pady=S)
             if hasattr(self, "_tip"):
                 self._tip.text = ""
+
+    def set_dense(self, dense: bool) -> None:
+        """Kompakte Darstellung: niedrigere Zeilen, damit alle Einträge auch auf 768 Pixel Höhe passen."""
+        pad = XS if dense else S
+        if self.label.winfo_manager():
+            self.label.pack_configure(pady=pad)
+        else:
+            self.icon.pack_configure(pady=pad)
 
     def set_selected(self, selected: bool) -> None:
         if selected != self.selected:

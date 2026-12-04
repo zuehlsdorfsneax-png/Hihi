@@ -1250,7 +1250,7 @@ class TradingEngine:
         return active
 
     def _self_check(self, signal: Signal, ts: datetime) -> Signal:
-        if not signal.target or not self.self_check_active(ts):
+        if not signal.target or getattr(signal, "safe", False) or not self.self_check_active(ts):
             return signal
         from dataclasses import replace
         f = float(getattr(self.cfg.trading, "self_check_factor", 0.5))

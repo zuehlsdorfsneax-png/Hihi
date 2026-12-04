@@ -128,7 +128,10 @@ def equity_brake(strat, eng_ref: dict, days: int = 120, factor: float = 0.5):
     return strat
 
 
-def run_case(preset: str, bars: dict[str, list[Bar]], market: str, spec_over: dict, m0: datetime | None = None) -> dict:
+def run_case(preset: str, bars: dict[str, list[Bar]], market: str, spec_over: dict, m0: datetime | None = None,
+             safe_bars: dict[str, list[Bar]] | None = None) -> dict:
+    """Ein Lauf. ``bars`` = riskante Werte; ``safe_bars`` = sichere Werte (nur für Stufen aus Bausteinen: der
+    sichere Baustein bekommt diese, die anderen Bausteine die riskanten Werte)."""
     c = AppConfig(mode="backtest", starting_cash=10000.0, fee_profile="trade_republic", market=market,
                   interval="1d")
     apply_risk_preset(c.autopilot, preset)
@@ -172,7 +175,26 @@ def run_case(preset: str, bars: dict[str, list[Bar]], market: str, spec_over: di
     eqb = over.pop("eqb", None)
     if "ss" in over:
         params["short_size"] = over.pop("ss")
-    if eff.strategy.name != "supertrend":
+    st_keys = ("long_mom", "ens", "vol_target", "atr", "mult", "fng_boost", "adx_min", "cooldown", "short_size")
+    if eff.strategy.name == "bausteine":
+        # Bausteine: riskante Bausteine bekommen die Werte des Korbs, der sichere die sicheren Werte; Overlays der
+        # Trendregel wirken auf die riskanten Bausteine
+        st_over = {k: v for k, v in params.items() if k in st_keys}
+        sleeves = []
+        for sl in params["sleeves"]:
+            sl = dict(sl)
+            if sl.get("safe"):
+                sl["symbols"] = list(safe_bars or {})
+            else:
+                sl["symbols"] = list(bars)
+                if sl["strategy"] == "supertrend":
+                    sl["params"] = {**sl["params"], **{k: v for k, v in st_over.items()
+                                                       if v != eff.strategy.params.get(k)}}
+            sleeves.append(sl)
+        params = {"sleeves": sleeves, "leverage": params["leverage"]}
+        bars = {**bars, **(safe_bars or {})}
+        eff.symbols = list(bars)
+    elif eff.strategy.name != "supertrend":
         params = {k: v for k, v in params.items() if k in ("profile", "aggressive")}
     strat = create_strategy(eff.strategy.name, params)
     if brake:
@@ -198,6 +220,9 @@ def run_case(preset: str, bars: dict[str, list[Bar]], market: str, spec_over: di
 
 
 # ====================================================================== Teil 1: echte, nie benutzte Daten
+#: sichere Werte je echtem Zeitraum für Stufen aus Bausteinen (leer = der sichere Teil bleibt Bargeld)
+SAFE_REAL = {"Finanzkrise 07-09": ["IEF", "GLD"], "Schwellenl.+Immob. 05-17": ["IEF", "GLD"],
+             "Solana statt BTC/ETH": ["XEON.DE", "EUNH.DE", "4GLD.DE"], "Gold+Rohstoffe 06-17": ["IEF"]}
 REAL = [  # (Name, Symbole, Markt, Start, Ende) – keine dieser Zeiten/Körbe wurde zum Einstellen benutzt
     ("Dotcom 00-03 QQQ+IWM", ["QQQ", "IWM"], "NYSE", "2000-01-03", "2003-12-31"),
     ("Dotcom 00-03 QQQ+SPY+TLT", ["QQQ", "SPY", "TLT"], "NYSE", "2000-01-03", "2003-12-31"),
@@ -239,6 +264,7 @@ def synth(scenario: str, seed: int) -> tuple[dict[str, list[Bar]], str]:
         "Plötzlich wild": [(700, 0.0, 0.80)],
         "Krypto-Winter": [("cryptowinter", 600)],
         "Datenfehler": [(500, 0.08, 0.18)],
+        "Alles fällt": [(365, -0.30, 0.25), (300, 0.0, 0.20)],
     }[scenario]
     steps = []                                  # (Drift p. a., Vol p. a., Sprung, Rückkehr zum Mittel)
     for part in normal + seg:
@@ -291,11 +317,41 @@ def synth(scenario: str, seed: int) -> tuple[dict[str, list[Bar]], str]:
             kd = D(str(k))
             out[s][i] = Bar(s, b.ts, b.open, b.high * kd if k > 1 else b.high, b.low * kd if k < 1 else b.low,
                             b.close * D(str(k)), b.volume, True)
-    return out, "24/7", start + timedelta(days=400)        # gewertet ab Ende des ruhigen Vorlaufs
+    safe = synth_safe(scenario, rng, n, start)
+    return out, "24/7", start + timedelta(days=400), safe      # gewertet ab Ende des ruhigen Vorlaufs
+
+
+def synth_safe(scenario: str, rng, n: int, start: datetime) -> dict[str, list[Bar]]:
+    """Sichere Werte (Werktage): Geldmarkt, Anleihen, Gold. Anleihen laufen je Lauf mal gegen, mal mit dem Markt;
+    bei „Alles fällt“ fallen Anleihen ein Jahr lang mit (wie 2022)."""
+    params = {"KUNSTGELD.DE": (0.02, 0.005, 0.0), "KUNSTANL.DE": (0.02, 0.06, rng.uniform(-0.4, 0.3)),
+              "KUNSTGOLD.DE": (0.04, 0.15, rng.uniform(-0.1, 0.2))}
+    out = {s: [] for s in params}
+    logp = {s: math.log(100.0) for s in params}
+    dt = 1 / 365
+    for i in range(n):
+        day = start + timedelta(days=i)
+        crash = scenario == "Alles fällt" and 400 <= i < 765
+        f = rng.standard_normal()
+        for s, (mu, vol, rho) in params.items():
+            if crash:
+                mu, vol = {"KUNSTGELD.DE": (0.005, 0.005), "KUNSTANL.DE": (-0.15, 0.08),
+                           "KUNSTGOLD.DE": (0.0, 0.18)}[s]
+                rho = 0.5 if s == "KUNSTANL.DE" else rho
+            eps = rho * f + math.sqrt(max(1 - rho * rho, 0.0)) * rng.standard_normal()
+            prev = logp[s]
+            logp[s] += (mu - 0.5 * vol * vol) * dt + vol * math.sqrt(dt) * eps
+            if day.weekday() >= 5:
+                continue
+            o, c = math.exp(prev), math.exp(logp[s])
+            hi, lo = max(o, c) * 1.001, min(o, c) * 0.999
+            out[s].append(Bar(s, day.replace(hour=8), D(f"{o:.4f}"), D(f"{hi:.4f}"), D(f"{lo:.4f}"),
+                              D(f"{c:.4f}"), D(1000), True))
+    return out
 
 
 SCENARIOS = ["Normale Zukunft", "Absturz über Nacht", "Langer Bärenmarkt", "Zickzack ohne Trend", "Blase und Platzen",
-             "Plötzlich wild", "Krypto-Winter", "Datenfehler"]
+             "Plötzlich wild", "Krypto-Winter", "Datenfehler", "Alles fällt"]
 
 
 # ====================================================================== Ausgabe
@@ -312,6 +368,7 @@ def main():
         for name, syms, market, a, b in REAL:
             try:
                 bars = load_real(syms, market, a, b)
+                safe = load_real(SAFE_REAL[name], market, a, b) if name in SAFE_REAL else None
             except FileNotFoundError as exc:
                 print(f"{name:26} fehlt: {exc}")
                 continue
@@ -319,7 +376,7 @@ def main():
             for preset, spec in cases:
                 head, over = parse(spec)
                 r = run_case(preset, bars, "24/7" if any("-" in s for s in syms) else market, over,
-                             datetime.fromisoformat(a).replace(tzinfo=UTC))
+                             datetime.fromisoformat(a).replace(tzinfo=UTC), safe)
                 agg[(preset, spec)].append(r)
                 cells.append(f"{pct(r['cagr'])} DD{r['dd'] * 100:3.0f}")
             print(f"{name:26} " + " | ".join(f"{c:16}" for c in cells), flush=True)
@@ -336,7 +393,7 @@ def main():
             runs = [synth(sc, k) for k in range(SEEDS)]
             for preset, spec in cases:
                 head, over = parse(spec)
-                rs = [run_case(preset, bars, market, over, m0) for bars, market, m0 in runs]
+                rs = [run_case(preset, bars, market, over, m0, safe) for bars, market, m0, safe in runs]
                 summary[(preset, spec)] += rs
                 rets = np.array([r["ret"] for r in rs])
                 dds = np.array([r["dd"] for r in rs])
@@ -355,10 +412,11 @@ def main():
                ("Max2 18-21", ["SXRV.DE", "BTC-EUR", "ETH-EUR"], "24/7", "2018-01-02", "2021-12-31")]
         for name, syms, market, a, b in own:
             bars = load_real(syms, market, a, b)
+            safe = load_real(["XEON.DE", "EUNH.DE", "4GLD.DE"], market, a, b)
             cells = []
             for preset, spec in cases:
                 _, over = parse(spec)
-                r = run_case(preset, bars, market, over, datetime.fromisoformat(a).replace(tzinfo=UTC))
+                r = run_case(preset, bars, market, over, datetime.fromisoformat(a).replace(tzinfo=UTC), safe)
                 cells.append(f"{pct(r['cagr'])} DD{r['dd'] * 100:3.0f}")
             print(f"{name:26} " + " | ".join(f"{c:16}" for c in cells), flush=True)
     if "wackeln" in PARTS:
@@ -370,11 +428,12 @@ def main():
             _, over0 = parse(spec)
             for name, syms, market, a, b in base:
                 bars = load_real(syms, market, a, b)
+                safe = load_real(["XEON.DE", "EUNH.DE", "4GLD.DE"], market, a, b)
                 row = []
                 for v in variants:
                     over = dict(over0)
                     over.update(parse("x|" + v)[1] if v else {})
-                    r = run_case(preset, bars, market, over, datetime.fromisoformat(a).replace(tzinfo=UTC))
+                    r = run_case(preset, bars, market, over, datetime.fromisoformat(a).replace(tzinfo=UTC), safe)
                     row.append(f"{v or 'Standard'}: {pct(r['cagr'])} DD{r['dd'] * 100:3.0f}")
                 print(f"{preset+' '+spec:22} {name:14} " + " · ".join(row), flush=True)
 

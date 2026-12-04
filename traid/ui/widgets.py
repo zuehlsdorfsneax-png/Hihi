@@ -30,17 +30,51 @@ class Card(ttk.Frame):
             self.sub.configure(text=sub)
 
 
-class Table(ttk.Frame):
-    """Treeview mit Scrollbalken, Sortierung per Klick auf die Spaltenüberschrift."""
+def _table_prefs_path():
+    from ..config import base_home
+    return base_home() / "tabellen.json"
 
-    def __init__(self, parent, columns: list[tuple[str, str, int, str]], height: int = 12):
+
+def load_table_prefs() -> dict:
+    import json
+    try:
+        return json.loads(_table_prefs_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def save_table_prefs(prefs: dict) -> None:
+    import json
+    try:
+        path = _table_prefs_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(prefs, ensure_ascii=False, indent=1), encoding="utf-8")
+    except OSError:
+        pass
+
+
+class Table(ttk.Frame):
+    """Treeview mit Scrollbalken, Sortierung per Klick auf die Spaltenüberschrift.
+
+    Version 3.0: Spaltenbreite nach Inhalt (keine breiten Leerräume, nichts abgeschnitten), nur die letzte Textspalte
+    nimmt den freien Platz. Rechtsklick auf die Überschrift: Spalten ein-/ausblenden – gemerkt je Tabelle (``name``)."""
+
+    def __init__(self, parent, columns: list[tuple[str, str, int, str]], height: int = 12, name: str | None = None):
         super().__init__(parent, style="Inner.TFrame")
         self.keys = [c[0] for c in columns]
+        self.titles = {c[0]: c[1] for c in columns}
+        self.anchors = {c[0]: c[3] for c in columns}
+        self.base_width = {c[0]: c[2] for c in columns}
+        self.name = name
         self.tree = ttk.Treeview(self, columns=self.keys, show="headings", height=height, selectmode="browse")
         for key, title, width, anchor in columns:
             self.tree.heading(key, text=title, anchor=anchor, command=lambda k=key: self._sort(k))
-            # Textspalten nehmen den freien Platz; Zahlenspalten behalten ihre Breite (Köpfe nicht abgeschnitten)
-            self.tree.column(key, width=width, minwidth=min(width, 60), anchor=anchor, stretch=anchor == "w")
+            self.tree.column(key, width=width, minwidth=40, anchor=anchor, stretch=False)
+        self.hidden: set[str] = set(load_table_prefs().get(name, {}).get("hidden", [])) if name else set()
+        self.hidden &= set(self.keys[1:])                     # die erste Spalte bleibt immer sichtbar
+        self._apply_columns()
+        for seq in ("<Button-3>", "<Button-2>"):
+            self.tree.bind(seq, self._menu, add="+")
         vsb = ttk.Scrollbar(self, orient="vertical", command=self.tree.yview)
         # waagrecht nur bei Bedarf (schmales Fenster): Spalten werden nicht abgeschnitten, sondern seitlich gerollt
         self.hsb = ttk.Scrollbar(self, orient="horizontal", command=self.tree.xview)
@@ -60,10 +94,76 @@ class Table(ttk.Frame):
         elif not need and self.hsb.winfo_manager():
             self.hsb.grid_remove()
 
+    # ------------------------------------------------------------------ Spalten (3.0)
+    def _visible(self) -> list[str]:
+        return [k for k in self.keys if k not in self.hidden]
+
+    def _apply_columns(self) -> None:
+        self.tree.configure(displaycolumns=self._visible())
+        self.autofit()
+
+    def autofit(self) -> None:
+        """Spaltenbreite nach Überschrift und Inhalt (erste 300 Zeilen); die letzte Textspalte füllt den Rest."""
+        import tkinter.font as tkfont
+        style = ttk.Style(self)
+        try:
+            body = tkfont.Font(font=style.lookup("Treeview", "font") or "TkDefaultFont")
+            head = tkfont.Font(font=style.lookup("Treeview.Heading", "font") or "TkDefaultFont")
+        except tk.TclError:
+            return
+        rows = [self.tree.item(i, "values") for i in self.tree.get_children("")[:300]]
+        visible = self._visible()
+        for key in visible:
+            idx = self.keys.index(key)
+            need = head.measure(self.titles[key]) + 28
+            for values in rows:
+                if idx < len(values):
+                    need = max(need, body.measure(str(values[idx])) + 20)
+            if not rows:
+                need = max(need, min(self.base_width[key], 160))
+            self.tree.column(key, width=min(need, 460), stretch=False)
+        stretch = next((k for k in reversed(visible) if self.anchors[k] == "w"), visible[-1] if visible else None)
+        if stretch is not None:
+            self.tree.column(stretch, stretch=True)
+
+    def _menu(self, event) -> None:
+        if self.tree.identify_region(event.x, event.y) not in ("heading", "separator", "cell", "nothing"):
+            return
+        menu = tk.Menu(self, tearoff=0)
+        for key in self.keys[1:]:
+            var = tk.BooleanVar(value=key not in self.hidden)
+            menu.add_checkbutton(label=self.titles[key], variable=var, command=lambda k=key: self.toggle_column(k))
+            menu._vars = getattr(menu, "_vars", []) + [var]
+        menu.add_separator()
+        menu.add_command(label="Alle Spalten zeigen", command=self.show_all_columns)
+        menu.add_command(label="Spaltenbreite anpassen", command=self.autofit)
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
+
+    def toggle_column(self, key: str) -> None:
+        if key == self.keys[0]:
+            return
+        self.hidden ^= {key}
+        self._save_columns()
+
+    def show_all_columns(self) -> None:
+        self.hidden.clear()
+        self._save_columns()
+
+    def _save_columns(self) -> None:
+        self._apply_columns()
+        if self.name:
+            prefs = load_table_prefs()
+            prefs.setdefault(self.name, {})["hidden"] = sorted(self.hidden)
+            save_table_prefs(prefs)
+
     def set_rows(self, rows: list[tuple], tags: list[str] | None = None, iids: list[str] | None = None) -> None:
         signature = (tuple(rows), tuple(tags or ()))
         if signature == self._signature:
             return
+        refit = len(rows) != len(self._signature[0]) if self._signature else True
         self._signature = signature
         selected = self.tree.selection()
         self.tree.delete(*self.tree.get_children())
@@ -77,6 +177,8 @@ class Table(ttk.Frame):
         for iid in selected:
             if self.tree.exists(iid):
                 self.tree.selection_set(iid)
+        if refit or len(rows) <= 60:
+            self.autofit()
 
     def selected_values(self) -> tuple | None:
         sel = self.tree.selection()

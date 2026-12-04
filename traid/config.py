@@ -286,11 +286,12 @@ RISK_PRESETS: dict[str, dict] = {
                  "allow_short": False, "allow_leverage": False, "short_term": False},
     "riskant": {"name": "Auch mal Risiko", "assets": ["aktien_etf", "einzelaktien", "krypto", "gold"],
                 "allow_short": False, "allow_leverage": False, "short_term": False},
-    # Clever: die Regel von „Maximal“, aber nur mit 30 % des Geldes – 70 % bleiben Bargeld. Gemessen (README „Neu in
-    # Version 2.6“): 2018–2026 22,5 % pro Jahr bei −16 % größtem Einbruch, ab 2022 15,3 % bei −13 % – „Ausgewogen“
-    # 9,6 % / −14 % bzw. 12,9 % / −13 %. In allen 15 Prüf-Körben im Plus. Kein Kredit nötig (höchstens 60 % investiert).
-    "clever": {"name": "Clever (30 % Maximal, Rest sicher)", "assets": ["tech", "krypto"], "allow_short": True,
-               "allow_leverage": True, "short_term": False, "profile": 4, "protection": 0.0, "risk_share": 0.3},
+    # Clever 3.0 (README „Neu in Version 3.0“): Bausteine – 30 % Maximal-Regel (Nasdaq-100, Bitcoin, Ether, Supertrend,
+    # Hebel nach Stimmung) + 70 % „Nur sehr sicher“ (Geldmarkt, Staatsanleihen, Gold) statt Bargeld. Live-Simulation
+    # 2022–2026: 28.255 € (−10,7 %) statt 23.071 € (Clever 2.7) bzw. 18.877 € (Ausgewogen).
+    "clever": {"name": "Clever (30 % Maximal, Rest sicher)", "assets": ["tech", "krypto", "geldmarkt", "anleihen", "gold"],
+               "allow_short": True, "allow_leverage": True, "short_term": False, "profile": 4, "protection": 0.0,
+               "sleeves": [("maximal", 0.3), ("sicher", 0.7)]},
     # Turbo: gestreuter Korb mit Krypto und Tech, Supertrend je Wert, Hebel 2x nur im Aufwärtstrend,
     # Gewinnsicherung 30 % (README Abschnitt 2d). Höchste gemessene Rendite – und deutliche Einbrüche.
     "turbo": {"name": "Turbo (max. Rendite)", "assets": ["anleihen", "gold", "aktien_etf", "tech", "krypto"],
@@ -348,6 +349,15 @@ def risk_level(ap: "AutopilotConfig") -> tuple[int, str]:
     stars = int((max(levels) + sum(levels) / len(levels)) / 2 + 0.5 - 1e-9)   # x,5 wird abgerundet
     stars += int(ap.allow_short) + int(ap.allow_leverage) + int(ap.short_term and stars < 5)
     stars = max(1, min(stars, 5))
+    sleeves = preset_sleeves(ap) if ap.assets else None
+    if sleeves:                            # Bausteine: Risiko nach Anteil gewichtet (30 % Maximal + 70 % sicher)
+        sub = []
+        for key, part in sleeves:
+            a = apply_risk_preset(AutopilotConfig(), key)
+            sub.append((risk_level(a)[0], float(part)))
+        stars = max(1, min(5, int(sum(st * w for st, w in sub) + 0.5)))
+        words = {1: "sehr niedrig", 2: "niedrig", 3: "mittel", 4: "hoch", 5: "sehr hoch"}
+        return stars, words[stars]
     share = float(getattr(ap, "risk_share", 1.0) or 1.0)
     if share < 0.99:                       # nur ein Teil im Risiko: ein Drittel ≈ zwei Stufen ruhiger (gemessen)
         stars = max(1, stars - (2 if share <= 0.35 else 1))
@@ -394,6 +404,50 @@ SELF_CHECK_OPTIONS = {
                        "gemessen Rendite (Maximal ab 2022: 42 % statt 52 % pro Jahr)."),
     "aus": ("Aus", "Keine Selbstkontrolle."),
 }
+
+
+def is_old_clever(ap: "AutopilotConfig") -> bool:
+    """Clever bis Version 2.7: Maximal-Regel mit 30 % des Geldes, 70 % Bargeld."""
+    return (sorted(ap.assets) == ["krypto", "tech"] and int(ap.profile) == 4 and bool(ap.allow_short)
+            and bool(ap.allow_leverage) and abs(float(getattr(ap, "risk_share", 1.0) or 1.0) - 0.3) < 0.01)
+
+
+def migrate_config(cfg: "AppConfig") -> list[str]:
+    """Umstellungen beim Laden. Nur Simulationen – echtes Geld wechselt nie von selbst die Strategie."""
+    notes = []
+    if cfg.mode == Mode.PAPER.value and cfg.autopilot.enabled and is_old_clever(cfg.autopilot):
+        keep = cfg.autopilot.self_check
+        apply_risk_preset(cfg.autopilot, "clever")
+        cfg.autopilot.self_check = keep
+        notes.append("„Clever“ auf Version 3.0 umgestellt: 70 % arbeiten jetzt sicher (Geldmarkt, Staatsanleihen, "
+                     "Gold) statt als Bargeld zu liegen – gemessen mehr Rendite bei kleineren Einbrüchen.")
+    return notes
+
+
+def preset_sleeves(ap: "AutopilotConfig") -> list | None:
+    """Bausteine der passenden Risikostufe (z. B. Clever: 30 % Maximal-Regel + 70 % Nur sehr sicher) – sonst None."""
+    key = matching_preset(ap)
+    return RISK_PRESETS[key].get("sleeves") if key else None
+
+
+def _apply_sleeves(cfg: "AppConfig", eff: "AppConfig", sleeves) -> None:
+    """Depot aus Bausteinen: jede Teil-Stufe liefert Werte, Regel und Hebel; zusammen eine Strategie „bausteine“."""
+    import copy
+    parts = []
+    for key, share in sleeves:
+        c = copy.deepcopy(cfg)
+        apply_risk_preset(c.autopilot, key)
+        c.autopilot.self_check = "aus"
+        e = effective_config(c)
+        parts.append({"name": RISK_PRESETS[key]["name"].split(" (")[0], "preset": key, "share": float(share),
+                      "strategy": e.strategy.name, "params": dict(e.strategy.params), "symbols": list(e.symbols),
+                      "leverage": float(e.trading.leverage), "short": bool(e.trading.allow_short),
+                      "safe": key in ("sicher",)})
+    lev = max(p["leverage"] for p in parts)
+    eff.symbols = list(dict.fromkeys(s for p in parts for s in p["symbols"]))
+    eff.strategy = StrategyConfig("bausteine", {"sleeves": parts, "leverage": lev})
+    eff.trading.risk_share = 1.0                    # die Anteile stecken in den Bausteinen
+    eff.trading.protection = 0.0
 
 
 def self_check_on(ap: "AutopilotConfig") -> bool:
@@ -508,9 +562,9 @@ PROFILE_TEXT = {
 }
 
 
-NEW_IN_14 = ("tax", "savings", "notify", "extras", "custom_assets", "news", "ui_overview", "web")  # + später neue reine Anzeige-Felder
+NEW_IN_14 = ("tax", "savings", "notify", "extras", "custom_assets", "news", "ui_overview", "web", "ui_density")  # + später neue reine Anzeige-Felder
 NON_TRADING_KEYS = ("theme", "ui_expert", "ui_overview", "tax", "notify", "extras", "savings", "custom_assets", "news",
-                    "web")
+                    "web", "ui_density")
 
 
 #: Felder ab 2.6 in Unterabschnitten: mit Standardwert nicht im Hash (sonst passten alte Läufe nicht mehr)
@@ -553,6 +607,7 @@ class AppConfig:
     autopilot: AutopilotConfig = field(default_factory=AutopilotConfig)
     ui_expert: bool = False              # Oberfläche: False = einfach, True = alle Expertenansichten
     ui_overview: str = "einfach"         # Übersicht: „einfach“ (große Zahl, Sätze) oder „genau“ (alle Kennzahlen)
+    ui_density: str = "auto"             # Darstellung: auto (kompakt bei kleinen Fenstern) | kompakt | normal
     # --- ab 1.4 (eigene Abschnitte, damit alte Läufe fortgesetzt werden können) ---
     tax: TaxConfig = field(default_factory=TaxConfig)
     savings: SavingsConfig = field(default_factory=SavingsConfig)
@@ -698,6 +753,9 @@ def effective_config(cfg: AppConfig) -> AppConfig:
         eff.trading.safe_symbol = ""                               # geschützter Teil bleibt Cash (s. README)
     eff.trading.allow_short = bool(ap.allow_short)
     eff.trading.risk_share = min(max(float(getattr(ap, "risk_share", 1.0) or 1.0), 0.05), 1.0)
+    sleeves = preset_sleeves(ap)
+    if sleeves and cfg.broker not in ("kraken", "alpaca"):
+        _apply_sleeves(cfg, eff, sleeves)
     if self_check_on(ap):
         eff.trading.self_check_days = SELF_CHECK["days"]
         eff.trading.self_check_margin = SELF_CHECK["margin"]
@@ -796,7 +854,12 @@ def load_config(path: str | Path | None = None) -> AppConfig:
     if not path.exists():
         return AppConfig()
     with open(path, encoding="utf-8") as fh:
-        return config_from_dict(json.load(fh))
+        cfg = config_from_dict(json.load(fh))
+    notes = migrate_config(cfg)
+    if notes:                                   # Umstellung gleich speichern und einmal im Verlauf melden
+        save_config(cfg, path)
+        cfg._notes = notes
+    return cfg
 
 
 def save_config(cfg: AppConfig, path: str | Path | None = None) -> Path:

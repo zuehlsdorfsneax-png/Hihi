@@ -11,7 +11,7 @@ from ..money import fmt_money, fmt_pct
 from ..report_period import max_drawdown
 from .theme import L, M, S, XL, XS, px
 from .views_main import View
-from .widgets import EquityChart
+from .widgets import EquityChart, Table
 
 #: Farbe folgt dem Depot, nicht der Platzierung
 COLOR = {"main": "cmp1", "sicher": "cmp2", "ausgewogen": "cmp3", "wachstum": "cmp4", "riskant": "cmp5"}
@@ -102,14 +102,10 @@ class CompareView(View):
             "Jedes Konto ist ein eigenes Depot und läuft in seinem eigenen Fenster. Werte aktualisieren sich etwa "
             "jede Minute, solange das Fenster eines Kontos offen ist. Aussagekräftig erst nach Wochen bis Monaten – "
             "kurzfristig entscheidet oft der Zufall.")).pack(anchor="w", pady=(0, S))
-        cols = ("konto", "art", "risiko", "start", "wert", "ergebnis", "pct", "status")
-        self.accounts = ttk.Treeview(self, columns=cols, show="headings", height=6)
-        for col, text, width, anchor in (("konto", "Konto", 220, "w"), ("art", "Art", 150, "w"),
-                                         ("risiko", "Risikostufe", 240, "w"), ("start", "Startkapital", 110, "e"),
-                                         ("wert", "Wert", 120, "e"), ("ergebnis", "Ergebnis", 110, "e"),
-                                         ("pct", "in %", 70, "e"), ("status", "Fenster", 90, "w")):
-            self.accounts.heading(col, text=text, anchor=anchor)
-            self.accounts.column(col, width=width, anchor=anchor, stretch=anchor == "w")
+        self.accounts = Table(self, [("konto", "Konto", 220, "w"), ("art", "Art", 150, "w"),
+                                     ("risiko", "Risikostufe", 240, "w"), ("start", "Startkapital", 110, "e"),
+                                     ("wert", "Wert", 120, "e"), ("ergebnis", "Ergebnis", 110, "e"),
+                                     ("pct", "in %", 70, "e"), ("status", "Fenster", 90, "w")], height=6, name="konten")
         self.accounts.pack(fill="x")
 
         # Vergleichsdepots im selben Fenster (Einstellungen → Mehr → Extras)
@@ -117,14 +113,10 @@ class CompareView(View):
                                                                                              pady=(L, XS))
         self.info = ttk.Label(self, style="MutedBg.TLabel", wraplength=1000, justify="left", text="")
         self.info.pack(anchor="w", pady=(0, 8))
-        cols = ("depot", "value", "pnl", "pct", "dd", "trades", "strategy")
-        self.table = ttk.Treeview(self, columns=cols, show="headings", height=4)
-        for col, text, width, anchor in (("depot", "Depot", 220, "w"), ("value", "Depotwert", 120, "e"),
-                                         ("pnl", "Ergebnis", 110, "e"), ("pct", "in %", 80, "e"),
-                                         ("dd", "Größter Rückgang", 130, "e"), ("trades", "Käufe/Verkäufe", 110, "e"),
-                                         ("strategy", "Autopilot wählt gerade", 260, "w")):
-            self.table.heading(col, text=text, anchor=anchor)
-            self.table.column(col, width=width, anchor=anchor, stretch=anchor == "w")
+        self.table = Table(self, [("depot", "Depot", 220, "w"), ("value", "Depotwert", 120, "e"),
+                                  ("pnl", "Ergebnis", 110, "e"), ("pct", "in %", 80, "e"),
+                                  ("dd", "Rückgang", 130, "e"), ("trades", "Käufe/Verk.", 110, "e"),
+                                  ("strategy", "Autopilot wählt gerade", 260, "w")], height=4, name="vergleichsdepots")
         self.table.pack(fill="x")
         panel = ttk.Frame(self, style="Panel.TFrame", padding=10)
         panel.pack(fill="both", expand=True, pady=(12, 0))
@@ -158,9 +150,7 @@ class CompareView(View):
         if rows == self._acc_sig:
             return
         self._acc_sig = rows
-        self.accounts.delete(*self.accounts.get_children())
-        for row in rows:
-            self.accounts.insert("", "end", values=row)
+        self.accounts.set_rows(rows)
 
     def refresh(self, snap):
         self._refresh_accounts()
@@ -181,17 +171,16 @@ class CompareView(View):
         if sig == self._sig:
             return
         self._sig = sig
-        self.table.delete(*self.table.get_children())
-        series = []
+        table_rows, series = [], []
         for key, name, s in rows:
             if s is None:
-                self.table.insert("", "end", values=(name, "startet …", "", "", "", "", ""))
+                table_rows.append((name, "startet …", "", "", "", "", ""))
                 continue
             a = s.account
             dd = max_drawdown([v for _, v in s.equity_curve]) if s.equity_curve else 0
-            self.table.insert("", "end", values=(
-                name, fmt_money(a.equity, a.currency), fmt_money(a.net_pnl, a.currency, True),
-                fmt_pct(a.net_pnl_pct, True), fmt_pct(dd), str(len(s.recent_fills)),
-                s.strategy_label or s.strategy_key or "–"))
+            table_rows.append((name, fmt_money(a.equity, a.currency), fmt_money(a.net_pnl, a.currency, True),
+                               fmt_pct(a.net_pnl_pct, True), fmt_pct(dd), str(len(s.recent_fills)),
+                               (s.strategy_label or s.strategy_key or "–")[:90]))
             series.append((name, s.equity_curve, COLOR.get(key, "cmp1")))
+        self.table.set_rows(table_rows)
         self.chart.plot(series)

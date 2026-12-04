@@ -103,7 +103,7 @@ class DashboardView(View):
         self.signals = Table(sig_panel, [("symbol", "Symbol", 110, "w"), ("price", "Kurs", 90, "e"),
                                          ("age", "Kurszeit", 140, "w"), ("pos", "Position", 90, "e"),
                                          ("target", "Ziel", 70, "center"), ("reason", "Begründung", 360, "w")],
-                             height=4)
+                             height=4, name="signale")
         self.signals.pack(fill="x", pady=(6, 0))
 
     def _toggle_pause(self):
@@ -349,7 +349,7 @@ class PositionsView(View):
         self.table = Table(panel, [("symbol", "Symbol", 110, "w"), ("dir", "Richtung", 80, "center"),
                                    ("qty", "Menge", 90, "e"), ("avg", "Einstand", 100, "e"),
                                    ("last", "Kurs", 100, "e"), ("mv", "Marktwert", 120, "e"),
-                                   ("pnl", "Offener G/V", 120, "e"), ("pct", "G/V %", 80, "e")], height=14)
+                                   ("pnl", "Offener G/V", 120, "e"), ("pct", "G/V %", 80, "e")], height=14, name="positionen")
         self.table.pack(fill="both", expand=True)
         bar = ttk.Frame(self)
         bar.pack(fill="x", pady=(10, 0))
@@ -423,12 +423,12 @@ class TransactionsView(View):
         self.fills = Table(f1, [("ts", "Zeit", 150, "w"), ("symbol", "Symbol", 90, "w"), ("side", "Seite", 70, "center"),
                                 ("qty", "Menge", 80, "e"), ("price", "Preis", 90, "e"), ("value", "Kurswert", 110, "e"),
                                 ("fee", "Gebühr", 80, "e"), ("pnl", "Realisiert", 100, "e"), ("tag", "Auslöser", 150, "w")],
-                           height=16)
+                           height=16, name="ausfuehrungen")
         self.fills.pack(fill="both", expand=True)
         self.orders = Table(f2, [("ts", "Zeit", 150, "w"), ("id", "Auftrag", 140, "w"), ("symbol", "Symbol", 90, "w"),
                                  ("side", "Seite", 70, "center"), ("qty", "Menge", 80, "e"), ("type", "Typ", 80, "center"),
                                  ("status", "Status", 90, "center"), ("avg", "Ø Preis", 90, "e"),
-                                 ("reason", "Grund / Hinweis", 300, "w")], height=16)
+                                 ("reason", "Grund / Hinweis", 300, "w")], height=16, name="auftraege")
         self.orders.pack(fill="both", expand=True)
         self._fill_rows: list[tuple] = []
         self._tick = 0
@@ -616,7 +616,7 @@ class ActivityView(View):
         panel = ttk.Frame(self, style="Panel.TFrame", padding=6)
         panel.pack(fill="both", expand=True)
         self.table = Table(panel, [("ts", "Zeit", 150, "w"), ("level", "Stufe", 70, "center"),
-                                   ("cat", "Kategorie", 90, "center"), ("msg", "Ereignis", 700, "w")], height=20)
+                                   ("cat", "Kategorie", 90, "center"), ("msg", "Ereignis", 700, "w")], height=20, name="aktivitaet")
         self.table.pack(fill="both", expand=True)
         self.events: list[Event] = []
 

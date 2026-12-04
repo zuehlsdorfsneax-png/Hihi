@@ -29,17 +29,16 @@ def offline():
 
 
 # ---------------------------------------------------------------- Stufe „Clever“
-def test_clever_is_maximal_with_thirty_percent_and_recognised():
+def test_risk_share_still_works_for_own_selection_and_presets_are_recognised():
+    """Seit 3.0 besteht Clever aus Bausteinen (tests/test_bausteine_v30.py); „Anteil im Risiko“ bleibt als
+    Einstellung für eigene Auswahl."""
     cfg = AppConfig()
-    apply_risk_preset(cfg.autopilot, "clever")
-    eff = effective_config(cfg)
-    assert eff.trading.risk_share == pytest.approx(0.3)
-    assert eff.strategy.name == "supertrend" and eff.strategy.params.get("fng_boost") == 60   # Maximal-Regel
-    assert matching_preset(cfg.autopilot) == "clever"
     apply_risk_preset(cfg.autopilot, "maximal")
     assert matching_preset(cfg.autopilot) == "maximal" and effective_config(cfg).trading.risk_share == 1.0
     stars_max = risk_level(cfg.autopilot)[0]
-    apply_risk_preset(cfg.autopilot, "clever")
+    cfg.autopilot.risk_share = 0.3                                                 # eigene Auswahl: 30 % im Risiko
+    assert matching_preset(cfg.autopilot) is None
+    assert effective_config(cfg).trading.risk_share == pytest.approx(0.3)
     assert risk_level(cfg.autopilot)[0] == stars_max - 2 == 3                    # „mittel“ statt „sehr hoch“
     for key in RISK_PRESETS:                                                       # jede Stufe wird wiedererkannt
         c = AppConfig()

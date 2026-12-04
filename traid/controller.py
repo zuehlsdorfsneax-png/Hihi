@@ -58,6 +58,16 @@ class Controller:
         self.notifier = None
         self._make_notifier()
         self._daily_backup()
+        for note in getattr(self.cfg, "_notes", []):       # Umstellungen beim Laden (z. B. Clever 3.0)
+            self._push("info", "system", note)
+        if self.cfg.autopilot.enabled:
+            try:                                            # Konto-Angaben (Risikostufe) nach einer Umstellung
+                from .config import active_account
+                if getattr(self.cfg, "_notes", None) and active_account() and config_path is None:
+                    from .accounts import sync_from_config
+                    sync_from_config(active_account(), self.cfg)
+            except Exception:
+                log.warning("Konto-Angaben nach Umstellung nicht aktualisiert", exc_info=True)
 
     def _make_notifier(self) -> None:
         from .notify import Notifier

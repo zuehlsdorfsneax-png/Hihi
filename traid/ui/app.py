@@ -265,6 +265,36 @@ class TraidApp(tk.Tk):
         compact = event.width < px(980)
         if compact != self._compact:
             self._set_compact(compact)
+        self._size = (event.width, event.height)
+        self._apply_density()
+
+    def _want_dense(self) -> bool:
+        """Kompakte Darstellung: per Einstellung oder automatisch bei kleinen Fenstern (Laptop 1366×768, 150 %)."""
+        from .theme import px
+        mode = getattr(self.controller.cfg, "ui_density", "auto")
+        if mode in ("kompakt", "normal"):
+            return mode == "kompakt"
+        w, h = getattr(self, "_size", (self.winfo_width(), self.winfo_height()))
+        return h < px(840) or w < px(1180)
+
+    def _apply_density(self, force: bool = False) -> None:
+        from .theme import px
+        dense = self._want_dense()
+        if dense == getattr(self, "_dense", None) and not force:
+            return
+        self._dense = dense
+        for item in (*self.nav_buttons.values(), self.expert_btn):
+            item.set_dense(dense)
+        ttk.Style(self).configure("Treeview", rowheight=px(22) if dense else px(28))
+        # Uhr in der Kopfzeile: bei kompakter Darstellung weg (die Windows-Uhr ist ohnehin sichtbar)
+        if dense and self.clock_pill.winfo_manager():
+            self.clock_pill.pack_forget()
+        elif not dense and not self._compact and not self.clock_pill.winfo_manager():
+            self.clock_pill.pack(side="right", padx=(8, 0), before=self.market_pill)
+        for v in self.views.values():
+            fn = getattr(v, "on_density", None)
+            if fn:
+                fn(dense)
 
     def _set_compact(self, compact: bool):
         """Schmales Fenster: Seitenleiste nur mit Symbolen (Namen erscheinen beim Darüberfahren)."""
@@ -273,6 +303,7 @@ class TraidApp(tk.Tk):
         self.sidebar.configure(width=px(64) if compact else px(236))
         for item in (*self.nav_buttons.values(), self.expert_btn):
             item.set_compact(compact)
+            item.set_dense(getattr(self, "_dense", False))
         for w in getattr(self, "_wide_only", []):
             if compact:
                 w.pack_forget()
@@ -281,7 +312,7 @@ class TraidApp(tk.Tk):
         # Kopfzeile: im schmalen Fenster nur Titel, Börsen und Betriebsart (Uhr und Status überlappten sonst)
         for w, opts in ((self.clock_pill, {"side": "right", "padx": (8, 0), "before": self.market_pill}),
                         (self.state_label, {"side": "right", "padx": 12})):
-            if compact:
+            if compact or (w is self.clock_pill and getattr(self, "_dense", False)):
                 w.pack_forget()
             elif not w.winfo_manager():
                 w.pack(**opts)
@@ -364,6 +395,8 @@ class TraidApp(tk.Tk):
             b.pack(fill="x", pady=1)
             if getattr(self, "_compact", False):
                 b.set_compact(True)
+            if getattr(self, "_dense", False):
+                b.set_dense(True)
             self.nav_buttons[key] = b
         self.expert_btn.configure_text("Einfache Ansicht" if expert else "Expertenansicht")
         if self.current in self.nav_buttons:
@@ -427,6 +460,7 @@ class TraidApp(tk.Tk):
 
     def apply_theme(self, name: str):
         self.pal = apply_theme(self, name)
+        self.after_idle(lambda: self._apply_density(force=True))   # Zeilenhöhe nach dem Theme wieder kompakt
         self.clock_pill.set_palette(self.pal)
         self.market_pill.set_palette(self.pal)
         for item in (*self.nav_buttons.values(), self.expert_btn):
