@@ -168,10 +168,15 @@ def test_cli_new_account_list_and_phone_address(home):
     env.pop("DISPLAY", None)
     run = lambda *a: subprocess.run([sys.executable, "-m", "traid", *a], capture_output=True, text=True, cwd=ROOT,
                                     env=env, timeout=120)
-    out = run("konto-neu", "Auf dem Server", "--stufe", "clever", "--geld", "5000")
+    out = run("konto-neu", "Auf dem Server", "--stufe", "clever", "--geld", "5000", "--ntfy")
     assert out.returncode == 0 and "konto-1" in out.stdout, out.stdout + out.stderr
+    topic = json.loads((home / "konten" / "konto-1" / "settings.json").read_text(encoding="utf-8"))["notify"]
+    assert topic["channel"] == "ntfy" and topic["ntfy_topic"].startswith("traid-") and topic["ntfy_topic"] in out.stdout
     listing = run("konten")
     assert "Auf dem Server" in listing.stdout and "Clever" in listing.stdout
     addr = run("--konto", "konto-1", "handy-adresse")
     assert addr.returncode == 2 and "Zugangscode" in addr.stdout                     # erst mit --web starten
+    (home / "konten" / "konto-1" / "handy-adresse.txt").write_text("x\nhttp://10.0.0.5:8766/?k=abcDEF123_-x\n")
+    addr = run("--konto", "konto-1", "handy-adresse")
+    assert addr.returncode == 0 and ":8766/?k=abcDEF123_-x" in addr.stdout           # Adressen frisch berechnet
     assert AppConfig().legacy_hash() == "6d023d8e36e27018"

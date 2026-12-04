@@ -21,6 +21,46 @@ Alle Wege nutzen dasselbe Einrichtungs-Skript (`scripts/server_setup.sh`, Debian
 
 ---
 
+## Am schnellsten: Google Cloud mit einem einzigen Befehl
+
+Du machst nur das, was niemand anderes für dich machen darf: das Konto bei Google anlegen. Den Rest erledigt ein Befehl.
+
+1. **Google-Cloud-Konto anlegen:** Auf **cloud.google.com** oben *Kostenlos starten* wählen und anmelden. Für die Bestätigung braucht Google eine Kreditkarte.
+   - Danach *Menü → Abrechnung → Budgets und Benachrichtigungen*: ein Budget von **1 €** mit E-Mail-Warnung anlegen. Das ist eine Sicherheitsleine.
+2. **Cloud Shell öffnen:** Oben rechts in der Google-Cloud-Seite auf das Symbol **>_** („Cloud Shell aktivieren“) klicken. Unten öffnet sich ein Terminal im Browser.
+3. **Diesen einen Befehl einfügen** und Enter drücken:
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/zuehlsdorfsneax-png/Hihi/HEAD/scripts/gcloud_create.sh | bash
+   ```
+
+   **Der Befehl richtet von selbst ein:**
+   - einen kostenlosen e2-micro-Server (us-central1, Debian 12, 30 GB Standard-Festplatte)
+   - TRAID in der neuesten Version
+   - das Konto „Mein Depot“ (Clever, 10.000 € virtuell) mit Dauerbetrieb, auch nach jedem Neustart des Servers
+   - Handy-Nachrichten über ntfy
+
+   **Am Ende zeigt er:**
+   - das **ntfy-Thema**: in der kostenlosen App „ntfy“ unter *+* eintragen, dann kommen Käufe, Verkäufe und Warnungen aufs Handy
+   - einen **Tailscale-Link**: im Browser öffnen und anmelden, auf dem Handy die App „Tailscale“ mit demselben Konto anmelden
+   - die **Adresse der Handy-Seite** (die Zeile mit `100.…`): auf dem Handy öffnen, iPhone: *Teilen → Zum Home-Bildschirm*
+
+   Fragt Google beim ersten Mal nach einer SSH-Passphrase, einfach zweimal Enter drücken.
+4. **Eigenes Depot vom PC statt „Mein Depot“** (optional):
+   1. Am PC in TRAID *Konto … → Für den Server exportieren* wählen.
+   2. In der Cloud Shell *⋮ → Hochladen* wählen und die Datei hochladen.
+   3. Diese Befehle einfügen:
+
+      ```bash
+      gcloud compute scp konto-1.zip traid:/tmp/ --zone us-central1-a
+      ```
+
+      ```bash
+      gcloud compute ssh traid --zone us-central1-a --command "sudo chmod 644 /tmp/konto-1.zip && sudo systemctl stop traid@konto-1; sudo -u traid /home/traid/traid/.venv/bin/python -m traid konto-import /tmp/konto-1.zip --ersetzen && sudo systemctl start traid@konto-1"
+      ```
+
+**Ohne Cloud Shell, Schritt für Schritt:** siehe Weg A unten.
+
 ## Weg A: Google Cloud e2-micro (kostenlos)
 
 Google bietet dauerhaft kostenlos **eine e2-micro-Maschine** in den Regionen `us-west1`, `us-central1` oder `us-east1`, dazu 30 GB Standard-Festplatte (Stand Dezember 2026, Quelle unten). Für die Anmeldung verlangt Google eine Kreditkarte zur Bestätigung. Solange du im Rahmen bleibst, kostet es nichts.

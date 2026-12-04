@@ -174,7 +174,17 @@ TRAID kann jetzt auf einem kleinen Server im Internet rund um die Uhr laufen, **
 
 Das Handy erreicht den Server über **Tailscale**. Das ist für Privatleute kostenlos und verschlüsselt, und am Server müssen keine Ports offen sein. Die Seite lässt sich auf dem iPhone mit *Zum Home-Bildschirm* wie eine App ablegen.
 
-**So geht es (Kurzfassung):**
+**Am schnellsten:**
+1. Google-Cloud-Konto anlegen.
+2. In der **Cloud Shell** (Symbol **>_** oben rechts) einen einzigen Befehl einfügen:
+   `curl -fsSL https://raw.githubusercontent.com/zuehlsdorfsneax-png/Hihi/HEAD/scripts/gcloud_create.sh | bash`
+3. Der Befehl richtet ein:
+   - den kostenlosen Server
+   - TRAID mit dem Konto „Mein Depot“ (Clever) und Dauerbetrieb
+   - Handy-Nachrichten (ntfy)
+4. Am Ende zeigt er den Tailscale-Link und die Handy-Adresse.
+
+**So geht es von Hand (Kurzfassung):**
 1. **Server anlegen** (Google: e2-micro, Debian 12, Standard-Festplatte) und dort ausführen:
    - `curl -fsSL https://raw.githubusercontent.com/zuehlsdorfsneax-png/Hihi/HEAD/scripts/server_setup.sh -o setup.sh`
    - `sudo bash setup.sh`

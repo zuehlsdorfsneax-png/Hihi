@@ -1,5 +1,15 @@
 # Änderungen
 
+## 3.1.1 – 04.12.2026 – Server mit einem Befehl
+- `scripts/gcloud_create.sh` in der Google Cloud Shell:
+  - legt den kostenlosen e2-micro-Server an (Debian 12, Standard-Festplatte)
+  - richtet TRAID, das Konto „Mein Depot“ (Clever), Dauerbetrieb und ntfy ein
+  - zeigt Tailscale-Anmeldung und Handy-Adresse
+- `scripts/gcloud_startup.sh`: Startskript des Servers, ändert bei jedem Start nur, was fehlt.
+- `konto-neu --ntfy` richtet Handy-Nachrichten mit zufälligem Thema ein.
+- `handy-adresse` berechnet die Adressen frisch, auch die Tailscale-Adresse nach späterer Anmeldung.
+- Konto-Export schließt SQLite-Verbindungen ausdrücklich (Windows).
+
 ## 3.1.0 – 04.12.2026 – Server-Betrieb: TRAID läuft weiter, auch wenn der PC aus ist
 - **Server-Modus** (`traid/server.py`, `autopilot --web`):
   - Autopilot, Handy-Seite und Benachrichtigungen ohne Oberfläche

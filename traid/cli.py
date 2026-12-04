@@ -332,9 +332,12 @@ def cmd_account_import(args) -> int:
 def cmd_phone_address(args) -> int:
     from .server import phone_address
     from .webapp import default_port
+    import re
     note = app_home() / "handy-adresse.txt"
-    if note.exists():                               # vom laufenden Dienst geschrieben (mit dem echten Port)
-        print(note.read_text(encoding="utf-8").strip())
+    found = re.search(r":(\d+)/\?k=([\w-]+)", note.read_text(encoding="utf-8")) if note.exists() else None
+    if found:                                       # Port und Code vom laufenden Dienst; Adressen frisch (Tailscale)
+        for url in phone_address(int(found.group(1)), found.group(2)):
+            print(url)
         return 0
     cfg = load_config()
     if len(cfg.web.token or "") < 8:
@@ -359,6 +362,14 @@ def cmd_account_new(args) -> int:
         return 2
     print(f"Konto „{account.name}“ ({account.id}) angelegt: {RISK_PRESETS[args.stufe]['name']}, "
           f"{fmt_money(args.geld, 'EUR')} virtuell. Starten mit:\n  python -m traid --konto {account.id} autopilot --web")
+    if args.ntfy:                                   # Handy-Nachrichten gleich mit einrichten (kostenlose ntfy-App)
+        from .config import load_config, save_config
+        from .notify import random_topic
+        path = account.folder / "settings.json"
+        cfg = load_config(path)
+        cfg.notify.channel, cfg.notify.ntfy_topic = "ntfy", random_topic()
+        save_config(cfg, path)
+        print(f"Handy-Nachrichten: App „ntfy“ installieren und das Thema abonnieren: {cfg.notify.ntfy_topic}")
     return 0
 
 
@@ -627,6 +638,7 @@ def build_parser() -> argparse.ArgumentParser:
     kn.add_argument("name")
     kn.add_argument("--stufe", default="clever", help="Risikostufe, z. B. clever, ausgewogen, sicher, maximal")
     kn.add_argument("--geld", type=float, default=10000.0, help="Startgeld (virtuell)")
+    kn.add_argument("--ntfy", action="store_true", help="Handy-Nachrichten über ntfy gleich einrichten")
     kn.set_defaults(func=cmd_account_new)
     ha = sub.add_parser("handy-adresse", help="Adresse der Handy-Seite anzeigen (mit --konto)")
     ha.set_defaults(func=cmd_phone_address)
