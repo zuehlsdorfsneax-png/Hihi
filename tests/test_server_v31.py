@@ -12,6 +12,7 @@ import time
 import urllib.request
 import zipfile
 from argparse import Namespace
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -34,7 +35,7 @@ def test_export_and_import_account_with_ledger(home, tmp_path, monkeypatch):
     a = acc.create_account("Mein Depot", "paper", 10000, preset="clever")
     db = a.folder / "data" / "traid.db"
     db.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(db) as con:
+    with closing(sqlite3.connect(db)) as con, con:
         con.execute("create table t (x)")
         con.execute("insert into t values (42)")
     (a.folder / "logs").mkdir(exist_ok=True)
@@ -45,7 +46,7 @@ def test_export_and_import_account_with_ledger(home, tmp_path, monkeypatch):
     monkeypatch.setenv("TRAID_HOME", str(tmp_path / "server"))
     imported = acc.import_account(target)
     assert imported.id == a.id and imported.name == "Mein Depot" and imported.risk.startswith("Clever")
-    with sqlite3.connect(imported.folder / "data" / "traid.db") as con:
+    with closing(sqlite3.connect(imported.folder / "data" / "traid.db")) as con:
         assert con.execute("select x from t").fetchone() == (42,)
     with pytest.raises(acc.AccountError):
         acc.import_account(target)                                                 # gibt es schon

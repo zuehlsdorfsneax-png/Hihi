@@ -407,6 +407,7 @@ def export_account(account_id: str, target: Path) -> Path:
     import sqlite3
     import tempfile
     import zipfile
+    from contextlib import closing
     account = get_account(account_id)
     if account is None:
         raise AccountError(f"Konto {account_id} nicht gefunden")
@@ -419,8 +420,10 @@ def export_account(account_id: str, target: Path) -> Path:
                 continue
             if name.endswith(".db"):
                 copy = Path(tmp) / "traid.db"
-                with sqlite3.connect(src) as a, sqlite3.connect(copy) as b:
-                    a.backup(b)                 # stimmige Kopie, auch während TRAID schreibt
+                # stimmige Kopie, auch während TRAID schreibt; Verbindungen ausdrücklich schließen („with“ schließt
+                # sie bei sqlite3 nicht – Windows könnte die Zwischenkopie sonst nicht löschen)
+                with closing(sqlite3.connect(src)) as a, closing(sqlite3.connect(copy)) as b:
+                    a.backup(b)
                 zf.write(copy, name)
             else:
                 zf.write(src, name)
