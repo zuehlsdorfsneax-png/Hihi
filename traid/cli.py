@@ -373,6 +373,12 @@ def cmd_account_new(args) -> int:
     return 0
 
 
+def cmd_tick(args) -> int:
+    """Tagesbetrieb (siehe traid/tick.py): ein Durchgang, dann beenden."""
+    from .tick import run_tick
+    return run_tick(args)
+
+
 def cmd_flatten(args) -> int:
     cfg = _apply_overrides(load_config(args.config) if args.config else load_config(), args)
     mode = cfg.mode_enum
@@ -642,6 +648,13 @@ def build_parser() -> argparse.ArgumentParser:
     kn.set_defaults(func=cmd_account_new)
     ha = sub.add_parser("handy-adresse", help="Adresse der Handy-Seite anzeigen (mit --konto)")
     ha.set_defaults(func=cmd_phone_address)
+    tk = sub.add_parser("tick", help="Tagesbetrieb: einmal handeln, Stand schreiben, beenden (z. B. GitHub Actions)")
+    tk.add_argument("--aktion", help="pause, weiter, stumm, laut oder jetzt (Standard: Umgebungsvariable "
+                                     "TRAID_AKTION, sonst nur ein Lauf)")
+    tk.add_argument("--status", help="Stand als Markdown in diese Datei schreiben (z. B. README.md)")
+    tk.add_argument("--antwort", help="kurze Antwort auf den Befehl in diese Datei schreiben (für den Handy-Kommentar)")
+    tk.add_argument("--github", action="store_true", help="Bedien-Hilfe für GitHub in die Statusseite aufnehmen")
+    tk.set_defaults(func=cmd_tick)
 
     fl = sub.add_parser("flatten", help="Not-Aus beim Broker: alles stornieren und schließen")
     fl.add_argument("--config")
@@ -690,7 +703,7 @@ def main(argv: list[str] | None = None) -> int:
                   file=sys.stderr)
             return 2
         set_active_account(args.konto)
-    elif getattr(args, "cmd", None) in ("run", "autopilot", "flatten"):
+    elif getattr(args, "cmd", None) in ("run", "autopilot", "flatten", "tick"):
         from .accounts import list_accounts
         accounts = list_accounts()
         if accounts:                       # mit Konten: nie versehentlich mit Standard-Einstellungen handeln

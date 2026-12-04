@@ -7,6 +7,7 @@ gebraucht.
 
 | Weg | Kosten | Aufwand | Hinweis |
 |---|---|---|---|
+| **0: Tagesbetrieb in einem privaten GitHub-Projekt** | 0 €, **ohne Kreditkarte, ohne VPN** | ca. 5 Minuten | kein Dauerbetrieb: TRAID handelt 3× am Tag, nur Simulation – Anleitung [TAGESBETRIEB.md](TAGESBETRIEB.md) |
 | **A: Google Cloud e2-micro** (empfohlen) | 0 € im Rahmen des Free Tier | ca. 30 Minuten | Rechenzentrum in den USA, 1 GB Speicher reicht (TRAID braucht ca. 180 MB) |
 | B: Oracle Cloud „Always Free“ | 0 € | ca. 45 Minuten | stärker, aber Oracle kann „untätige“ Server zurückfordern und löschen |
 | C: Mini-PC / Raspberry Pi zu Hause | einmalig ca. 50–80 € + Strom | ca. 30 Minuten | läuft, solange Strom und Internet zu Hause da sind |

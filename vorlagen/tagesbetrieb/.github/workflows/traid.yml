@@ -1,0 +1,144 @@
+# TRAID-Tagesbetrieb – kostenlos, ohne Kreditkarte, ohne VPN, ohne eingeschalteten PC.
+#
+# Gehört in ein PRIVATES GitHub-Projekt (z. B. „traid-depot“) unter .github/workflows/traid.yml.
+# TRAID wacht mehrmals am Tag kurz auf, holt Kurse, handelt im Simulator (virtuelles Geld), speichert das Depot
+# im Zweig „depot“ und schreibt den Stand ins Thema „TRAID bedienen“ (Reiter Issues).
+# Vom Handy (GitHub-App): im Thema „TRAID bedienen“ pause / weiter / stumm / laut / jetzt kommentieren.
+# Anleitung: https://github.com/zuehlsdorfsneax-png/Hihi/blob/HEAD/docs/TAGESBETRIEB.md
+name: TRAID
+
+on:
+  schedule:
+    - cron: "23 0 * * *"      # nachts: Krypto-Tageskerze fertig (01:23 Uhr Winter, 02:23 Uhr Sommer)
+    - cron: "47 8 * * 1-5"    # vormittags: Xetra geöffnet – Aufträge vom Vorabend ausführen (09:47 / 10:47 Uhr)
+    - cron: "53 16 * * 1-5"   # abends: Xetra geschlossen – Tageskerze fertig, neu entscheiden (17:53 / 18:53 Uhr)
+  workflow_dispatch:
+    inputs:
+      befehl:
+        description: "Was soll TRAID tun?"
+        type: choice
+        options: [jetzt, pause, weiter, stumm, laut]
+        default: jetzt
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: write     # Depot im Zweig „depot“ speichern
+  issues: write       # Stand ins Thema „TRAID bedienen“ schreiben, auf Befehle antworten
+
+concurrency:
+  group: traid        # nie zwei Läufe gleichzeitig am selben Depot
+  cancel-in-progress: false
+
+env:
+  TZ: Europe/Berlin
+  TRAID_REPO: zuehlsdorfsneax-png/Hihi
+  TRAID_VERSION: latest          # oder fest, z. B. v3.2.0
+  # Nur für den allerersten Lauf (danach zählt das gespeicherte Depot):
+  KONTO_NAME: Mein Depot
+  KONTO_STUFE: clever            # sicher, ausgewogen, wachstum, riskant, clever, turbo, maximal
+  KONTO_GELD: "10000"            # virtuelles Startgeld in Euro
+
+jobs:
+  lauf:
+    # Kommentare nur im Thema „TRAID bedienen“ und nur vom Besitzer des Projekts
+    if: >-
+      github.event_name != 'issue_comment' ||
+      (github.event.issue.title == 'TRAID bedienen' && !github.event.issue.pull_request &&
+       github.event.comment.user.login == github.repository_owner)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Befehl bestätigen (👀)
+        if: github.event_name == 'issue_comment'
+        run: gh api "repos/$GITHUB_REPOSITORY/issues/comments/${{ github.event.comment.id }}/reactions" -f content=eyes >/dev/null || true
+
+      - uses: actions/checkout@v5
+
+      - name: TRAID holen
+        run: |
+          TAG="$TRAID_VERSION"
+          if [ "$TAG" = latest ]; then
+            TAG=$(gh api "repos/$TRAID_REPO/releases/latest" --jq .tag_name)
+          fi
+          echo "TRAID $TAG"
+          git clone -q --depth 1 --branch "$TAG" "https://github.com/$TRAID_REPO.git" traid-app
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: traid-app/requirements.txt
+
+      - name: Bibliotheken
+        run: pip install -q -r traid-app/requirements.txt
+
+      - name: Depot holen
+        run: |
+          mkdir -p home
+          if git fetch -q --depth 1 origin depot 2>/dev/null; then
+            git archive FETCH_HEAD | tar -x -C home
+            echo "Depot geladen."
+          else
+            echo "Noch kein Depot – wird angelegt."
+          fi
+
+      - name: TRAID-Lauf
+        env:
+          TRAID_HOME: ${{ github.workspace }}/home
+          # Befehl kommt als Umgebungsvariable (nie direkt ins Skript eingesetzt)
+          TRAID_AKTION: ${{ github.event.inputs.befehl || github.event.comment.body || 'jetzt' }}
+        working-directory: traid-app
+        run: |
+          if [ ! -d "$TRAID_HOME/konten" ] || [ -z "$(ls "$TRAID_HOME/konten")" ]; then
+            if [ -f ../konto.zip ]; then
+              python -m traid konto-import ../konto.zip        # vom PC übernommen (Konto … → Für den Server exportieren)
+            else
+              python -m traid konto-neu "$KONTO_NAME" --stufe "$KONTO_STUFE" --geld "$KONTO_GELD" --ntfy
+            fi
+          fi
+          KONTO=$(ls "$TRAID_HOME/konten" | head -n 1)
+          python -m traid --konto "$KONTO" tick --github --status ../STATUS.md --antwort ../antwort.md
+
+      - name: Depot speichern
+        run: |
+          cp STATUS.md home/STATUS.md
+          printf 'logs/\n**/logs/\n' > home/.gitignore
+          cd home
+          git init -q -b depot
+          git add -A
+          git -c user.name="TRAID" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -q -m "Depot $(date '+%d.%m.%Y %H:%M')"
+          AUTH="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c "http.extraheader=$AUTH" push -q -f "https://github.com/$GITHUB_REPOSITORY.git" depot
+          echo "Depot gespeichert."
+
+      - name: Sicherung (5 Tage)
+        uses: actions/upload-artifact@v4
+        with:
+          name: depot-${{ github.run_number }}
+          path: home
+          retention-days: 5
+          include-hidden-files: false
+
+      - name: Stand ins Thema „TRAID bedienen“
+        run: |
+          NR=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=all&per_page=100" \
+               --jq '[.[] | select(.title == "TRAID bedienen" and .pull_request == null)][0].number // empty')
+          if [ -z "$NR" ]; then
+            NR=$(gh api "repos/$GITHUB_REPOSITORY/issues" -f title="TRAID bedienen" -F body=@STATUS.md --jq .number)
+          else
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$NR" -F body=@STATUS.md -f state=open >/dev/null
+          fi
+          if [ "$GITHUB_EVENT_NAME" = issue_comment ] && [ -s antwort.md ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$NR/comments" -F body=@antwort.md >/dev/null
+          fi
+          cat STATUS.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Fehler melden
+        if: failure() && github.event_name == 'issue_comment'
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/issues/${{ github.event.issue.number }}/comments" \
+             -f body="⚠️ Der Lauf ist fehlgeschlagen – Einzelheiten im Reiter Actions. Das Depot ist unverändert." >/dev/null

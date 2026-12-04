@@ -73,14 +73,16 @@ def holding_lines(snap, rows: list[dict]) -> list[dict]:
     return out
 
 
-def event_sentences(snap, limit: int = 5) -> list[tuple[str, str]]:
-    """Letzte Käufe/Verkäufe als ganze Sätze: („heute 08:20“, „Bitcoin für 3.523,37 € verkauft“)."""
+def event_sentences(snap, limit: int = 5, absolute: bool = False) -> list[tuple[str, str]]:
+    """Letzte Käufe/Verkäufe als ganze Sätze: („heute 08:20“, „Bitcoin für 3.523,37 € verkauft“).
+    absolute=True: „04.12. 08:20“ (für Seiten, die später gelesen werden, z. B. die GitHub-Statusseite)."""
     out = []
     ccy = snap.account.currency
     for f in reversed(snap.recent_fills[-limit:]):
         verb = "gekauft" if f.side is Side.BUY else "verkauft"
         name = texts.short_name(snap, f.symbol, 40)
-        out.append((when_text(f.ts), f"{name} für {fmt_money(f.qty * f.price, ccy)} {verb}"))
+        when = f"{f.ts.astimezone():%d.%m. %H:%M}" if absolute else when_text(f.ts)
+        out.append((when, f"{name} für {fmt_money(f.qty * f.price, ccy)} {verb}"))
     return out
 
 

@@ -1,5 +1,21 @@
 # Änderungen
 
+## 3.2.0 – 04.12.2026 – Tagesbetrieb: ohne PC, ohne Kreditkarte, ohne VPN
+- **`python -m traid --konto … tick`** (`traid/tick.py`): ein Durchgang, dann beenden.
+  - Depot laden (Kassenbuch geprüft), Handy-Befehl anwenden, Kurse holen, einen Handelsschritt machen
+  - Stand als Markdown (`--status`), Antwort auf den Befehl (`--antwort`)
+  - Befehle `pause`, `weiter`, `stumm`, `laut`, `jetzt` (auch über `TRAID_AKTION`)
+  - Pause und gesendete Nachrichten in `tagesbetrieb.json`; dieselbe Warnung höchstens einmal in 20 Stunden
+  - Tages-, Wochen- und Monatsbericht über die Läufe hinweg; Echtgeld-Konten werden abgelehnt
+- **Vorlage `vorlagen/tagesbetrieb`** für ein privates GitHub-Projekt:
+  - Zeitplan 3× am Tag (Krypto-Tagesschluss, Xetra-Öffnung, Xetra-Schluss)
+  - Depot im Zweig `depot` (immer nur der neueste Stand), Sicherung 5 Tage
+  - Stand und Antworten im Thema „TRAID bedienen“; Befehle per Kommentar (nur Besitzer) oder *Run workflow*
+  - Erstes Depot neu (Name, Stufe, Startgeld) oder vom PC (`konto.zip`)
+- `resume_run(announce=False)`: stilles Laden ohne Warnung (für mehrere Läufe am Tag).
+- Statusseite und Handy-Nachrichten zeigen Zeiten absolut (`04.12. 17:53`) und das ntfy-Thema.
+- Doku: `docs/TAGESBETRIEB.md`, Hinweis in `docs/SERVER.md`.
+
 ## 3.1.1 – 04.12.2026 – Server mit einem Befehl
 - `scripts/gcloud_create.sh` in der Google Cloud Shell:
   - legt den kostenlosen e2-micro-Server an (Debian 12, Standard-Festplatte)

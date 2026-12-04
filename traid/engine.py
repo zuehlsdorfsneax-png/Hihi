@@ -365,11 +365,12 @@ class TradingEngine:
             acct.apply_fill(fill)
         return {s: p for s, p in acct.positions.items() if p.qty != 0}
 
-    def resume_run(self, run_id: str) -> None:
+    def resume_run(self, run_id: str, announce: bool = True) -> None:
         """Setzt einen gespeicherten Simulationslauf fort (nach Absturz/Neustart).
 
         Kassenbuch und Positionen werden aus der Datenbank neu aufgebaut und
         gegen den Kassenbuch-Saldo geprüft. Der Lauf startet PAUSIERT.
+        announce=False (Tagesbetrieb, mehrmals täglich): nur eine stille Info statt der Warnung.
         """
         if not self.store or not isinstance(self.broker, SimBroker):
             raise ValueError("Fortsetzen ist nur für Simulationsläufe mit Datenbank möglich")
@@ -413,6 +414,10 @@ class TradingEngine:
         self.store.set_run_status(run_id, "paused")
         self._resumed = True
         positions = ", ".join(f"{s} {fmt_qty(p.qty)}" for s, p in acct.positions.items() if p.qty) or "keine"
+        if not announce:
+            self.emit("info", "system", f"Depot geladen – Kassenbuch geprüft (Cash {fmt_money(acct.cash, acct.currency)}"
+                                        f", Positionen: {positions})")
+            return
         self.emit("warn", "system", f"Lauf {run_id} wiederhergestellt – Kassenbuch geprüft "
                                     f"(Cash {fmt_money(acct.cash, acct.currency)}, Positionen: {positions}). "
                                     "Lauf ist PAUSIERT – zum Weiterhandeln 'Fortsetzen' drücken.")

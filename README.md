@@ -154,6 +154,29 @@ Was geändert wurde:
 - Beides steht im Kassenbuch. Auch das Fortsetzen nach einem Absturz rechnet es korrekt nach.
 - **Budget-Deckel bei Broker-Konten:** Das bisherige Ergebnis von TRAID wird dauerhaft gespeichert (je Broker und Konto-Art). Ein Neustart „vergisst“ also keine Verluste. Anzeigen und zurücksetzen: *Einstellungen → Echtes Geld / Broker verbinden*.
 
+### Neu in Version 3.2: Tagesbetrieb – ohne PC, ohne Kreditkarte, ohne VPN
+
+TRAID kann jetzt in einem **privaten GitHub-Projekt** laufen, kostenlos und ohne Kreditkarte. Die Anleitung steht in
+[docs/TAGESBETRIEB.md](docs/TAGESBETRIEB.md).
+
+**So läuft es:**
+- TRAID wacht dreimal am Tag kurz auf: nachts nach dem Krypto-Tagesschluss, vormittags nach Börsenstart, abends
+  nach Börsenschluss.
+- Bei jedem Lauf holt es Kurse, handelt im Simulator und speichert das Depot. Dann schläft es wieder.
+- Den Stand siehst du in der **GitHub-App** im Thema „TRAID bedienen“.
+- Dort bedienst du TRAID mit einem Kommentar: `pause`, `weiter`, `stumm`, `laut` oder `jetzt`.
+- Käufe, Warnungen und den Tagesbericht meldet die App **ntfy**.
+
+**Ehrlich dazu:**
+- Zwischen den Läufen sieht TRAID nichts. Ein Kurssturz mittags wird erst beim nächsten Lauf bemerkt.
+- Der Tagesbetrieb handelt **nur mit virtuellem Geld**.
+- GitHub sieht Actions für das Bauen und Testen von Software vor. Der Tagesbetrieb ist ein Vorwärtstest im
+  Simulator mit wenigen kurzen Läufen. Eine ausdrückliche Erlaubnis dafür gibt es aber nicht (Einzelheiten in der
+  Anleitung).
+
+**Für Fortgeschrittene:** Der neue Befehl `python -m traid --konto konto-1 tick` macht genau einen Durchgang. Er
+eignet sich auch für die Windows-Aufgabenplanung oder einen eigenen Zeitplan.
+
 ### Neu in Version 3.1: TRAID läuft weiter, auch wenn dein PC aus ist
 
 TRAID kann jetzt auf einem kleinen Server im Internet rund um die Uhr laufen, **möglichst kostenlos** (Anleitung Schritt für Schritt: [docs/SERVER.md](docs/SERVER.md)).
