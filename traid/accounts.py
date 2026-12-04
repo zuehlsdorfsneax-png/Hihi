@@ -393,3 +393,66 @@ def launch_window(account_id: str | None = None) -> subprocess.Popen:
     if sys.platform.startswith("win"):
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     return subprocess.Popen(window_command(account_id), env=env, close_fds=True, **kwargs)
+
+
+# ---------------------------------------------------------------------------------------------- Umzug (Server)
+#: Was ein Konto zum Weiterlaufen braucht – keine Protokolle, Sicherungen, Berichte; nie Schlüssel (die liegen im
+#: Windows-Tresor bzw. auf dem Server in /etc/traid.env)
+EXPORT_FILES = (META, "settings.json", "pin.json", "data/traid.db")
+
+
+def export_account(account_id: str, target: Path) -> Path:
+    """Konto als ZIP-Datei für den Umzug (z. B. auf einen Server). Das Kassenbuch wird als stimmige Kopie gesichert,
+    auch wenn das Konto gerade offen ist."""
+    import sqlite3
+    import tempfile
+    import zipfile
+    account = get_account(account_id)
+    if account is None:
+        raise AccountError(f"Konto {account_id} nicht gefunden")
+    target = Path(target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as zf:
+        for name in EXPORT_FILES:
+            src = account.folder / name
+            if not src.exists():
+                continue
+            if name.endswith(".db"):
+                copy = Path(tmp) / "traid.db"
+                with sqlite3.connect(src) as a, sqlite3.connect(copy) as b:
+                    a.backup(b)                 # stimmige Kopie, auch während TRAID schreibt
+                zf.write(copy, name)
+            else:
+                zf.write(src, name)
+    return target
+
+
+def import_account(zip_path: Path, replace: bool = False) -> Account:
+    """Konto aus einer Export-Datei übernehmen (gleiche Kennung, z. B. konto-1). Nur bekannte Dateien werden
+    entpackt – nichts außerhalb des Konto-Ordners."""
+    import zipfile
+    with zipfile.ZipFile(zip_path) as zf:
+        names = set(zf.namelist())
+        if META not in names or "settings.json" not in names:
+            raise AccountError("Keine TRAID-Kontodatei (konto.json/settings.json fehlen)")
+        meta = json.loads(zf.read(META).decode("utf-8"))
+        account_id = str(meta.get("id", ""))
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", account_id):
+            raise AccountError(f"Ungültige Konto-Kennung in der Datei: {account_id!r}")
+        folder = accounts_dir() / account_id
+        if (folder / META).exists() and not replace:
+            raise AccountError(f"Konto {account_id} gibt es hier schon – zum Überschreiben --ersetzen angeben")
+        if is_open(account_id):
+            raise AccountError(f"Konto {account_id} ist gerade geöffnet – erst schließen bzw. den Dienst anhalten")
+        for name in EXPORT_FILES:
+            if name not in names:
+                continue
+            dest = folder / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            tmp = dest.with_suffix(dest.suffix + ".neu")
+            tmp.write_bytes(zf.read(name))
+            os.replace(tmp, dest)
+    account = get_account(account_id)
+    if account is None:
+        raise AccountError("Konto konnte nicht gelesen werden")
+    return account

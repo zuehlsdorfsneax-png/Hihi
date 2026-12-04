@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 from datetime import datetime
 import queue
+from pathlib import Path
 import sys
 import tkinter as tk
 from tkinter import messagebox, ttk
@@ -347,12 +348,43 @@ class TraidApp(tk.Tk):
     def _account_menu(self):
         menu = tk.Menu(self, tearoff=False)
         menu.add_command(label="Weiteres Konto in neuem Fenster öffnen …", command=self.open_other_account)
+        menu.add_command(label="Für den Server exportieren … (läuft dann ohne PC)", command=self.export_for_server)
+        menu.add_separator()
         menu.add_command(label="Abmelden (zur Kontenauswahl)", command=self.logout)
         btn = self.account_menu_btn
         try:
             menu.tk_popup(btn.winfo_rootx(), btn.winfo_rooty() + btn.winfo_height())
         finally:
             menu.grab_release()
+
+    def export_for_server(self):
+        """Konto als Datei für einen Server (docs/SERVER.md): dort läuft es rund um die Uhr, auch wenn der PC aus ist."""
+        from tkinter import filedialog
+        from ..accounts import AccountError, export_account
+        if self.account is None:
+            return
+        path = filedialog.asksaveasfilename(parent=self, title="Konto für den Server exportieren",
+                                            defaultextension=".zip", initialfile=f"{self.account.id}.zip",
+                                            filetypes=[("TRAID-Konto", "*.zip")])
+        if not path:
+            return
+        try:
+            export_account(self.account.id, Path(path))
+        except (AccountError, OSError) as exc:
+            messagebox.showerror("Export", f"Export fehlgeschlagen: {exc}", parent=self)
+            return
+        stop = messagebox.askyesno(
+            "Konto auf dem Server weiterführen",
+            f"Gespeichert: {path}\n\nSo geht es weiter (Anleitung: docs/SERVER.md):\n"
+            "1. Datei auf den Server kopieren\n"
+            f"2. python -m traid konto-import {Path(path).name}\n"
+            f"3. Dienst starten: sudo systemctl enable --now traid@{self.account.id}\n\n"
+            "Autopilot hier am PC jetzt anhalten? (Empfohlen – sonst laufen zwei Depots auseinander. Kontostand und "
+            "Kurse bleiben hier sichtbar.)", parent=self)
+        if stop and self.controller.is_running:
+            self._want_trading = False
+            self.controller.pause()
+            self._toast("Läuft jetzt auf dem Server", "Der Autopilot ist hier am PC angehalten.", "sim")
 
     def open_other_account(self):
         from ..accounts import launch_window

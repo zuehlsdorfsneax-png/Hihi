@@ -5,7 +5,7 @@ from __future__ import annotations
 import tkinter as tk
 from decimal import Decimal
 
-from ..money import fmt_factor, fmt_money, fmt_pct
+from ..money import fmt_money, fmt_pct
 from .texts import display_qty
 from .theme import L, M, S, XS, px, type_font, ui_font
 
@@ -382,57 +382,7 @@ class HoldingsTable(tk.Frame):
 
 
 
-def holding_rows(snap, quotes: dict | None = None) -> list[dict]:
-    """Zeilen für die Werte-Tabelle aus dem Engine-Zustand – mit Anzeige-Kursen, wenn die frischer sind."""
-    from . import texts
-    if snap is None:
-        return []
-    a = snap.account
-    quotes = quotes or {}
-    rows = []
-    first_buy = {}
-    for f in snap.recent_fills:
-        first_buy.setdefault(f.symbol, f.ts)
-    for sym in list(dict.fromkeys(list(snap.names) + list(a.positions))):
-        pos = a.positions.get(sym)
-        price, pts = snap.last_prices.get(sym, (None, None))
-        q = quotes.get(sym)
-        if q is not None and (pts is None or q[1] > pts):
-            price = q[0]
-        hist = snap.history.get(sym) or []
-        prev = None
-        if hist:
-            last_ts = hist[-1][0]
-            today = (pts or last_ts).date() if (pts or last_ts) else None
-            prior = [v for t, v in hist if today is None or t.date() < today]
-            prev = prior[-1] if prior else None
-        day_pct = (Decimal(str(price)) / Decimal(str(prev)) - 1) if price is not None and prev else None
-        qty = pos.qty if pos and pos.qty else 0
-        chips = []
-        if qty:
-            value = abs(qty) * Decimal(str(price)) if price is not None else pos.market_value
-            sign = 1 if qty > 0 else -1
-            pnl = (Decimal(str(price)) - pos.avg_price) * qty if price is not None and pos.avg_price else None
-            pct = (Decimal(str(price)) / pos.avg_price - 1) * sign if price is not None and pos.avg_price else None
-            chips.append(("Short", "warn") if qty < 0 else ("Gehalten", "accent"))
-            share = value / a.equity if a.equity > 0 else 0
-            if share > 1.05:
-                chips.append((f"Hebel {fmt_factor(share, 1)}", "warn"))
-        else:
-            value, pnl, pct, share = Decimal(0), None, None, 0
-            chips.append(("beobachtet", "muted"))
-        if texts.is_real_pending(snap, sym, snap.pending.get(sym)):
-            chips.append(("Auftrag offen", "warn"))       # wird zur nächsten Börsen-Eröffnung ausgeführt
-        since = None
-        if qty and pos is not None and getattr(pos, "opened_at", None):
-            since = pos.opened_at.astimezone().strftime("%d.%m.%Y")
-        target, reason = (snap.signals.get(sym) or (None, ""))[:2]
-        rows.append({"symbol": sym, "name": texts.short_name(snap, sym), "qty": qty,
-                     "avg": pos.avg_price if qty else None, "price": price, "day_pct": day_pct, "value": value,
-                     "pnl": pnl, "pct": pct, "share": share, "chips": chips, "since": since,
-                     "reason": reason or "", "target": target})
-    rows.sort(key=lambda r: (0 if r["qty"] else 1, -float(r["value"] or 0)))
-    return rows
+from ..summary import holding_rows  # noqa: E402,F401  (seit 3.1 ohne Oberfläche nutzbar)
 
 
 # ---------------------------------------------------------------------------------------------- Navigation

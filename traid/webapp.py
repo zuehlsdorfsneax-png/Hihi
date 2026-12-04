@@ -55,6 +55,8 @@ PAGE = """<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="TRAID">
+<meta name="theme-color" content="#005fb8">
+<link rel="manifest" href="manifest.json">
 <title>TRAID</title>
 <style>
 :root{--bg:#f3f3f3;--panel:#fbfbfb;--fg:#1a1a1a;--muted:#5d5d5d;--pos:#0f7b0f;--neg:#c42b1c;--accent:#005fb8;
@@ -75,7 +77,7 @@ button.main{background:var(--accent);color:var(--on-accent);border:0}button:disa
 </style></head><body><main>
 <div class="card"><h1 id="name">TRAID</h1><p class="big" id="value">…</p><div id="change"></div>
 <div class="muted" id="state"></div></div>
-<div class="card"><h1>Was du hast</h1><div id="have">lädt …</div></div>
+<div class="card"><h1>Was du hast</h1><div class="muted" id="sleeves"></div><div id="have">lädt …</div></div>
 <div class="card"><h1>Was zuletzt passiert ist</h1><div id="events">lädt …</div></div>
 <div class="card"><button class="main" id="ap"></button><button id="nt"></button>
 <div class="muted" id="msg"></div></div>
@@ -90,7 +92,8 @@ const d=await r.json();last=d;
 document.getElementById("name").textContent=d.account+" · "+d.kind;
 document.getElementById("value").textContent=d.value;
 const ch=document.getElementById("change");ch.textContent=d.change;ch.className=tone(d.change_sign);
-document.getElementById("state").textContent=d.state+" · "+d.markets;
+document.getElementById("state").textContent=d.state+" · "+d.markets+(d.where?" · läuft auf: "+d.where:"");
+document.getElementById("sleeves").textContent=d.sleeves||"";
 const have=document.getElementById("have");have.replaceChildren();
 d.holdings.forEach(h=>{const row=el("div","row");const l=el("div");l.append(el("div","",h.name),el("div","muted",h.where));
 const r=el("div","num");r.append(el("div","",h.value),el("div",tone(h.sign),h.pnl));row.append(l,r);have.append(row)});
@@ -179,7 +182,13 @@ class MobileServer:
                                "text/plain; charset=utf-8")
                     return
                 if path in ("/", "/index.html"):
-                    self._send(200, PAGE.encode("utf-8"), "text/html; charset=utf-8")
+                    page = PAGE.replace('href="manifest.json"', f'href="manifest.json?k={server_ref.token}"')
+                    self._send(200, page.encode("utf-8"), "text/html; charset=utf-8")
+                elif path == "/manifest.json":           # „Zum Home-Bildschirm“: öffnet wie eine App
+                    manifest = {"name": "TRAID", "short_name": "TRAID", "display": "standalone",
+                                "start_url": f"./?k={server_ref.token}", "background_color": "#f3f3f3",
+                                "theme_color": "#005fb8"}
+                    self._json(200, manifest)
                 elif path == "/api/status":
                     try:
                         self._json(200, server_ref.status_fn())
@@ -221,35 +230,39 @@ class MobileServer:
             self._server = None
 
 
-def build_status(app) -> dict:
-    """Daten für die Handy-Seite aus dem Hauptfenster (nur lesen – thread-sicher über den Snapshot)."""
+def status_dict(cfg, snap, account=None, baseline=(None, None), quotes=None, where: str = "") -> dict:
+    """Daten für die Handy-Seite – aus dem Fenster wie vom Server (ohne Oberfläche, nur lesen)."""
     from . import exchanges
     from .engine import EngineState
     from .money import fmt_money
-    from .ui.components import holding_rows
-    from .ui.simple_overview import event_sentences, holding_lines, money_lines
-    ctl = app.controller
-    cfg = ctl.cfg
-    snap = ctl.snapshot()
-    account = getattr(app, "account", None)
+    from .summary import event_sentences, holding_lines, holding_rows, money_lines, sleeve_line
     kind = {"live": "Echtgeld", "broker_paper": "Demokonto"}.get(cfg.mode, "Simulation")
     out = {"account": account.name if account else "TRAID", "kind": kind, "value": "–", "change": "",
            "change_sign": 0, "state": "Autopilot aus", "markets": "", "holdings": [], "events": [],
-           "trading": False, "can_resume": cfg.mode == "paper", "notify_paused": bool(cfg.notify.paused)}
+           "trading": False, "can_resume": cfg.mode == "paper", "notify_paused": bool(cfg.notify.paused),
+           "where": where, "sleeves": ""}
     symbols = list(snap.names) if snap is not None else list(cfg.symbols)
     out["markets"] = " · ".join(f"{n} {s}" for n, _, s in exchanges.summary(symbols))
     if snap is None:
         return out
-    lines = money_lines(snap, account, getattr(app, "visit_baseline", (None, None)))
+    lines = money_lines(snap, account, baseline)
     out.update(value=lines["value"], change=lines["change"],
                change_sign=1 if lines["change_value"] > 0 else (-1 if lines["change_value"] < 0 else 0))
     out["trading"] = snap.state is EngineState.RUNNING
     out["state"] = "Autopilot arbeitet" if out["trading"] else "Autopilot aus – Kurse werden verfolgt"
+    out["sleeves"] = sleeve_line(snap, cfg)
     ccy = snap.account.currency
-    for h in holding_lines(snap, holding_rows(snap, ctl.display_quotes)):
+    for h in holding_lines(snap, holding_rows(snap, quotes or {})):
         pnl = h["pnl"]
         out["holdings"].append({"name": h["name"], "where": h["where"], "value": fmt_money(h["value"], ccy),
                                 "pnl": fmt_money(pnl, ccy, True) if pnl is not None else "",
                                 "sign": (1 if pnl > 0 else -1 if pnl < 0 else 0) if pnl is not None else 0})
     out["events"] = event_sentences(snap, 6)
     return out
+
+
+def build_status(app) -> dict:
+    """Daten für die Handy-Seite aus dem Hauptfenster (nur lesen – thread-sicher über den Snapshot)."""
+    ctl = app.controller
+    return status_dict(ctl.cfg, ctl.snapshot(), getattr(app, "account", None),
+                       getattr(app, "visit_baseline", (None, None)), ctl.display_quotes, where="PC")

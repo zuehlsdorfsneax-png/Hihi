@@ -278,13 +278,87 @@ def cmd_autopilot(args) -> int:
                 break
             break
 
-    def handle_sigint(*_):
-        engine.stop(flatten=False, resumable=True)     # Programm beendet: beim nächsten Start fortsetzen
-    signal.signal(signal.SIGINT, handle_sigint)
-    preset = PRESETS.get(cfg.autopilot.preset, {}).get("name", cfg.autopilot.preset)
-    print(f"TRAID-Autopilot – {eff.mode_enum.label} – {preset} – Profil {cfg.autopilot.profile}. Beenden mit Strg+C.")
-    engine.run_live()
+    from .config import RISK_PRESETS, matching_preset
+    from_preset = matching_preset(cfg.autopilot) if cfg.autopilot.assets else None
+    preset = (RISK_PRESETS[from_preset]["name"] if from_preset else
+              "eigene Auswahl" if cfg.autopilot.assets else PRESETS.get(cfg.autopilot.preset, {}).get("name", "–"))
+    print(f"TRAID-Autopilot – {eff.mode_enum.label} – {preset}. Beenden mit Strg+C (Dienst: systemctl stop).")
+    from .server import serve
+    serve(engine, cfg, args)
     broker.close()
+    return 0
+
+
+def cmd_accounts(args) -> int:
+    """Konten anzeigen (Kennung für --konto)."""
+    from .accounts import list_accounts
+    rows = list_accounts()
+    if not rows:
+        print("Noch keine Konten. Vom PC übernehmen: python -m traid konto-import <datei.zip>")
+        return 0
+    for a in rows:
+        value = fmt_money(a.last_value, a.currency) if a.last_value is not None else "–"
+        print(f"{a.id:10} {a.name:28} {a.kind_label:12} {a.risk or '–':38} {value}")
+    return 0
+
+
+def cmd_account_export(args) -> int:
+    from .accounts import AccountError, export_account
+    account_id = active_account()
+    if not account_id:
+        print("Bitte das Konto angeben: python -m traid --konto konto-1 konto-export")
+        return 2
+    target = Path(args.ziel or f"{account_id}.zip")
+    try:
+        export_account(account_id, target)
+    except AccountError as exc:
+        print(exc)
+        return 2
+    print(f"Gespeichert: {target.resolve()}")
+    return 0
+
+
+def cmd_account_import(args) -> int:
+    from .accounts import AccountError, import_account
+    try:
+        account = import_account(Path(args.datei), replace=args.ersetzen)
+    except (AccountError, OSError, ValueError) as exc:
+        print(f"Import fehlgeschlagen: {exc}")
+        return 2
+    print(f"Konto „{account.name}“ übernommen. Starten mit:\n  python -m traid --konto {account.id} autopilot --web")
+    return 0
+
+
+def cmd_phone_address(args) -> int:
+    from .server import phone_address
+    from .webapp import default_port
+    note = app_home() / "handy-adresse.txt"
+    if note.exists():                               # vom laufenden Dienst geschrieben (mit dem echten Port)
+        print(note.read_text(encoding="utf-8").strip())
+        return 0
+    cfg = load_config()
+    if len(cfg.web.token or "") < 8:
+        print("Noch kein Zugangscode – einmal mit --web starten: python -m traid --konto … autopilot --web")
+        return 2
+    for url in phone_address(cfg.web.port or default_port(active_account()), cfg.web.token):
+        print(url)
+    return 0
+
+
+def cmd_account_new(args) -> int:
+    """Konto direkt auf dem Server anlegen (ohne PC): Name, Risikostufe, Startgeld."""
+    from .accounts import AccountError, create_account
+    from .config import RISK_PRESETS
+    if args.stufe not in RISK_PRESETS:
+        print("Unbekannte Stufe. Möglich: " + ", ".join(RISK_PRESETS))
+        return 2
+    try:
+        account = create_account(args.name, "paper", args.geld, preset=args.stufe)
+    except AccountError as exc:
+        print(exc)
+        return 2
+    print(f"Konto „{account.name}“ ({account.id}) angelegt: {RISK_PRESETS[args.stufe]['name']}, "
+          f"{fmt_money(args.geld, 'EUR')} virtuell. Starten mit:\n  python -m traid --konto {account.id} autopilot --web")
     return 0
 
 
@@ -535,7 +609,27 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--mode", choices=["paper", "broker_paper", "live"])
     ap.add_argument("--cash", type=float)
     ap.add_argument("--confirm-live")
+    ap.add_argument("--web", action="store_true", help="Handy-Seite einschalten (auch wenn in den Einstellungen aus)")
+    ap.add_argument("--web-port", type=int, help="Port der Handy-Seite (Standard 8765, zweites Konto 8766 …)")
+    ap.add_argument("--web-host", default="0.0.0.0", help="nur 127.0.0.1 = nur auf dem Server selbst erreichbar")
     ap.set_defaults(func=cmd_autopilot)
+
+    ko = sub.add_parser("konten", help="Konten anzeigen (Kennung für --konto)")
+    ko.set_defaults(func=cmd_accounts)
+    ke = sub.add_parser("konto-export", help="Konto als ZIP für den Umzug (mit --konto)")
+    ke.add_argument("--ziel", help="Datei, Standard: <Kennung>.zip")
+    ke.set_defaults(func=cmd_account_export)
+    ki = sub.add_parser("konto-import", help="Konto aus einer Export-Datei übernehmen")
+    ki.add_argument("datei")
+    ki.add_argument("--ersetzen", action="store_true", help="vorhandenes Konto mit derselben Kennung überschreiben")
+    ki.set_defaults(func=cmd_account_import)
+    kn = sub.add_parser("konto-neu", help="Simulations-Konto direkt hier anlegen (z. B. auf dem Server)")
+    kn.add_argument("name")
+    kn.add_argument("--stufe", default="clever", help="Risikostufe, z. B. clever, ausgewogen, sicher, maximal")
+    kn.add_argument("--geld", type=float, default=10000.0, help="Startgeld (virtuell)")
+    kn.set_defaults(func=cmd_account_new)
+    ha = sub.add_parser("handy-adresse", help="Adresse der Handy-Seite anzeigen (mit --konto)")
+    ha.set_defaults(func=cmd_phone_address)
 
     fl = sub.add_parser("flatten", help="Not-Aus beim Broker: alles stornieren und schließen")
     fl.add_argument("--config")

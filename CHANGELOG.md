@@ -1,5 +1,26 @@
 # Änderungen
 
+## 3.1.0 – 04.12.2026 – Server-Betrieb: TRAID läuft weiter, auch wenn der PC aus ist
+- **Server-Modus** (`traid/server.py`, `autopilot --web`):
+  - Autopilot, Handy-Seite und Benachrichtigungen ohne Oberfläche
+  - Befehle von der Handy-Seite im Hauptfaden; sauberes Beenden bei SIGTERM, Depot wird fortgesetzt
+  - Konto-Stand alle 60 s gemerkt
+- **Handy-Seite:**
+  - `status_dict` ohne tkinter (`traid/summary.py`: Wert, Bestand, Bausteine, letzte Käufe)
+  - Manifest für „Zum Home-Bildschirm“; zeigt, wo TRAID läuft
+- **Konto-Umzug:**
+  - `export_account`/`import_account` (nur bekannte Dateien, Kassenbuch per SQLite-Backup, keine Schlüssel)
+  - Menü *Konto … → Für den Server exportieren* mit Angebot, den Autopiloten am PC anzuhalten
+- **Kommandozeile:** `konten`, `konto-neu`, `konto-export`, `konto-import`, `handy-adresse`; `--web`, `--web-port`,
+  `--web-host`.
+- **`scripts/server_setup.sh`:**
+  - Debian 12/Ubuntu 24.04, neueste Release-Version, Selbsttest
+  - Dienst-Vorlage `traid@.service`, Auslagerungsdatei bei 1 GB, `update`
+- **`docs/SERVER.md` neu:**
+  - Google Cloud e2-micro (kostenlos), Oracle Always Free, Raspberry Pi, Mietserver
+  - Tailscale für das Handy, echtes Geld auf dem Server
+- **Tests:** `tests/test_server_v31.py`.
+
 ## 3.0.0 – 04.12.2026 – Bausteine (Clever 3.0) und kompaktere Oberfläche
 - **Bausteine** (`traid/strategies/sleeves.py`, Strategie „bausteine“):
   - mehrere Regeln mit festen Anteilen in einem Depot, je Baustein eigene Werte, eigener Zustand und Hebel

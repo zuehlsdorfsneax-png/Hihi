@@ -6,14 +6,12 @@ Charts und Erklärungen bleiben in der genauen Übersicht (Umschalter oben).
 from __future__ import annotations
 
 import tkinter as tk
-from datetime import datetime
-from decimal import Decimal
 from tkinter import ttk
 
 from ..engine import EngineState
-from ..models import Side
 from ..money import fmt_money, fmt_pct
-from . import texts
+from ..summary import (event_sentences, holding_lines, money_lines, sleeve_line,  # noqa: F401
+                       when_text)
 from .theme import L, M, S, XL, XS, px, type_font
 
 
@@ -23,100 +21,14 @@ def _tone(pal: dict, value) -> str:
     return pal["pos"] if value > 0 else pal["neg"]
 
 
-def when_text(ts: datetime) -> str:
-    """„heute 08:20“, „gestern 08:20“ oder „07.06.2024“."""
-    local = ts.astimezone()
-    today = datetime.now().astimezone().date()
-    if local.date() == today:
-        return f"heute {local:%H:%M}"
-    if (today - local.date()).days == 1:
-        return f"gestern {local:%H:%M}"
-    return f"{local:%d.%m.%Y}"
 
 
-def money_lines(snap, account=None, baseline=(None, None)) -> dict:
-    """Die Sätze der Geld-Karte – getrennt von der Oberfläche, damit sie testbar sind."""
-    a = snap.account
-    ccy = a.currency
-    since = f"seit Kontoeröffnung am {account.created_date}" if account is not None else "seit dem Start"
-    out = {
-        "value": fmt_money(a.equity, ccy),
-        "change": f"{fmt_money(a.net_pnl, ccy, True)} ({fmt_pct(a.net_pnl_pct, True, 1)}) {since}",
-        "change_value": a.net_pnl,
-        "paid": f"Eingezahlt: {fmt_money(a.deposits, ccy)}"
-                + (" (virtuelles Geld)" if snap.mode.value == "paper" else ""),
-    }
-    parts = []
-    day = texts.day_change(snap)
-    if day is not None:
-        parts.append(f"Heute: {fmt_money(day, ccy, True)}")
-    last_value, last_seen = baseline
-    if last_value is not None and last_seen and getattr(snap, "ticks", 1) > 0:
-        delta = a.equity - Decimal(str(last_value))
-        try:
-            seen = when_text(datetime.fromisoformat(last_seen))
-        except ValueError:
-            seen = ""
-        parts.append(f"seit deinem letzten Besuch ({seen}): {fmt_money(delta, ccy, True)}")
-    out["recent"] = "  ·  ".join(parts)
-    return out
 
 
-def holding_lines(snap, rows: list[dict]) -> list[dict]:
-    """Je gehaltenem Wert: Name, Börse, gekauft für, jetzt wert, plus/minus – plus Bargeld und Geliehenes."""
-    from ..exchanges import venue_of
-    a = snap.account
-    out = []
-    for r in rows:
-        qty = r["qty"]
-        if not qty:
-            continue
-        cost = abs(Decimal(str(qty))) * Decimal(str(r["avg"])) if r.get("avg") else None
-        venue = venue_of(r["symbol"])
-        kind = "auf fallende Kurse (Short)" if qty < 0 else ""
-        out.append({"name": r["name"], "where": venue.label + (f" · {kind}" if kind else ""),
-                    "cost": cost, "value": r["value"], "pnl": r.get("pnl"), "pct": r.get("pct")})
-    if a.cash >= 0:
-        out.append({"name": "Bargeld", "where": "nicht angelegt – wartet auf eine Gelegenheit", "cost": None,
-                    "value": a.cash, "pnl": None, "pct": None})
-    else:
-        out.append({"name": "Geliehen (Hebel)", "where": "TRAID hat sich Geld geliehen, um mehr zu kaufen. Das "
-                                                         "verdoppelt Gewinne und Verluste und kostet Zinsen.",
-                    "cost": None, "value": a.cash, "pnl": None, "pct": None})
-    return out
 
 
-def event_sentences(snap, limit: int = 5) -> list[tuple[str, str]]:
-    """Letzte Käufe/Verkäufe als ganze Sätze: („heute 08:20“, „Bitcoin für 3.523,37 € verkauft“)."""
-    out = []
-    ccy = snap.account.currency
-    for f in reversed(snap.recent_fills[-limit:]):
-        verb = "gekauft" if f.side is Side.BUY else "verkauft"
-        name = texts.short_name(snap, f.symbol, 40)
-        out.append((when_text(f.ts), f"{name} für {fmt_money(f.qty * f.price, ccy)} {verb}"))
-    return out
 
 
-def sleeve_line(snap, cfg) -> str:
-    """Bausteine (z. B. Clever 3.0): wie viel gerade in welchem Teil eingesetzt ist – „Maximal-Regel 3.120 €
-    eingesetzt (Rahmen 30 %) · Nur sehr sicher 6.540 € angelegt (Rahmen 70 %)“. Short-Wetten zählen mit ihrem
-    Betrag (nicht als Minus). Leer, wenn die Stufe keine Bausteine hat."""
-    from ..config import effective_config
-    if snap is None or cfg is None:
-        return ""
-    eff = effective_config(cfg)
-    if eff.strategy.name != "bausteine":
-        return ""
-    ccy = snap.account.currency
-    parts = []
-    for sl in eff.strategy.params["sleeves"]:
-        held = [(s, p) for s, p in snap.account.positions.items() if s in sl["symbols"] and p.qty]
-        value = sum((abs(p.qty) * p.last_price for _, p in held), Decimal(0))
-        short = any(p.qty < 0 for _, p in held)
-        verb = "angelegt" if sl.get("safe") else "eingesetzt"
-        parts.append(f"{sl['name']} {fmt_money(value, ccy)} {verb}" + (" (davon Short)" if short else "")
-                     + f" – Rahmen {float(sl['share']) * 100:.0f} %")
-    return "Bausteine: " + "  ·  ".join(parts) + ". Was gerade keinen Trend hat, wartet als Bargeld."
 
 
 def status_sentence(snap, running: bool) -> tuple[str, str]:

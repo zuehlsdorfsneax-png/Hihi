@@ -154,6 +154,56 @@ Was geändert wurde:
 - Beides steht im Kassenbuch. Auch das Fortsetzen nach einem Absturz rechnet es korrekt nach.
 - **Budget-Deckel bei Broker-Konten:** Das bisherige Ergebnis von TRAID wird dauerhaft gespeichert (je Broker und Konto-Art). Ein Neustart „vergisst“ also keine Verluste. Anzeigen und zurücksetzen: *Einstellungen → Echtes Geld / Broker verbinden*.
 
+### Neu in Version 3.1: TRAID läuft weiter, auch wenn dein PC aus ist
+
+TRAID kann jetzt auf einem kleinen Server im Internet rund um die Uhr laufen, **möglichst kostenlos** (Anleitung Schritt für Schritt: [docs/SERVER.md](docs/SERVER.md)).
+
+**Was dann ohne PC funktioniert:**
+- Autopilot mit deinem Depot, Clever 3.0 und allem anderen
+- die **Handy-Seite** mit Wert, plus/minus, Bausteinen und letzten Käufen; dort kannst du den Autopiloten anhalten und Benachrichtigungen an- und ausschalten
+- die **Benachrichtigungen** über ntfy, Telegram und E-Mail
+- tägliche Sicherungen und Berichte
+
+**Kostenlose Server:**
+
+| Server | Kosten | Hinweis |
+|---|---|---|
+| Google Cloud e2-micro (empfohlen) | 0 € im Free Tier | US-Rechenzentrum, 1 GB Speicher; TRAID braucht gemessen ca. 180 MB |
+| Oracle Cloud „Always Free“ | 0 € | stärker, aber Oracle kann „untätige“ Server zurückfordern |
+| Raspberry Pi / alter Laptop zu Hause | Strom | läuft, solange zu Hause Strom und Internet da sind |
+
+Das Handy erreicht den Server über **Tailscale**. Das ist für Privatleute kostenlos und verschlüsselt, und am Server müssen keine Ports offen sein. Die Seite lässt sich auf dem iPhone mit *Zum Home-Bildschirm* wie eine App ablegen.
+
+**So geht es (Kurzfassung):**
+1. **Server anlegen** (Google: e2-micro, Debian 12, Standard-Festplatte) und dort ausführen:
+   - `curl -fsSL https://raw.githubusercontent.com/zuehlsdorfsneax-png/Hihi/HEAD/scripts/server_setup.sh -o setup.sh`
+   - `sudo bash setup.sh`
+2. **Konto auf den Server bringen:**
+   - neu anlegen: `… -m traid konto-neu "Mein Depot" --stufe clever`
+   - oder vom PC mitnehmen: in TRAID *Konto … → Für den Server exportieren* wählen, dann auf dem Server `… -m traid konto-import konto-1.zip`
+3. **Starten:** `sudo systemctl enable --now traid@konto-1`. TRAID läuft dann auch nach jedem Neustart des Servers weiter.
+4. **Handy:** Tailscale auf Server und Handy installieren, dann die Adresse aus `… -m traid --konto konto-1 handy-adresse` öffnen.
+
+**Neu im Programm:**
+- `autopilot --web` startet die Handy-Seite ohne Oberfläche. Der Zugangscode wird bei Bedarf erzeugt und gemerkt, die Adresse steht in `handy-adresse.txt` (nur für dich lesbar).
+- Neue Befehle: `konten`, `konto-neu`, `konto-export`, `konto-import`, `handy-adresse`.
+- **Server-Neustart:** TRAID beendet sich sauber (SIGTERM) und setzt das Depot danach fort.
+- **Einrichtungs-Skript** `scripts/server_setup.sh`:
+  - installiert die neueste Version und prüft sie mit dem Selbsttest
+  - legt den Dienst `traid@<konto>` an
+  - richtet bei kleinem Speicher eine Auslagerungsdatei ein
+  - aktualisiert später mit `update`
+- **Konto-Export:** Einstellungen und Kassenbuch als stimmige Kopie, auch während TRAID läuft. Nie Schlüssel; die gehören auf dem Server in `/etc/traid.env`.
+- **Sicherheit:**
+  - Ein Konto läuft entweder am PC oder auf dem Server; beim Export bietet TRAID an, es am PC anzuhalten.
+  - Echtes Geld lässt sich über das Handy nur anhalten, nie starten.
+
+**Ehrlich:**
+- Kostenlose Angebote können sich ändern, Google verlangt zur Anmeldung eine Kreditkarte, und ein Budget-Alarm von 1 € ist eine gute Sicherheitsleine.
+- Gewinn ist nie garantiert.
+
+**Quellen:** [Google Cloud Free Tier](https://docs.cloud.google.com/free) · [Oracle Always Free](https://docs.oracle.com/en-us/iaas/Content/FreeTier/resourceref.htm) · [Tailscale Funnel](https://tailscale.com/kb/1223/)
+
 ### Neu in Version 3.0: Bausteine – „Clever 3.0“ – und eine kompaktere Oberfläche
 
 **Der Algorithmus: Bausteine.** Bisher hatte jedes Depot genau eine Regel. Ab 3.0 kann eine Risikostufe aus **mehreren Regeln mit festen Anteilen** bestehen. Jede Regel hat eigene Werte, einen eigenen Zustand und einen eigenen Hebel, alles in einem Depot.
