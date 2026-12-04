@@ -1,5 +1,41 @@
 # Änderungen
 
+## 3.4.0 – 04.12.2026 – Sicherheitsprüfung: Echtgeld-Weg und Datenschutz
+Prüfung des Programms aus Sicht von Handel und Sicherheit. Jeder Befund hat einen Test in `tests/test_audit_v34.py`.
+- **Risikosperre übersteht Neustarts (Broker-Konten):**
+  - Gespeichert werden Drawdown-Sperre („bis zur Freigabe von Hand“), Tagesverlust-Sperre (nur am selben Tag),
+    Höchststand und Tagesbeginn.
+  - Vorher begann jeder Programmstart einen neuen Lauf ohne Sperre. Nach einem Absturz oder Neustart kaufte TRAID
+    sofort wieder.
+  - „Sperre aufheben“ hebt sie auch gespeichert auf.
+- **Echtgeld startet nie mit einem Auszahl-Schlüssel:**
+  - Darf der API-Schlüssel Geld abheben, verweigert TRAID den Start.
+  - Vorher gab es nur einen Hinweis im Verbindungstest.
+- **Budget-Deckel kürzt statt abzulehnen:**
+  - Nach Gewinnen wurde der nächste Kauf ganz abgelehnt, und TRAID blieb unnötig in Bargeld.
+  - Jetzt kauft es bis zum freien Rest des Deckels. Bestehende Positionen werden deswegen nicht verkauft.
+- **Höchstbetrag je Auftrag:**
+  - Größere Käufe werden in Teilaufträge zerlegt, höchstens 4 je Signal.
+  - Vorher wurden sie immer abgelehnt; mit nur einem Wert kaufte TRAID nie.
+- **Kraken, verspätet angekommener Auftrag:**
+  - Nach einem Netzfehler prüft TRAID 15 Minuten lang, ob der Auftrag doch angekommen ist, und zählt ihn dann als
+    eigenen.
+  - Vorher galt er als „fremd“, und TRAID hätte über das Budget hinaus nachkaufen können.
+- **Diagnosepaket ohne Zugangsdaten:**
+  - ntfy-Thema, Zugangscode der Handy-Seite, E-Mail und Telegram-Chat werden aus Einstellungen, Protokollen und
+    Berichten entfernt.
+  - Mit dem ntfy-Thema kann man mitlesen und im Server-Betrieb Befehle schicken.
+- **Handy-Seite gehärtet:**
+  - Zeitlimit für Verbindungen
+  - keine internen Fehlertexte nach außen
+  - negative Längenangaben abgefangen
+- Geprüft ohne Befund:
+  - Backtest ohne Blick in die Zukunft: Ausführung zur nächsten Eröffnung, mit Spread und Gebühren
+  - Kraken-Aufträge werden nie blind wiederholt
+  - PIN als PBKDF2-Hash
+  - Konto-Import gegen Pfad-Tricks geschützt
+  - Handy-Seite nur mit zufälligem Zugangscode
+
 ## 3.3.0 – 04.12.2026 – Echtes Geld mit Kraken auf dem Server, Handy-Befehle ohne VPN
 - **Handy-Befehle über ntfy** (`traid/phone_ntfy.py`): Der Server liest das ntfy-Thema mit.
   - `status`, `pause`, `weiter` (nur Simulation), `stumm`, `laut`, `NOTAUS` (nur in Großbuchstaben)

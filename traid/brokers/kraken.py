@@ -108,6 +108,9 @@ class KrakenBroker(Broker):
         self._fills_after: datetime | None = None
         self._pairs: dict[str, dict] = {}
         self._start_equity: Decimal | None = None
+        #: Aufträge mit unklarer Antwort (Netz/5xx), die bei der Sofort-Prüfung noch nicht zu finden waren:
+        #: noch 15 Minuten nachsehen – kommt einer verspätet an, zählt er als TRAIDs eigener (nie „fremd“)
+        self._unconfirmed: dict[int, dict] = {}
 
     # ------------------------------------------------------------------ HTTP
     def _next_nonce(self) -> int:
@@ -429,6 +432,8 @@ class KrakenBroker(Broker):
             if found:
                 self._bind(order, found)
                 return True, found, ""
+            self._unconfirmed[ref] = {"order_id": order.id, "until": self.clock() + timedelta(minutes=15),
+                                      "leg": self._legs.get(order.id)}
             return False, None, f"Kraken: nicht bestätigt ({exc}) – nicht gesendet"
         except BrokerError as exc:
             return False, None, str(exc)
@@ -490,11 +495,34 @@ class KrakenBroker(Broker):
                              status=OrderStatus.OPEN, broker_order_id=txid, tag="extern"))
         return out
 
+    def _resolve_unconfirmed(self) -> list[Order]:
+        """Unklare Aufträge nachprüfen: Ist einer verspätet bei Kraken angekommen, wird er TRAIDs Auftrag zugeordnet
+        (seine Ausführungen zählen dann zum eigenen Bestand und zum Budget) – sonst nach 15 Minuten vergessen."""
+        found = []
+        now = self.clock()
+        for ref, info in list(self._unconfirmed.items()):
+            txid = self._find_by_userref(ref)
+            order = self._orders.get(info["order_id"])
+            if txid and order is not None:
+                self._bind(order, txid)
+                if info.get("leg"):
+                    info["leg"]["phase"] = "market"
+                    self._legs[order.id] = info["leg"]
+                order.status = OrderStatus.PARTIALLY_FILLED if order.filled_qty > 0 else OrderStatus.OPEN
+                order.reason = "Kraken: Auftrag kam trotz Netzfehler an – wird als TRAIDs eigener gezählt"
+                order.updated_at = now
+                found.append(order)
+                del self._unconfirmed[ref]
+            elif now > info["until"]:
+                del self._unconfirmed[ref]
+        return found
+
     def poll_order_updates(self) -> list[Order]:
+        late = self._resolve_unconfirmed() if self._unconfirmed else []
         pending = {o.broker_order_id: o for o in self._orders.values()
                    if o.broker_order_id and not o.status.is_final}
         if not pending:
-            return []
+            return late
         result = self._private("QueryOrders", {"txid": ",".join(list(pending)[:50])})
         changed = []
         now = self.clock()
@@ -513,7 +541,7 @@ class KrakenBroker(Broker):
             order.updated_at = now
             if (order.status, order.filled_qty) != before:
                 changed.append(order)
-        return changed
+        return late + [o for o in changed if o not in late]
 
     def _apply_leg(self, order: Order, data: dict, leg: dict | None) -> None:
         """Stand eines Kraken-Auftrags übernehmen – bei „Limit zuerst“ plus die schon ausgeführten Teile."""

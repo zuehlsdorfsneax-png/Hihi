@@ -191,6 +191,13 @@ class TradingEngine:
                                       f"('{LIVE_CONFIRM_WORD}').")
             if not broker.is_live_money:
                 raise PermissionError("Echtgeld-Modus verlangt einen Echtgeld-Broker-Zugang")
+            try:
+                can_withdraw = broker.can_withdraw()
+            except Exception:                         # Prüfung nicht möglich: Hinweis steht im Verbindungstest
+                can_withdraw = None
+            if can_withdraw is True:
+                raise PermissionError("Der API-Schlüssel darf Geld abheben (Auszahlungsrecht). TRAID handelt damit "
+                                      "nicht – beim Broker einen Schlüssel OHNE Auszahlungsrecht anlegen.")
         if self.mode is not Mode.LIVE and broker.is_live_money:
             raise PermissionError("Broker ist auf ECHTGELD konfiguriert, Modus ist aber nicht 'live'")
 
@@ -311,6 +318,7 @@ class TradingEngine:
                     foreign[symbol] = at_broker - mine
         self._run_started = ts
         self.state = EngineState.RUNNING
+        self._load_risk_state(ts)
         self.emit("info", "system",
                   f"Lauf {self.run_id} gestartet – Modus {self.mode.label}, Broker {self.broker.name}, "
                   f"Strategie {self.strategy.describe()}, Startwert {fmt_money(starting, snap.currency)}", ts=ts)
@@ -490,6 +498,7 @@ class TradingEngine:
                     self._do_kill("Not-Aus ausgelöst")
                 elif cmd.name == "reset_risk":
                     self.risk.reset_lock()
+                    self._save_risk_state()
                     self.emit("info", "risk", "Risikosperre manuell aufgehoben")
                 elif cmd.name == "manual":
                     result = self._do_manual(cmd.payload)
@@ -795,6 +804,66 @@ class TradingEngine:
     def _budget_key(self) -> str:
         return f"budget:{self.mode.value}:{self.broker.name}"
 
+    # ------------------------------------------------------------------ Risiko-Zustand über Neustarts (Broker)
+    @property
+    def _risk_persistent(self) -> bool:
+        """Broker-Konten (Demo/Echtgeld) beginnen bei jedem Start einen neuen Lauf – Höchststand, Tagesbeginn und
+        Sperren müssen deshalb über den Lauf hinaus gespeichert werden (sonst hebt ein Neustart jede Sperre auf)."""
+        return self.store is not None and self.mode in (Mode.BROKER_PAPER, Mode.LIVE)
+
+    def _risk_key(self) -> str:
+        return f"riskstate:{self.mode.value}:{self.broker.name}"
+
+    def _risk_state(self) -> dict:
+        r = self.risk
+        keep_lock = r.lock_kind in ("drawdown", "manual", "daily")
+        return {"peak": str(r.peak_equity) if r.peak_equity is not None else "",
+                "day": r.day.isoformat() if r.day else "",
+                "day_start": str(r.day_start_equity) if r.day_start_equity is not None else "",
+                "lock_kind": r.lock_kind if keep_lock else "", "lock_reason": r.lock_reason if keep_lock else "",
+                "cap": str(r.capital_limit or "")}
+
+    def _save_risk_state(self) -> None:
+        if not self._risk_persistent:
+            return
+        import json
+        value = json.dumps(self._risk_state(), sort_keys=True)
+        if self._saved_state.get("__risk__") != value:
+            self.store.set_checkpoint("__global__", self._risk_key(), value)
+            self._saved_state["__risk__"] = value
+
+    def _load_risk_state(self, now: datetime) -> None:
+        """Nach einem Neustart: Drawdown-Sperre (bis zur Freigabe von Hand), Tagesverlust-Sperre und Tagesbeginn
+        (nur am selben Tag) sowie den Höchststand wiederherstellen."""
+        if not self._risk_persistent:
+            return
+        import json
+        from datetime import date as _date
+        raw = self.store.get_checkpoint("__global__", self._risk_key())
+        if not raw:
+            return
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            return
+        r = self.risk
+        same_basis = data.get("cap", "") == str(r.capital_limit or "")
+        today = self.calendar.session_date(now)
+        try:
+            day = _date.fromisoformat(data["day"]) if data.get("day") else None
+        except ValueError:
+            day = None
+        if same_basis and data.get("peak"):
+            r.peak_equity = D(data["peak"])
+        if same_basis and day == today and data.get("day_start"):
+            r.day, r.day_start_equity = day, D(data["day_start"])
+        kind = data.get("lock_kind") or ""
+        if kind in ("drawdown", "manual") or (kind == "daily" and day == today):
+            r.lock(kind, data.get("lock_reason") or "Risikosperre")
+            self.emit("warn", "risk", f"Risikosperre besteht nach dem Neustart weiter: {r.lock_reason} – "
+                                      "keine neuen Käufe bis zur Freigabe („Sperre aufheben“)." if kind != "daily"
+                      else f"Tagesverlust-Sperre besteht nach dem Neustart weiter: {r.lock_reason}", ts=now)
+
     def _budget_saved(self) -> Decimal:
         value = self.store.get_checkpoint("__global__", self._budget_key()) if self.store else None
         return D(value) if value else ZERO
@@ -848,6 +917,24 @@ class TradingEngine:
                 reserved = self.risk.reserved_cash(self._open_orders(), prices, ref_price)
                 free = affordable_notional(snap.cash - reserved, self.fee_profile, self.cfg.trading.sell_fee_reserve)
                 value = current_value + min(add, free)
+        if self.risk.capital_limit is not None:
+            # Budget-Deckel: so viel darf TRAID höchstens einsetzen (auch nach Gewinnen). Neue Käufe auf den freien
+            # Rest kürzen statt sie ganz abzulehnen; bestehende Positionen werden deshalb nicht verkauft.
+            cap = self.risk.capital_limit * D(str(self.cfg.risk.max_leverage)) * D("0.99")
+            pending: dict[str, Decimal] = {}
+            for o in self._open_orders():
+                pending[o.symbol] = pending.get(o.symbol, ZERO) + o.signed_remaining
+            used = ZERO
+            for sym in (set(snap.positions) | set(pending)) & self.risk.managed_symbols:
+                if sym == symbol:
+                    continue
+                qty_other = (snap.positions[sym].qty if sym in snap.positions else ZERO) + pending.get(sym, ZERO)
+                px = self.last_prices.get(sym, (None, None))[0] or (
+                    snap.positions[sym].last_price if sym in snap.positions else None) or ref_price
+                used += abs(qty_other) * px
+            current_value = abs(self._pos(symbol)) * ref_price
+            if value > current_value:
+                value = max(current_value, min(value, max(cap - used, ZERO)))
         qty = value / ref_price
         # Leerverkäufe von Aktien/ETFs bei Brokern meist nur in ganzen Stücken; Krypto (Margin) auch in Bruchteilen
         from .market_calendar import trades_around_the_clock
@@ -978,11 +1065,42 @@ class TradingEngine:
             diff = target_qty
             if diff == 0:
                 return
-        order = self._new_order(symbol, diff, tag, now)
-        order.reason = (reason or "")[:300]       # warum gekauft/verkauft – für Transaktionen und Testbericht
-        self.emit("info", "strategy",
-                  f"Signal {symbol}: Ziel {target:+.2f} ({reason}) -> {order.describe()}", ts=now)
-        self._submit(order, ref_price, price_ts, now)
+        for part in self._split_by_order_limit(symbol, diff, current, ref_price, now):
+            order = self._new_order(symbol, part, tag, now)
+            order.reason = (reason or "")[:300]   # warum gekauft/verkauft – für Transaktionen und Testbericht
+            self.emit("info", "strategy",
+                      f"Signal {symbol}: Ziel {target:+.2f} ({reason}) -> {order.describe()}", ts=now)
+            if not self._submit(order, ref_price, price_ts, now):
+                break
+
+    #: höchstens so viele Teilaufträge je Signal (der Rest folgt beim nächsten Signal; der Budget-Deckel gilt immer)
+    MAX_PARTS = 4
+
+    def _split_by_order_limit(self, symbol: str, diff: Decimal, current: Decimal, ref_price: Decimal,
+                              now: datetime) -> list[Decimal]:
+        """Höchstbetrag je Auftrag: Risiko erhöhende Aufträge, die größer wären, in Teile zerlegen – statt sie ganz
+        abzulehnen (sonst kaufte TRAID z. B. mit nur einem Wert und Höchstbetrag = halbes Budget nie)."""
+        limit = D(str(self.cfg.risk.max_order_value or 0))
+        pending = sum((o.signed_remaining for o in self._open_orders() if o.symbol == symbol), ZERO)
+        if limit <= 0 or ref_price <= 0 or abs(diff) * ref_price <= limit or is_risk_reducing(current + pending, diff):
+            return [diff]
+        from .market_calendar import trades_around_the_clock
+        fractional = self.allow_fractional and (diff > 0 or trades_around_the_clock(symbol))
+        step = round_qty(limit * D("0.995") / ref_price, fractional, self.broker.qty_step)
+        if step <= 0:
+            self._note_once(symbol, now, f"{symbol}: Ein Stück kostet mehr als der Höchstbetrag je Auftrag "
+                                         f"({fmt_money(limit, self.cfg.currency)}) – kein Kauf")
+            return []
+        parts, rest = [], abs(diff)
+        while rest > 0 and len(parts) < self.MAX_PARTS:
+            q = min(step, rest)
+            if q * ref_price < self.risk.min_order_value:
+                break
+            parts.append(q * (1 if diff > 0 else -1))
+            rest -= q
+        self._note_once(symbol, now, f"{symbol}: Auftrag in {len(parts)} Teilen – höchstens "
+                                     f"{fmt_money(limit, self.cfg.currency)} je Auftrag")
+        return parts
 
     def _min_qty(self, symbol: str) -> Decimal | None:
         cache = self.__dict__.setdefault("_min_qty_cache", {})
@@ -1086,6 +1204,7 @@ class TradingEngine:
         snap = self._own_view(self._account())
         for ev in self.risk.update(snap, now):
             self.emit(ev.level, ev.category, ev.message, ts=ev.ts)
+        self._save_risk_state()
         self._check_stops(now)
 
     def _charge_own_borrow(self, days: int, now: datetime | None = None) -> None:

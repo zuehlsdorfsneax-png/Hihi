@@ -151,6 +151,7 @@ class MobileServer:
         class Handler(BaseHTTPRequestHandler):
             server_version = "TRAID"
             sys_version = ""
+            timeout = 10                               # langsame/offene Verbindungen nicht ewig festhalten
 
             def log_message(self, fmt, *args):      # kein Protokoll je Anfrage
                 pass
@@ -192,9 +193,9 @@ class MobileServer:
                 elif path == "/api/status":
                     try:
                         self._json(200, server_ref.status_fn())
-                    except Exception as exc:          # nie den Server abstürzen lassen
+                    except Exception:                 # nie den Server abstürzen lassen, keine Interna zeigen
                         log.exception("Status für die Handy-Seite fehlgeschlagen")
-                        self._json(500, {"error": str(exc)})
+                        self._json(500, {"error": "Status gerade nicht verfügbar"})
                 else:
                     self._send(404, b"", "text/plain")
 
@@ -203,7 +204,7 @@ class MobileServer:
                     self._json(403, {"message": "nicht erlaubt"})
                     return
                 try:
-                    length = min(int(self.headers.get("Content-Length") or 0), 1000)
+                    length = max(0, min(int(self.headers.get("Content-Length") or 0), 1000))
                     cmd = json.loads(self.rfile.read(length) or b"{}").get("cmd", "")
                 except (ValueError, AttributeError):
                     cmd = ""

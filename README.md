@@ -154,6 +154,22 @@ Was geändert wurde:
 - Beides steht im Kassenbuch. Auch das Fortsetzen nach einem Absturz rechnet es korrekt nach.
 - **Budget-Deckel bei Broker-Konten:** Das bisherige Ergebnis von TRAID wird dauerhaft gespeichert (je Broker und Konto-Art). Ein Neustart „vergisst“ also keine Verluste. Anzeigen und zurücksetzen: *Einstellungen → Echtes Geld / Broker verbinden*.
 
+### Neu in Version 3.4: Sicherheitsprüfung
+
+TRAID wurde wie von einem Prüfer für Handel und Sicherheit durchgesehen. Gefunden und behoben:
+
+| Schwachstelle | Folge vorher | Jetzt |
+|---|---|---|
+| Risikosperre ging beim Neustart verloren (Broker-Konten) | Nach Absturz oder Neustart kaufte TRAID trotz Drawdown-Sperre sofort wieder | Sperre, Höchststand und Tagesverlust bleiben gespeichert, bis du sie aufhebst |
+| Schlüssel mit Auszahlrecht nur gemeldet | Echtgeld lief trotzdem | Start wird verweigert |
+| Budget-Deckel lehnte nach Gewinnen ab | TRAID blieb unnötig in Bargeld | Kauf wird auf den freien Rest gekürzt |
+| Höchstbetrag je Auftrag lehnte große Käufe ab | Mit nur einem Wert kaufte TRAID nie | Kauf in Teilen (höchstens 4 je Signal) |
+| Kraken-Auftrag nach Netzfehler verspätet angekommen | Galt als fremd, Budget hätte überschritten werden können | TRAID prüft 15 Minuten nach und zählt ihn als eigenen |
+| Diagnosepaket enthielt ntfy-Thema und Zugangscode | Wer es bekam, konnte mitlesen und Befehle schicken | Zugangsdaten werden entfernt |
+| Handy-Seite ohne Zeitlimit | Ein Gerät im WLAN konnte sie blockieren | Zeitlimit und sichere Fehlermeldungen |
+
+Simulation und Backtests sind davon nicht betroffen. Die gemessenen Ergebnisse bleiben gleich.
+
 ### Neu in Version 3.3: Echtes Geld mit Kraken rund um die Uhr, Handy ohne VPN
 
 TRAID kann jetzt auf dem kostenlosen Google-Server **mit echtem Geld über Kraken** handeln, also Bitcoin und Ether
