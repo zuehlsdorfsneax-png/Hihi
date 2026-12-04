@@ -1,0 +1,4 @@
+
+== Einstellungen wackeln (Clever-Regel, Tageskurse 2018–2026 und ab 2022)
+clever3                Max2 2018      Standard:  +27.6% DD 15 · atr=7:  +24.5% DD 15 · atr=13:  +23.5% DD 16 · mult=2.1:  +18.2% DD 16 · mult=3.9:  +24.3% DD 16 · fng=50:  +27.9% DD 17 · fng=70:  +25.1% DD 14 · share=0.25:   +6.1% DD  4 · share=0.35:   +9.0% DD  6
+clever3                Max2 ab 2022   Standard:  +23.7% DD 11 · atr=7:  +20.0% DD 10 · atr=13:  +18.6% DD 12 · mult=2.1:  +13.8% DD 16 · mult=3.9:  +17.6% DD 16 · fng=50:  +21.7% DD 13 · fng=70:  +20.6% DD 11 · share=0.25:   +5.0% DD  3 · share=0.35:   +7.5% DD  4

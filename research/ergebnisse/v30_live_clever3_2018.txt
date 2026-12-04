@@ -1,0 +1,11 @@
+
+=== Live-Simulation clever3 2018-01-02 – 2026-11-30 (16275 Abfragen, 666 s) ===
+Strategie bausteine {'sleeves': [{'name': 'Maximal', 'preset': 'maximal', 'share': 0.3, 'strategy': 'supertrend', 'params': {'short_mom': 365, 'short_mult': 2.0, 'short_crypto': 1, 'base_size': 0.5, 'fng_boost': 60, 'sent_all': 1}, 'symbols': ['SXRV.DE', 'BTC-EUR', 'ETH-EUR'], 'leverage': 2.0, 'short': True, 'safe': False}, {'name': 'Nur sehr sicher', 'preset': 'sicher', 'share': 0.7, 'strategy': 'autopilot', 'params': {'profile': 0}, 'symbols': ['XEON.DE', 'EUNH.DE', '4GLD.DE'], 'leverage': 1.0, 'short': False, 'safe': True}], 'leverage': 2.0}, Hebel 2.0, Gewinnsicherung 0.0, Sparplan 0.0 €/Monat
+Einzahlungen 10000.00 €, Depotwert 87466.76 € (x8.75, ca. 27.6 % p. a. ohne Zeitgewichtung), Gebühren 949.00 €, Zinsen 6579.49 €
+Größter Rückgang (live): −15.1 %
+Ausführungen 949, Aufträge 949, abgelehnt 0
+Fehler im Protokoll: 0
+Warnungen (häufigste): [('Selbstkontrolle aktiv', 8), ('4GLD.DE', 7), ('EUNH.DE', 5), ('XEON.DE', 5), ('SXRV.DE', 5), ('ETH-EUR', 1)]
+Kassenbuch = Cash: True  (92527.92 vs 92527.92)
+Offene Aufträge am Ende: 0, wartende Signale: ['4GLD.DE', 'EUNH.DE', 'SXRV.DE', 'XEON.DE']
+Berichte geschrieben: 3266 Tages-, 465 Wochen-, 106 Monatsberichte

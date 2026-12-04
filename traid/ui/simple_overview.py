@@ -98,8 +98,9 @@ def event_sentences(snap, limit: int = 5) -> list[tuple[str, str]]:
 
 
 def sleeve_line(snap, cfg) -> str:
-    """Bausteine (z. B. Clever 3.0): wie viel gerade in welchem Teil steckt – „Maximal-Regel 3.120 € (Ziel 30 %) ·
-    Nur sehr sicher 6.540 € (Ziel 70 %) · Bargeld 340 €“. Leer, wenn die Stufe keine Bausteine hat."""
+    """Bausteine (z. B. Clever 3.0): wie viel gerade in welchem Teil eingesetzt ist – „Maximal-Regel 3.120 €
+    eingesetzt (Rahmen 30 %) · Nur sehr sicher 6.540 € angelegt (Rahmen 70 %)“. Short-Wetten zählen mit ihrem
+    Betrag (nicht als Minus). Leer, wenn die Stufe keine Bausteine hat."""
     from ..config import effective_config
     if snap is None or cfg is None:
         return ""
@@ -109,11 +110,13 @@ def sleeve_line(snap, cfg) -> str:
     ccy = snap.account.currency
     parts = []
     for sl in eff.strategy.params["sleeves"]:
-        value = sum((p.qty * p.last_price for s, p in snap.account.positions.items() if s in sl["symbols"]),
-                    Decimal(0))
-        parts.append(f"{sl['name']} {fmt_money(value, ccy)} (Ziel {float(sl['share']) * 100:.0f} %)")
-    parts.append(f"Bargeld {fmt_money(snap.account.cash, ccy)}")
-    return "Bausteine: " + "  ·  ".join(parts)
+        held = [(s, p) for s, p in snap.account.positions.items() if s in sl["symbols"] and p.qty]
+        value = sum((abs(p.qty) * p.last_price for _, p in held), Decimal(0))
+        short = any(p.qty < 0 for _, p in held)
+        verb = "angelegt" if sl.get("safe") else "eingesetzt"
+        parts.append(f"{sl['name']} {fmt_money(value, ccy)} {verb}" + (" (davon Short)" if short else "")
+                     + f" – Rahmen {float(sl['share']) * 100:.0f} %")
+    return "Bausteine: " + "  ·  ".join(parts) + ". Was gerade keinen Trend hat, wartet als Bargeld."
 
 
 def status_sentence(snap, running: bool) -> tuple[str, str]:

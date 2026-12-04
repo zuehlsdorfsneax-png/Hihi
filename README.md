@@ -154,6 +154,62 @@ Was geändert wurde:
 - Beides steht im Kassenbuch. Auch das Fortsetzen nach einem Absturz rechnet es korrekt nach.
 - **Budget-Deckel bei Broker-Konten:** Das bisherige Ergebnis von TRAID wird dauerhaft gespeichert (je Broker und Konto-Art). Ein Neustart „vergisst“ also keine Verluste. Anzeigen und zurücksetzen: *Einstellungen → Echtes Geld / Broker verbinden*.
 
+### Neu in Version 3.0: Bausteine – „Clever 3.0“ – und eine kompaktere Oberfläche
+
+**Der Algorithmus: Bausteine.** Bisher hatte jedes Depot genau eine Regel. Ab 3.0 kann eine Risikostufe aus **mehreren Regeln mit festen Anteilen** bestehen. Jede Regel hat eigene Werte, einen eigenen Zustand und einen eigenen Hebel, alles in einem Depot.
+
+Die erste Stufe aus Bausteinen ist das neue **„Clever“**. Früher lagen 70 % des Geldes als Bargeld herum. Jetzt arbeiten sie im sicheren Teil:
+
+| Baustein | Anteil | Werte | Regel |
+|---|---|---|---|
+| Maximal-Regel | 30 % | Nasdaq-100, Bitcoin, Ether | Supertrend je Wert, Hebel nur in Gier-Phasen |
+| Nur sehr sicher | 70 % | Geldmarkt, Staatsanleihen, Gold | Autopilot „vorsichtig“; nie Kredit, wird von der Selbstkontrolle nicht verkleinert |
+
+Live-Simulation über den echten Programmablauf, 10.000 € Start, echte Gebühren und Leihkosten:
+
+| Stufe | 2018 bis heute | größter Einbruch | 2022 bis heute | größter Einbruch |
+|---|---|---|---|---|
+| Ausgewogen | 26.216 € | −19,5 % | 18.877 € | −13,1 % |
+| Clever 2.7 | 66.781 € | −14,8 % | 23.071 € | −12,8 % |
+| **Clever 3.0** | **87.467 €** | **−15,1 %** | **28.255 €** | **−10,7 %** |
+
+**Auf dem Prüfstand für unbekannte Lagen** (`research/robust.py`, README „Neu in Version 2.7“):
+
+| | Clever 2.7 | Clever 3.0 |
+|---|---|---|
+| Nie benutzte echte Zeiten (Dotcom, Finanzkrise, US 2000–2017 …), Ø pro Jahr | +8,1 % | **+10,3 %** |
+| … schlechtester Fall | −0,3 % | −0,3 % |
+| Finanzkrise 2007–2009 | +2,9 % pro Jahr | **+9,9 %** pro Jahr |
+| Künstliche Krisen: Mitte / schlechteste 5 % | −5,0 % / −46 % | **−2,4 %** / −45 % |
+| Neu: „Alles fällt“ (Aktien, Krypto **und** Anleihen wie 2022): schlechteste 10 % | **−7,6 %** | −15,5 % |
+| Einstellungen ±30 %: Spanne ab 2022 pro Jahr | 7,6–16 % | **13,8–21,7 %** |
+
+**Ehrlich:**
+- Fallen Anleihen und Gold zusammen mit Aktien und Krypto, hilft der sichere Teil nicht. Dann verliert Clever 3.0 mehr als die alte Fassung, die Bargeld hielt.
+- Die hohen Zahlen stammen aus einer Zeit mit starkem Nasdaq und starkem Krypto. Gewinn ist nie garantiert.
+
+**Umstellung:**
+- Bestehende Clever-**Simulationen** wechseln beim Öffnen automatisch auf 3.0. Dazu erscheint eine Meldung im Verlauf. Die gekauften Werte bleiben, der sichere Teil wird nach und nach aufgebaut.
+- Echtgeld-Konten wechseln nie von selbst.
+- In der einfachen Übersicht zeigt eine Zeile, wie viel gerade in welchem Baustein steckt.
+
+**Die Oberfläche: kompakter, besonders auf Laptops**
+- **Tabellen:**
+  - Die Spaltenbreite richtet sich nach dem Inhalt, ohne breite Leerräume, und nichts wird abgeschnitten. Nur die letzte Textspalte nimmt den freien Platz.
+  - **Rechtsklick auf eine Spaltenüberschrift:** Spalten ein- und ausblenden. Das wird je Tabelle gemerkt.
+- **Neu: Dichte** (Einstellungen → Konto → Dichte: Automatisch / Kompakt / Normal):
+  - kleinere Zeilen und Abstände
+  - „Automatisch“ wählt kompakt bei kleinen Fenstern, etwa Laptop 1366×768 oder 1920×1080 mit 150 % Skalierung
+- **Seitenleiste:** passt auch auf 768 Pixel Höhe vollständig, auch „Einstellungen“ und „Einfache Ansicht“.
+- **Werte-Tabelle:** Bei schmalem Platz fallen Einstand, „Heute“ und Anteil weg. Name, Status, Kurs, Wert und Gewinn bleiben.
+- **Zeitreise:**
+  - Die Knöpfe stehen in einer eigenen Zeile, nichts ragt mehr über den Rand.
+  - Bei schmalem Fenster stehen die Käufe und Verkäufe unter der Kurve statt daneben.
+- **Kopfzeile:** Bei kompakter Darstellung entfällt die Uhr; die Windows-Uhr ist ohnehin sichtbar.
+- **Einstellungen und Assistent:** Schnellwahl in zwei Spalten, Ankreuzlisten nutzen die volle Breite.
+
+Rohdaten: `research/ergebnisse/v30_*.txt`. Vorab-Schätzung durch Mischen von Depotkurven: `research/blend_estimate.py`.
+
 ### Neu in Version 2.7: Schutz in unbekannten Lagen – geprüft auf einem Prüfstand mit Situationen, die TRAID nie gesehen hat
 
 **Ehrlich vorweg:** Kein Algorithmus kann Gewinn in völlig neuen Situationen garantieren. Was sich messen lässt: wie er sich in Lagen schlägt, die beim Einstellen nie vorkamen, und ob eine Schutzregel dort hilft, ohne im Normalfall viel zu kosten. Genau das macht der neue Prüfstand `research/robust.py`:

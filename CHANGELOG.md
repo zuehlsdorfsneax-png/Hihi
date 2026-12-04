@@ -1,5 +1,25 @@
 # Änderungen
 
+## 3.0.0 – 04.12.2026 – Bausteine (Clever 3.0) und kompaktere Oberfläche
+- **Bausteine** (`traid/strategies/sleeves.py`, Strategie „bausteine“):
+  - mehrere Regeln mit festen Anteilen in einem Depot, je Baustein eigene Werte, eigener Zustand und Hebel
+  - sicherer Baustein ohne Kredit und ohne Selbstkontrolle-Kürzung (`Signal.safe`)
+- **Clever 3.0** = 30 % Maximal-Regel + 70 % „Nur sehr sicher“:
+  - Live-Simulation 2018–2026: 87.467 € (−15,1 %) statt 66.781 €
+  - 2022–2026: 28.255 € (−10,7 %) statt 23.071 €
+  - Prüfstand: nie benutzte echte Zeiten Ø +10,3 % statt +8,1 % pro Jahr
+- **Umstellung:** alte Clever-Simulationen werden beim Laden umgestellt (`migrate_config`) und gemeldet; Echtgeld nie.
+- **Tabellen:** Spaltenbreite nach Inhalt, Spalten per Rechtsklick ein/aus (gemerkt in `tabellen.json`);
+  Vergleichstabellen nutzen dieselbe Tabelle.
+- **Dichte** `ui_density` auto/kompakt/normal:
+  - Seitenleiste, Zeilenhöhe, Kopfzeile
+  - Werte-Tabelle blendet bei schmaler Breite Nebenspalten aus
+  - Zeitreise stapelt bei schmalem Fenster
+- **Prüfstand:**
+  - sichere Werte (echt und künstlich) für Stufen aus Bausteinen
+  - Szenario „Alles fällt“
+- **Tests:** `tests/test_bausteine_v30.py`.
+
 ## 2.7.0 – 03.12.2026 – Schutz in unbekannten Lagen: Kursprüfung, Selbstkontrolle, Prüfstand
 - **Kursprüfung** (`traid/priceguard.py`, `risk.price_check`, immer an):
   - Sprünge ≥ ×2/×0,5 und ≥ 12× übliche Tagesbewegung werden zurückgehalten, bis der nächste Kurs sie bestätigt

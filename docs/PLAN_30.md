@@ -47,8 +47,8 @@ Tests, Bildschirmfotos, README „Neu in Version 3.0“, CHANGELOG, Release.
 
 | Abschnitt | Stand |
 |---|---|
-| A1 Rechenkern „Bausteine“ | gebaut |
-| A2 Messen | läuft |
-| A3/A4 Übernahme, Umstellung | offen |
-| B1–B4 Oberfläche | offen |
-| C Release | offen |
+| A1 Rechenkern „Bausteine“ | ✅ Version 3.0.0 |
+| A2 Messen | ✅ besser in allen Zeiträumen und auf dem Prüfstand (außer „Alles fällt“, siehe README) |
+| A3/A4 Übernahme, Umstellung | ✅ Clever 3.0, alte Clever-Simulationen werden umgestellt |
+| B1–B4 Oberfläche | ✅ Tabellen, Dichte, kleine Bildschirme, Bausteine sichtbar |
+| C Release | ✅ Version 3.0.0 |

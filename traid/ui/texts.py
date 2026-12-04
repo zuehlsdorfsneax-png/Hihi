@@ -90,6 +90,14 @@ def next_check_text(snap: EngineSnapshot, cfg: AppConfig) -> str:
     return f"Prüft alle {cfg.trading.poll_seconds} Sekunden neue Kurse ({snap.interval}-Kerzen)."
 
 
+def _explain_rest(snap) -> list[str]:
+    if snap is None:
+        return ["Noch kein Lauf aktiv. Beim Start lädt TRAID mehrere Jahre Kursgeschichte und richtet das Depot danach "
+                "aus."]
+    up = [short_name(snap, s, 28) for s, (t, _) in snap.signals.items() if t and t > 0]
+    return ["Investiert bzw. wird gekauft: " + ", ".join(up) + "."] if up else []
+
+
 def explain(snap: EngineSnapshot | None, cfg: AppConfig) -> list[str]:
     """Sätze für 'Was macht TRAID gerade?'."""
     lines: list[str] = []
@@ -99,6 +107,16 @@ def explain(snap: EngineSnapshot | None, cfg: AppConfig) -> list[str]:
             level, word = risk_level(ap)
             names = ", ".join(ASSET_CLASSES[a]["name"] for a in ap.assets if a in ASSET_CLASSES)
             extra = [RISK_FLAGS[k][0] for k in RISK_FLAGS if getattr(ap, k)]
+            from ..config import RISK_PRESETS, preset_sleeves
+            sleeves = preset_sleeves(ap)
+            if sleeves:                      # Bausteine (Clever 3.0)
+                parts = " + ".join(f"{share * 100:.0f} % „{RISK_PRESETS[k]['name'].split(' (')[0]}“"
+                                   for k, share in sleeves)
+                lines.append(f"Autopilot mit Risiko „{word}“ (Stufe {level} von 5) aus Bausteinen: {parts}. "
+                             "Der riskante Teil folgt der Maximal-Regel (Nasdaq-100 und Krypto mit Supertrend, Hebel "
+                             "nur in Gier-Phasen), der sichere Teil legt in Geldmarkt, Staatsanleihen und Gold an "
+                             "statt als Bargeld zu liegen. Kein Ergebnis ist garantiert.")
+                return lines + _explain_rest(snap)
             lines.append(f"Autopilot mit Risiko „{word}“ (Stufe {level} von 5): darf {names} kaufen"
                          + (f"; zusätzlich: {', '.join(extra)}" if extra else "")
                          + (". " + TURBO_TEXT if is_turbo(ap) else ". " + MAXIMAL_TEXT if is_maximal(ap) else

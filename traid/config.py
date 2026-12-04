@@ -314,11 +314,11 @@ PRESET_FACTS = {
     "maximal": ("Live-Simulation, 10.000 € Start: 2018–2026 → 2,86 Mio. € (größter Rückgang −48 %), 2022–2026 → "
                 "119.946 € (−37 %); Turbo zum Vergleich 121.121 € bzw. 20.756 €. Vergangenheit mit Krypto-Boom und den "
                 "stärksten Indizes des Jahrzehnts – keine Vorhersage."),
-    "clever": ("Live-Simulation, 10.000 € Start (mit Selbstkontrolle): 2018–2026 → 66.781 € (größter Rückgang "
-               "−15 %), 2022–2026 → 23.071 € (−13 %); „Ausgewogen“ zum Vergleich 26.216 € (−20 %) bzw. 18.877 € "
-               "(−13 %). Nur 30 % des "
-               "Geldes folgen der Maximal-Regel, der Rest bleibt Bargeld – kein Kredit nötig. 15 Prüf-Körbe: alle im "
-               "Plus, Ø 17,3 % pro Jahr, Ø −13 %. Vergangenheit mit starkem Nasdaq und Krypto – keine Vorhersage."),
+    "clever": ("Clever 3.0 – Live-Simulation, 10.000 € Start: 2018–2026 → 87.467 € (größter Rückgang −15 %), "
+               "2022–2026 → 28.255 € (−11 %); „Ausgewogen“ zum Vergleich 26.216 € (−20 %) bzw. 18.877 € (−13 %). "
+               "30 % folgen der Maximal-Regel, 70 % liegen sicher in Geldmarkt, Staatsanleihen und Gold statt als "
+               "Bargeld – kein Kredit für den sicheren Teil. Vergangenheit mit starkem Nasdaq und Krypto – keine "
+               "Vorhersage."),
     "turbo": ("Test 2018–2026: 32,0 % pro Jahr, größter Einbruch −28 % (Halten: 16,7 %, −40 %); in 20 % aller "
               "3-Monats-Zeiträume ≥ +20 %. Nur 2022–2026 (mit Krypto-Crash): 16,7 % pro Jahr, −23 % (Halten: "
               "8,1 %, −30 %), ≥ +20 % in 13 % der 3-Monats-Zeiträume. Keine Vorhersage."),

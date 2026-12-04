@@ -333,14 +333,14 @@ class SettingsView(View):
         for i, (key, preset) in enumerate(RISK_PRESETS.items()):
             ttk.Button(quick, text=preset["name"], command=lambda k=key: self._risk_preset(k)).grid(
                 row=i // 2, column=i % 2, sticky="we", padx=(0, 6), pady=(0, 4))   # 2 Spalten: nichts abgeschnitten
-        f.add("Schnellwahl Risiko", quick)
+        f.add("Schnellwahl Risiko", quick).grid_configure(columnspan=2)   # darf die Hinweis-Spalte mitnutzen
         assets = ttk.Frame(fr, style="Inner.TFrame")
         for i, (key, ac) in enumerate(ASSET_CLASSES.items()):
             var = tk.BooleanVar()
             self.v[f"asset_{key}"] = var
             ttk.Checkbutton(assets, text=f"{ac['name']} ({ac['level']})", variable=var,
                             command=self._update_risk).grid(row=i // 2, column=i % 2, sticky="w", padx=(0, 24), pady=1)
-        f.add("Darf kaufen", assets)
+        f.add("Darf kaufen", assets).grid_configure(columnspan=2)   # darf die Hinweis-Spalte mitnutzen
         flags = ttk.Frame(fr, style="Inner.TFrame")
         for key, (label, text) in RISK_FLAGS.items():
             var = tk.BooleanVar()
