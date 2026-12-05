@@ -319,6 +319,28 @@ class _Window:
         self.open = False
 
 
+class RisingFeed(DataProvider):
+    """Gleichmäßig steigende Tageskurse bis gestern – jede Trendregel kauft, egal an welchem Tag der Test läuft."""
+    name = "steigend"
+
+    def __init__(self):
+        today = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+        self.days = [today - timedelta(days=i) for i in range(600, 0, -1)]
+
+    def history(self, symbol, interval, start, end):
+        base = 50 + sum(map(ord, symbol)) % 200
+        out = []
+        for i, day in enumerate(self.days):
+            if ("-" not in symbol and day.weekday() >= 5) or not (start <= day and day + timedelta(days=1) <= end):
+                continue
+            p = D(str(round(base * 1.002 ** i, 4)))
+            out.append(Bar(symbol, day, p, p * D("1.01"), p * D("0.99"), p, D(1000)))
+        return out
+
+    def latest_quote(self, symbol):
+        return None
+
+
 def _pump(app, until, seconds=90.0):
     end = time.time() + seconds
     while time.time() < end:
@@ -329,12 +351,14 @@ def _pump(app, until, seconds=90.0):
     return False
 
 
-def test_switch_from_the_new_interface_keeps_the_depot(home):
+def test_switch_from_the_new_interface_keeps_the_depot(home, monkeypatch):
     """Konto mit Bestand: Vorschau, Wechsel mit einem Klick – gleiches Kassenbuch, nur Werte der alten Stufe weg."""
     import threading
     import tkinter as tk
+    import traid.controller as controller_mod
     from traid.config import load_config, save_config, set_active_account
     from traid.controller import Controller
+    monkeypatch.setattr(controller_mod, "make_data", lambda *a, **k: RisingFeed())
     from traid.ui.app import TraidApp
     from traid.webui.bridge import Bridge
     a = acc.create_account("Wechsel", "paper", 10000, preset="maximal")
@@ -342,7 +366,7 @@ def test_switch_from_the_new_interface_keeps_the_depot(home):
     cfg = load_config()
     cfg.data_provider = "synthetic"
     cfg.extras.update_check = False
-    cfg.risk.max_data_age_seconds = 0        # künstliche Kurse gelten zu jeder Uhrzeit als frisch
+    cfg.risk.max_data_age_seconds = 0        # Testkurse (Schluss gestern) gelten zu jeder Uhrzeit als frisch
     save_config(cfg)
     bridge = Bridge()
     bridge.window = _Window()
