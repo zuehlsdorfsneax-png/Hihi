@@ -952,6 +952,14 @@ class TraidApp(tk.Tk):
         if name == "level":
             code, message = self.web_level(str(p.get("key", "")))
             return code, ({"message": message} if code in (200, 202) else {"error": message})
+        if name == "expert":
+            self.set_expert(bool(p.get("on")))
+            on = bool(ctl.cfg.ui_expert)
+            return 200, {"expert": on, "message": "Expertenansicht an." if on else "Expertenansicht aus."}
+        if name == "trade":
+            return self._web_trade(p)
+        if name == "assets":
+            return self._web_assets(p)
         if name == "alerts":
             new = copy.deepcopy(cfg)
             try:
@@ -1030,26 +1038,112 @@ class TraidApp(tk.Tk):
             return 400, "Unbekannte Stufe."
         if not saved and current_level(ctl.cfg) == key:
             return 200, f"„{level_title(key)}“ ist schon eingestellt."
+        return self.switch_config(None if saved else with_level(ctl.cfg, key), f"Stufe „{level_title(key)}“",
+                                  "nicht zur neuen Stufe gehört", live_confirmed)
+
+    def switch_config(self, new_cfg, title: str, leaving: str = "nicht mehr dazugehört",
+                      live_confirmed: bool = False) -> tuple[int, str]:
+        """Neue Handelseinstellungen übernehmen, ohne alles zu verkaufen (Stufe oder eigene Häkchen, Version 4.2).
+        ``new_cfg`` None = schon gespeichert. Läuft das Depot, wird es mit derselben Kasse neu geladen."""
+        ctl = self.controller
         snap = ctl.snapshot()
         running = ctl.is_running
         trading = running and snap is not None and snap.state is EngineState.RUNNING
         if running and ctl.cfg.mode_enum is Mode.LIVE and not live_confirmed:
-            return 403, "Echtes Geld: Stufenwechsel nur mit ECHTGELD-Bestätigung im klassischen Fenster."
-        if not saved:
-            errors = ctl.save(with_level(ctl.cfg, key))
+            return 403, "Echtes Geld: Änderung nur mit ECHTGELD-Bestätigung im klassischen Fenster."
+        if new_cfg is not None:
+            errors = ctl.save(new_cfg)
             if errors:
                 return 400, "; ".join(errors)
         self._settings_changed()
-        title = level_title(key)
         if not running:
-            return 200, f"Stufe „{title}“ gespeichert – gilt ab dem nächsten Start des Autopiloten."
+            return 200, f"{title} gespeichert – gilt ab dem nächsten Start des Autopiloten."
         ctl.stop(flatten=False)
         if ctl.account_mode:
             self.after(300, lambda: self._reload_account(trading))
         else:
             self.after(300, lambda: self._restart_after_level(trading, live_confirmed))
-        return 200, (f"Stufe „{title}“ eingestellt. Dein Bestand bleibt – TRAID verkauft nur, was nicht zur neuen "
-                     "Stufe gehört, und handelt sonst nur die Unterschiede.")
+        return 200, (f"{title} eingestellt. Dein Bestand bleibt – TRAID verkauft nur, was {leaving}, und handelt "
+                     "sonst nur die Unterschiede.")
+
+    # ------------------------------------------------------------------ Expertenansicht der neuen Oberfläche (4.2)
+    def set_expert(self, on: bool) -> None:
+        cfg = self.controller.cfg
+        if bool(cfg.ui_expert) == bool(on):
+            return
+        self.toggle_expert()                       # speichert, baut die klassische Navigation neu
+
+    def _web_trade(self, p: dict) -> tuple[int, dict]:
+        """Handel von Hand aus der neuen Oberfläche. Echtes Geld: klassisches Fenster mit ECHTGELD-Rückfrage."""
+        from decimal import Decimal
+        from ..engine import ManualOrderRequest
+        from ..models import OrderType
+        from .wizard import parse_amount
+        ctl = self.controller
+        symbol = str(p.get("symbol", "")).strip().upper()
+        action, unit = str(p.get("action", "buy")), str(p.get("unit", "amount"))
+        if not symbol or len(symbol) > 24 or action not in ("buy", "sell", "short", "cover") \
+                or unit not in ("amount", "qty"):
+            return 400, {"error": "Auftrag unvollständig."}
+        try:
+            value = Decimal(str(parse_amount(str(p.get("value", "")))))
+            limit = Decimal(str(parse_amount(str(p["limit"])))) if str(p.get("limit") or "").strip() else None
+        except (ValueError, ArithmeticError):
+            return 400, {"error": "Bitte eine gültige Zahl eingeben (z. B. 500 oder 0,5)."}
+        if value <= 0 or (limit is not None and limit <= 0):
+            return 400, {"error": "Bitte einen Betrag größer als 0 eingeben."}
+        if ctl.cfg.mode_enum is Mode.LIVE:
+            self.after(50, lambda: self._open_classic_trade(symbol, action, unit, value))
+            return 202, {"message": "Echtes Geld: Bitte den Auftrag im klassischen Fenster prüfen und bestätigen."}
+        if not ctl.is_running or ctl.snapshot() is None:
+            return 409, {"error": "Das Konto wird noch geladen – bitte gleich noch einmal versuchen."}
+        req = ManualOrderRequest(symbol=symbol, action=action, qty=value if unit == "qty" else None,
+                                 amount=value if unit == "amount" else None,
+                                 order_type=OrderType.LIMIT if limit else OrderType.MARKET, limit_price=limit)
+        ok, msg = ctl.manual_order(req)
+        if not ok:
+            return 409, {"error": msg}
+        text = {"ausgeführt": "Ausgeführt.", "übermittelt": "Übermittelt – wird ausgeführt, sobald die Börse offen "
+                                                             "ist bzw. das Limit erreicht ist."}.get(msg, msg)
+        return 200, {"message": text}
+
+    def _open_classic_trade(self, symbol: str, action: str, unit: str, value) -> None:
+        """Echtes Geld: Handel-Seite der klassischen Ansicht vorausgefüllt öffnen – senden erst nach Rückfrage dort."""
+        self.deiconify()
+        self.lift()
+        if not self.controller.cfg.ui_expert:
+            self.toggle_expert()
+        self.show("trade")
+        view = self.views["trade"]
+        view.symbol.set(symbol)
+        view.action.set(action)
+        view.qty_mode.set(unit)
+        view.qty.set(format(value.normalize(), "f").replace(".", ","))     # 50 statt 50,0
+
+    def _web_assets(self, p: dict) -> tuple[int, dict]:
+        """Häkchen „was der Autopilot kaufen darf“ übernehmen (wie Stufenwechsel: Bestand bleibt)."""
+        from ..webui.bridge import selection_config
+        ctl = self.controller
+        new_cfg, err = selection_config(ctl.cfg, p)
+        if err:
+            return 400, {"error": err}
+        if ctl.cfg.mode_enum is not Mode.PAPER:
+            def classic():
+                self.deiconify()
+                self.lift()
+                if not ctl.cfg.ui_expert:
+                    self.toggle_expert()
+                self.show("settings")
+            self.after(50, classic)
+            return 202, {"message": "Broker-Konto: Bitte in der klassischen Ansicht unter Einstellungen ändern – "
+                                    "geschützt mit deiner PIN."}
+        if new_cfg.autopilot == ctl.cfg.autopilot:
+            return 200, {"message": "Diese Auswahl ist schon eingestellt."}
+        from ..levelswitch import current_level, level_title
+        key = current_level(new_cfg)
+        title = f"Stufe „{level_title(key)}“" if key else "Neue Auswahl"
+        code, message = self.switch_config(new_cfg, title)
+        return code, ({"message": message} if code == 200 else {"error": message})
 
     def _restart_after_level(self, trading: bool, live_confirmed: bool, tries: int = 0) -> None:
         """Broker-Konto nach dem Stufenwechsel wieder anlaufen lassen – angehalten, wenn es vorher angehalten war."""

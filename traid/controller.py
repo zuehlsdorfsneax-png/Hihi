@@ -183,10 +183,9 @@ class Controller:
             return None
         return self.start(resume_run_id=run_id)
 
-    def level_plan(self, key: str, name_of=None):
-        """Vorschau für den Stufenwechsel ohne Ausverkauf (traid/levelswitch.py): was bleibt, was verkauft wird."""
+    def _plan_context(self):
+        """(Snapshot, selbst gehandelte Werte, arbeitet der Autopilot?) für die Vorschauen in traid/levelswitch.py."""
         from .engine import EngineState
-        from .levelswitch import plan_switch
         snap = self.snapshot()
         engine = self.engine
         auto = None
@@ -197,7 +196,51 @@ class Controller:
             except Exception:                     # Vorschau darf nie stören – dann gelten alle als von TRAID gekauft
                 log.warning("Selbst gehandelte Werte nicht bestimmbar", exc_info=True)
         running = self.is_running and snap is not None and snap.state is EngineState.RUNNING
+        return snap, auto, running
+
+    def level_plan(self, key: str, name_of=None):
+        """Vorschau für den Stufenwechsel ohne Ausverkauf (traid/levelswitch.py): was bleibt, was verkauft wird."""
+        from .levelswitch import plan_switch
+        snap, auto, running = self._plan_context()
         return plan_switch(self.cfg, key, snap, auto, name_of, running)
+
+    def selection_plan(self, new_cfg: AppConfig, name_of=None):
+        """Vorschau für eigene Häkchen „was der Autopilot kaufen darf“ (Version 4.2)."""
+        from .levelswitch import plan_for
+        snap, auto, running = self._plan_context()
+        return plan_for(self.cfg, new_cfg, snap, auto, name_of, running)
+
+    def asset_info(self, symbol: str, days: int = 260) -> dict:
+        """Kurs, Verlauf und Bestand eines Werts für „Handel von Hand“ (Version 4.2): aus dem laufenden Depot, sonst
+        frisch von der Kursquelle des Kontos. Wirft ``DataError``, wenn es keine Kurse gibt."""
+        import time as _time
+        from decimal import Decimal
+        snap = self.snapshot()
+        eff = effective_config(self.cfg)
+        bars: list = []
+        engine = self.engine
+        if engine is not None:
+            for _ in range(3):
+                try:
+                    bars = list(engine.history.get(symbol) or [])
+                    break
+                except RuntimeError:              # Engine hängt gerade einen Kurs an
+                    _time.sleep(0.01)
+        name = (snap.names.get(symbol) if snap is not None else None) or symbol
+        if len(bars) < 20:
+            provider = make_data(eff, make_calendar(eff))
+            bars = provider.recent(symbol, "1d", days, datetime.now(timezone.utc))
+            try:
+                name = provider.display_name(symbol) or name
+            except Exception:
+                pass
+        price, ts = (snap.last_prices.get(symbol) if snap is not None else None) or (None, None)
+        if price is None and bars:
+            price, ts = bars[-1].close, bars[-1].ts
+        pos = snap.account.positions.get(symbol) if snap is not None else None
+        return {"symbol": symbol, "name": name, "price": price, "ts": ts, "bars": bars[-days:],
+                "held": pos.qty if pos is not None else Decimal(0), "avg": pos.avg_price if pos is not None else None,
+                "in_level": symbol in eff.symbols}
 
     def start(self, live_confirmed: bool = False, resume_run_id: str | None = None,
               paused: bool = False) -> str | None:

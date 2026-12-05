@@ -156,6 +156,31 @@ Was geändert wurde:
 - Beides steht im Kassenbuch. Auch das Fortsetzen nach einem Absturz rechnet es korrekt nach.
 - **Budget-Deckel bei Broker-Konten:** Das bisherige Ergebnis von TRAID wird dauerhaft gespeichert (je Broker und Konto-Art). Ein Neustart „vergisst“ also keine Verluste. Anzeigen und zurücksetzen: *Einstellungen → Echtes Geld / Broker verbinden*.
 
+### Neu in Version 4.2: Expertenansicht in der neuen Oberfläche, Handel von Hand
+
+**Expertenansicht** (Schalter unten links „Expertenansicht“; gilt auch für die klassische Ansicht) mit vier Seiten:
+- **Handel:**
+  - Wert suchen (Name oder Kürzel – Aktien, ETFs, Krypto), Kurs und Verlauf der letzten 12 Monate sehen.
+  - Kaufen oder verkaufen in Euro-Betrag oder Stück, auf Wunsch mit Limit. Vorher eine Vorschau („Du kaufst ca. 5,07 Stück zu je 98,63 € = 500,00 € + ca. 1,00 € Gebühr“) und eine Rückfrage.
+  - Werte in Dollar sind in der Suche markiert und werden nicht angenommen – dein Konto rechnet in Euro (wie bei der klassischen Suche). Über Kraken nur Krypto.
+  - Aktien und ETFs nur zu Börsenzeiten (die Seite sagt es vorher), Krypto rund um die Uhr – jetzt auch in einem Xetra-Depot am Wochenende.
+  - Geht auch, wenn der Autopilot angehalten ist (vorher nur, solange er arbeitete). Nach einem Not-Aus nicht.
+  - Gehört ein Wert zur Stufe, passt der Autopilot deinen Kauf beim nächsten Signal wieder an seine Regel an. Andere Werte bleiben, bis du sie verkaufst. Die Seite sagt das bei jedem Wert dazu.
+  - Echtes Geld: Der Auftrag öffnet sich vorausgefüllt im klassischen Fenster und wird erst dort nach Rückfrage gesendet.
+- **Positionen:** Bestand mit Stück, Einstand, Kurs, Ergebnis, Anteil und „verwaltet von“ (Autopilot, von Hand, wird verkauft); offene Aufträge; alle Käufe und Verkäufe mit Gebühr und Ergebnis.
+- **Signale:** was der Autopilot je Wert gerade will und warum, welche Regel er nutzt, Schatten-Depots im Vergleich.
+- **Risiko:** Rückgang, Ergebnis heute, Hebel, Aufträge heute und alle aktiven Grenzen mit Erklärung.
+- **Was der Autopilot kaufen darf** (unter Einstellungen): Häkchen je Anlageklasse – Einzelaktien, Krypto, USA, Europa, Asien, Rohstoffe, Immobilien … – und Zusätze (Short, Hebel). Vor dem Übernehmen dieselbe Vorschau wie beim Stufenwechsel: Der Bestand bleibt, gehandelt werden nur die Unterschiede. Für eine eigene Auswahl gibt es keine gemessenen Zahlen.
+
+**Außerdem:**
+- Von Hand gekaufte Werte außerhalb der Stufe bekommen sofort laufend Kurse (vorher erst nach einem Neustart).
+- Krypto-Shorts von Hand zurückkaufen geht in Bruchteilen.
+- Spaltenköpfe über Zahlen stehen rechtsbündig.
+- Die Vorschau beim Stufenwechsel nennt unter „Neu dazu“ nur noch Werte, die wirklich neu sind (vorher auch Werte, die schon zur alten Stufe gehörten, aber gerade nicht im Depot lagen). Neu ist die Zeile „Kauft TRAID ab jetzt nicht mehr: …“ für Werte, die wegfallen.
+- Für die nächste KI, die an TRAID arbeitet: Wissensspeicher `wissen/` (Obsidian-Format) mit Regeln, Aufbau, Abläufen, Fallstricken und einer automatisch erzeugten Codekarte; Einstieg `CLAUDE.md`.
+
+Gewinn ist nicht garantiert. Handel von Hand läuft durch dieselben Schutzgrenzen wie der Autopilot.
+
 ### Neu in Version 4.1: Stufe wechseln, ohne alles zu verkaufen
 
 **Vorher:**

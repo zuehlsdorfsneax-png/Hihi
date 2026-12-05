@@ -14,8 +14,18 @@ Zurück: [[start]]. Neue Fallen hier ergänzen – kurz: Symptom → Ursache →
   `_web_loop` fängt TclError. In Tests sind solche Meldungen nach `destroy` harmlos.
 - **Unter Linux fehlt das €-Zeichen** in Tk-Bildschirmfotos (Schrift) – kein Programmfehler.
 - **Neue Oberfläche:** nie `innerHTML`; Stil über `element.style` (CSP); Konsolenfehler mit Playwright prüfen.
+- **Playwright `text=…` trifft auch Hinweistexte** mit demselben Wort (4.2: „Übernehmen …“ stand auch im Hinweis) →
+  Knöpfe mit `button:has-text("…")` anklicken.
+- **Abgelehnte Aufträge (HTTP 409)** meldet der Browser als Konsolenfehler „Failed to load resource“ – gewollt;
+  Testskripte filtern sie (`experte.js`).
+- **CSS-Spezifität:** `table.t th { text-align: left }` überstimmte `th.num` → eigene Regel `table.t th.num`.
+- **Zahlen aus `parse_amount`** sind float → `Decimal(str(50.0))` = „50.0“; für die Anzeige `normalize()` + `"f"`.
 - Neue Ereignisarten erscheinen in „Wichtiges“ nur, wenn `views_main.important_event` sie kennt (z. B. Daten
   `kind: umstellung`).
+- **Neue Zeilen-Art in der Wechsel-Vorschau** (`SwitchPlan.lines()`) braucht Einträge in `MARK`/`colors`
+  (ui/level_dialog.py, sonst KeyError) und `PLAN_MARK` (app.js).
+- **„Neu dazu“ war bis 4.1 falsch**, wenn ein Wert schon zur alten Stufe gehörte, aber nicht im Depot lag →
+  `plan_for` vergleicht seit 4.2 auch mit der alten Auswahl (`new`/`drop`).
 
 ## Engine / Daten
 - **`self.history` ist ein defaultdict** – schon das Lesen `self.history[sym]` legt einen leeren Eintrag an, und der
@@ -40,5 +50,8 @@ Zurück: [[start]]. Neue Fallen hier ergänzen – kurz: Symptom → Ursache →
 - **Gleiche Versionsnummer = kein neues Release.** Nachträge vor dem Veröffentlichen: Lauf abbrechen, neu pushen.
 - `gh pr`, `gh run` gesperrt – nur `gh api`.
 - `Account` hat `risk` (Name der Stufe, Anzeige), kein Feld `preset`; `Account.has_pin()` ist eine Methode.
-- Erwartete Kurswerte in Tests: Balken gelten erst nach Ablauf (`ts + 1 Tag ≤ jetzt`) als fertig – der Kurs am
-  Morgen ist der Schluss des **Vortags** (bzw. Freitag am Montag).
+- Erwartete Kurswerte in Tests: Balken gelten erst nach Ablauf (`ts + 1 Tag ≤ jetzt`) als fertig – bei Tagesbalken
+  um 16 Uhr ist der Kurs am Vormittag der Schluss von **vorgestern** (Dienstagsbalken ist erst Mittwoch 16 Uhr fertig).
+  Mehrfach falsch erwartet – vorher nachrechnen.
+- **Krypto-Kauf von Hand im Xetra-Depot am Wochenende** wurde bis 4.1 von der Risikoprüfung abgelehnt (Börse zu);
+  seit 4.2 kommen von Hand gehandelte Krypto-Werte in `always_open_symbols`.

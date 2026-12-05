@@ -33,7 +33,10 @@ Zurück: [[start]]
 | Vergleich(sdepots) | `extras.compare`, `_start_compare` |
 | Zeitreise | traid/timetravel.py |
 | Kontenauswahl | ui/login.py, neue Oberfläche Seite `login` |
-| Expertenansicht | `cfg.ui_expert`, `NAV_EXPERT` |
+| Expertenansicht | `cfg.ui_expert`, `NAV_EXPERT` (klassisch und neue Oberfläche, 4.2) |
+| Handel / Positionen / Signale / Risiko (neue Oberfläche) | `PAGES.trade/positions/signals/risk` (app.js), `GET expert` |
+| Zurückkaufen (Short schließen) | Aktion `cover` (klassisch „Eindecken“) |
+| „verwaltet von“ (Autopilot / von Hand / wird verkauft) | `data.positions_view` |
 | Wichtiges (Verlauf) | `important_event` |
 | Alarm | traid/alerts.py, `cfg.alerts` |
 | Preisband / Wiederholungsbremse | `PRICE_BAND`, `REPEAT_LIMIT` (risk.py) |

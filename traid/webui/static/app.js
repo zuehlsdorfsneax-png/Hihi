@@ -89,6 +89,11 @@
     stop: "M12 3l9 16H3zM12 10v4M12 17.5v.5",
     play: "M8 5v14l11-7z",
     pause: "M8 5h3v14H8zM13 5h3v14h-3z",
+    trade: "M4 8h13l-3-3M20 16H7l3 3",
+    list: "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01",
+    target: "M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18zM12 16a4 4 0 1 1 0-8 4 4 0 0 1 0 8zM12 12h.01",
+    shield: "M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z",
+    expert: "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4",
   };
   function icon(name) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -167,7 +172,7 @@
   }
 
   // ---- Stufe wechseln (Version 4.1): ohne alles zu verkaufen, mit Vorschau auf den eigenen Bestand
-  const PLAN_MARK = { sell: "−", keep: "=", new: "+", manual: "·", info: "i" };
+  const PLAN_MARK = { sell: "−", keep: "=", new: "+", drop: "×", manual: "·", info: "i" };
   async function levelDialog(preselect, after) {
     let levels;
     try { levels = (await api("levels")).levels; } catch (e) { toast("Nicht möglich", e.message, "neg"); return; }
@@ -192,8 +197,7 @@
         clear(preview); preview.append(h("p", { text: e.message })); return;
       }
       if (mine !== seq) return;
-      clear(preview);
-      for (const ln of plan.lines) preview.append(h("div", { class: "line " + ln.kind }, h("i", { text: PLAN_MARK[ln.kind] || "·", "aria-hidden": "true" }), h("span", { text: ln.text })));
+      clear(preview).append(...planLines(plan));
       okBtn.disabled = plan.same;
       okBtn.textContent = plan.same ? "Schon eingestellt" : plan.broker ? "Im klassischen Fenster bestätigen" : `Zu „${plan.title}“ wechseln`;
     }
@@ -223,6 +227,24 @@
     mark();
     load();
     okBtn.focus();
+  }
+
+  function planLines(plan) {
+    return plan.lines.map((ln) => h("div", { class: "line " + ln.kind }, h("i", { text: PLAN_MARK[ln.kind] || "·", "aria-hidden": "true" }), h("span", { text: ln.text })));
+  }
+
+  // ---- Eigene Auswahl „was der Autopilot kaufen darf“ übernehmen (Version 4.2): Vorschau wie beim Stufenwechsel
+  async function selectionDialog(sel, after) {
+    const qs = "assets=" + encodeURIComponent(sel.assets.join(",")) + Object.entries(sel.flags).map(([k, v]) => `&${k}=${v ? 1 : 0}`).join("");
+    let plan;
+    try { plan = await api("assets/plan?" + qs); } catch (e) { toast("Nicht möglich", e.message, "neg"); return; }
+    const intro = plan.key ? `Deine Häkchen entsprechen genau der Stufe „${plan.title}“.` :
+      "Eigene Auswahl: Dafür gibt es keine gemessenen Zahlen – gemessen sind nur die fünf Stufen.";
+    const ok = await dialog({ title: "Auswahl übernehmen", ok: plan.same ? "Schließen" : plan.broker ? "Im klassischen Fenster ändern" : "Übernehmen",
+      cancel: plan.same ? null : "Abbrechen", text: [intro, ...plan.lines.map((l) => l.text), "Gewinn ist nicht garantiert."] });
+    if (!ok || plan.same) return;
+    const res = await run(() => api("assets", { assets: sel.assets, ...sel.flags }), "Auswahl");
+    if (res && after) after();
   }
 
   async function run(fn, okTitle) {
@@ -281,7 +303,12 @@
     ["analysis", "Analyse", "analysis"], ["activity", "Verlauf", "pulse"], ["reports", "Berichte", "doc"],
     ["settings", "Einstellungen", "gear"],
   ];
-  const TITLES = Object.fromEntries(NAV.map(([k, t]) => [k, t]));
+  // Expertenansicht (Version 4.2): zusätzliche Seiten, Schalter unten in der Seitenleiste
+  const NAV_EXPERT = [
+    ["trade", "Handel", "trade"], ["positions", "Positionen", "list"], ["signals", "Signale", "target"], ["risk", "Risiko", "shield"],
+  ];
+  const TITLES = Object.fromEntries(NAV.concat(NAV_EXPERT).map(([k, t]) => [k, t]));
+  const isExpertPage = (key) => NAV_EXPERT.some(([k]) => k === key);
 
   function stopTimers() {
     for (const t of S.timers) clearInterval(t);
@@ -333,8 +360,11 @@
     const app = clear(document.getElementById("app"));
     app.className = "app";
     const acct = S.session.account || {};
-    const nav = h("nav", { class: "nav", "aria-label": "Seiten" },
-      NAV.map(([key, label, ic]) => h("button", { "data-page": key, onclick: () => showPage(key) }, icon(ic), h("span", { text: label }))));
+    const navBtn = ([key, label, ic]) => h("button", { "data-page": key, onclick: () => showPage(key) }, icon(ic), h("span", { text: label }));
+    const expert = !!S.session.expert;
+    const nav = h("nav", { class: "nav", "aria-label": "Seiten" }, NAV.slice(0, 2).map(navBtn),
+      expert ? h("div", { class: "nav-label", text: "Experte" }) : null, expert ? NAV_EXPERT.map(navBtn) : null,
+      expert ? h("div", { class: "nav-label", text: "Mehr" }) : null, NAV.slice(2).map(navBtn));
     const side = h("aside", { class: "side" },
       h("div", { class: "brand" }, h("img", { src: "icon.svg", alt: "" }), h("span", { text: "TRAID" })),
       h("div", { class: "acct" }, h("div", { class: "name", text: acct.name || "Konto" }),
@@ -343,6 +373,8 @@
       nav,
       h("div", { class: "spacer" }),
       h("div", { class: "foot nav" },
+        h("button", { onclick: toggleExpert, "aria-pressed": expert ? "true" : "false", title: "Mehr sehen: Handel von Hand, Positionen, Signale, Risiko" },
+          icon("expert"), h("span", { text: expert ? "Expertenansicht aus" : "Expertenansicht" })),
         h("button", { onclick: () => run(() => api("classic", { page: "" })), title: "Alle Einstellungen, Broker, Echtgeld, Experten-Seiten" },
           icon("classic"), h("span", { text: "Klassische Ansicht" })),
         h("button", { onclick: logout }, icon("logout"), h("span", { text: "Konto wechseln" }))),
@@ -359,7 +391,15 @@
     if (S.topTimer) clearInterval(S.topTimer);
     S.topTimer = setInterval(topLoop, 2000);
     topLoop();
-    showPage(TITLES[S.page] ? S.page : "overview");
+    showPage(TITLES[S.page] && (expert || !isExpertPage(S.page)) ? S.page : "overview");
+  }
+
+  async function toggleExpert() {
+    const res = await run(() => api("expert", { on: !S.session.expert }));
+    if (!res) return;
+    S.session.expert = !!res.expert;
+    if (!S.session.expert && isExpertPage(S.page)) S.page = "overview";
+    renderShell();
   }
 
   async function topLoop() {
@@ -991,6 +1031,7 @@
         h("p", { class: "section-note", text: "Wechseln geht jederzeit, auch mit gekauftem Bestand: TRAID verkauft nur, was nicht zur neuen Stufe gehört, und handelt sonst nur die Unterschiede. Zahlen: was aus 10.000 € bis Ende November 2026 wurde (Live-Simulation, Gebühren eingerechnet, vor Steuern) und der größte Rückgang zwischendurch. Vergangenheit – keine Vorhersage." + (d.broker ? " Broker-Konto: Bestätigung im klassischen Fenster mit PIN" + (d.live ? " und ECHTGELD." : ".") : "") }),
         h("table", { class: "t levels" }, h("thead", {}, h("tr", {}, h("th"), h("th", { text: "Stufe" }), h("th", { class: "num", text: "Start 2018" }), h("th", { class: "num", text: "Rückgang" }), h("th", { class: "num", text: "Start 2022" }), h("th", { class: "num", text: "Rückgang" }))), tbody),
         h("div", { class: "row between mt" }, h("span", { class: "muted small", text: d.running ? "Vor dem Wechsel siehst du, was bleibt und was verkauft wird." : "" }), saveLevel))));
+      if (S.session && S.session.expert) page.append(await assetsCard());
       // Benachrichtigungen
       const n = d.notify;
       const box = (key, label, hint) => {
@@ -1033,6 +1074,232 @@
           h("a", { href: "https://www.tradingview.com/", target: "_blank", rel: "noopener noreferrer", text: "tradingview.com" }), " (Apache License 2.0)."),
         h("button", { class: "btn ghost", text: "Datenordner öffnen", onclick: () => run(() => api("folder", { which: "daten" })) }))));
     })();
+    return {};
+  };
+
+  async function assetsCard() {
+    let d;
+    try { d = await api("assets"); } catch (e) { return h("p", { text: e.message }); }
+    const boxes = [];
+    const list = h("div", { class: "assets" });
+    for (const c of d.classes) {
+      const el = h("input", { type: "checkbox", checked: c.checked, "aria-label": c.name });
+      boxes.push(["asset", c.key, el]);
+      list.append(h("label", { class: "check" }, el, h("span", {},
+        h("b", { text: c.name }), h("small", { text: `${c.level} · ${"★".repeat(c.stars)}${"☆".repeat(5 - c.stars)} · ${c.text}` }),
+        c.symbols.length ? h("small", { class: "faint", text: c.symbols.join(", ") }) : null)));
+    }
+    const flags = h("div", { class: "assets" });
+    for (const f of d.flags) {
+      const el = h("input", { type: "checkbox", checked: f.checked, "aria-label": f.name });
+      boxes.push(["flag", f.key, el]);
+      flags.append(h("label", { class: "check" }, el, h("span", {}, h("b", { text: f.name }), h("small", { text: f.text }), f.fact ? h("small", { class: "faint", text: "Gemessen: " + f.fact }) : null)));
+    }
+    const apply = h("button", { class: "btn primary", text: "Übernehmen …", onclick: () => {
+      const sel = { assets: boxes.filter(([t, , el]) => t === "asset" && el.checked).map(([, k]) => k),
+                    flags: Object.fromEntries(boxes.filter(([t]) => t === "flag").map(([, k, el]) => [k, el.checked])) };
+      if (!sel.assets.length) { toast("Auswahl", "Bitte mindestens eine Anlageklasse anhaken.", "warn"); return; }
+      selectionDialog(sel, () => showPage("settings"));
+    } });
+    return h("section", { class: "card mt" }, h("div", { class: "body" },
+      h("h2", { class: "section-title", text: "Was der Autopilot kaufen darf" }),
+      h("p", { class: "section-note", text: `Jetzt: ${d.level} · ${d.riskText}. Häkchen setzen, dann „Übernehmen …“ – vorher siehst du, was bleibt und was verkauft wird. Gemessen sind nur die fünf Stufen oben; eine eigene Auswahl hat keine gemessenen Zahlen.` + (d.broker ? " Broker-Konto: Änderung im klassischen Fenster mit PIN." : "") }),
+      list, h("h3", { class: "sub-title", text: "Zusätze" }), flags,
+      h("div", { class: "row between mt" }, h("span", { class: "muted small", text: "Einzelne Werte kaufst du unter „Handel“ von Hand." }), apply)));
+  }
+
+  // ---- Expertenseiten (Version 4.2)
+  PAGES.trade = (page) => {
+    let quote = null, action = "buy", unit = "amount", timer = null, chart = null, closed = false;
+    const search = h("input", { type: "text", placeholder: "Name oder Kürzel – z. B. Apple, SAP, Bitcoin, MSCI World", "aria-label": "Wert suchen" });
+    const hits = h("div", { class: "hits" });
+    const chips = h("div", { class: "chips" });
+    const assetHead = h("div", { class: "asset-head" });
+    const chartBox = h("div", { class: "chart mini" });
+    const facts = h("div", { class: "kv" });
+    const managed = h("p", { class: "muted small" });
+    const value = h("input", { type: "text", value: "500", "aria-label": "Betrag oder Stück", style: { width: "140px" } });
+    const limitOn = h("input", { type: "checkbox", "aria-label": "Mit Limit" });
+    const limit = h("input", { type: "text", placeholder: "Limit-Kurs", "aria-label": "Limit-Kurs", style: { width: "140px" } });
+    const preview = h("p", { class: "preview" });
+    const send = h("button", { class: "btn primary", text: "Prüfen und senden …", disabled: true });
+    const actions = h("div", { class: "seg", role: "group", "aria-label": "Aktion" });
+    const units = seg([["amount", "Betrag (€)"], ["qty", "Stück"]], unit, (v) => { unit = v; value.value = v === "qty" ? "1" : "500"; updatePreview(); });
+    const order = h("div", { class: "order hidden" },
+      h("div", { class: "row wrap" }, actions, units),
+      h("div", { class: "row wrap mt" }, h("label", { class: "field" }, "Menge", value),
+        h("label", { class: "check inline" }, limitOn, h("span", { text: "Mit Limit" })), limit),
+      preview, h("div", { class: "row between" }, h("span", { class: "muted small", id: "trade-note" }), send));
+    const empty = h("div", { class: "empty", text: "Links einen Wert suchen oder aus der Schnellwahl wählen." });
+    page.append(h("div", { class: "grid trade" },
+      h("section", { class: "card" }, h("header", {}, h("h2", { text: "Wert suchen" })),
+        h("div", { class: "body" }, search, hits, h("h3", { class: "sub-title", text: "Schnellwahl" }), chips)),
+      h("section", { class: "card" }, h("header", {}, h("h2", { text: "Kaufen und verkaufen" })),
+        h("div", { class: "body" }, empty, assetHead, chartBox, facts, managed, order))));
+    limit.disabled = true;
+    limitOn.addEventListener("change", () => { limit.disabled = !limitOn.checked; updatePreview(); });
+    value.addEventListener("input", () => updatePreview());
+
+    function setActions(allowShort, held) {
+      const opts = [["buy", "Kaufen"], ["sell", "Verkaufen"]];
+      if (allowShort) opts.push(["short", "Short"]);
+      if (allowShort || held < 0) opts.push(["cover", "Zurückkaufen"]);
+      if (held < 0 && action === "buy") action = "cover";      // Short im Bestand: erst zurückkaufen
+      clear(actions);
+      for (const [k, label] of opts) actions.append(h("button", { type: "button", "aria-pressed": k === action ? "true" : "false", text: label, onclick: (e) => {
+        action = k; actions.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b === e.currentTarget ? "true" : "false")); updatePreview();
+      } }));
+    }
+    async function updatePreview() {
+      if (!quote) return;
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        const price = limitOn.checked && limit.value.trim() ? limit.value.trim().replace(",", ".") : quote.price;
+        try {
+          const p = await api(`trade/preview?symbol=${encodeURIComponent(quote.symbol)}&action=${action}&unit=${unit}&value=${encodeURIComponent(value.value)}&price=${encodeURIComponent(price)}`);
+          preview.textContent = p.text; preview.className = "preview" + (p.ok ? "" : " warn"); send.disabled = !p.ok || closed;
+        } catch (e) { preview.textContent = e.message; send.disabled = true; }
+      }, 250);
+    }
+    async function select(symbol, hitName) {
+      empty.classList.add("hidden");
+      clear(assetHead).append(h("div", { class: "muted", text: "Kurs wird geladen …" }));
+      order.classList.add("hidden");
+      try { quote = await api("quote?symbol=" + encodeURIComponent(symbol)); } catch (e) {
+        clear(assetHead).append(h("div", { class: "warn", text: e.message })); quote = null; return;
+      }
+      const ex = S.expertData || {};
+      if (hitName && quote.name === quote.symbol) quote.name = hitName;
+      closed = !quote.open && !quote.crypto;
+      clear(assetHead).append(h("div", {}, h("div", { class: "name", text: quote.name }), h("div", { class: "muted small", text: `${quote.symbol} · ${quote.venue} · ${quote.state}` })),
+        h("div", { class: "num" }, h("div", { class: "price", text: quote.priceText + " " + (quote.ccy === "EUR" ? "€" : quote.ccy) }),
+          quote.yearText ? h("div", { class: "small " + tone(quote.yearPct), text: quote.yearText + " in 12 Monaten" }) : null));
+      clear(facts).append(h("div", {}, h("span", { text: "Im Bestand" }), h("b", { text: quote.heldText + (quote.heldValueText ? " · " + quote.heldValueText : "") })),
+        h("div", {}, h("span", { text: "Bargeld" }), h("b", { text: ex.cashText || "–" })),
+        h("div", {}, h("span", { text: "Handelszeit" }), h("b", { text: quote.hours || "–" })));
+      managed.textContent = quote.managed;
+      if (quote.series.length >= 2) {
+        if (!chart) { chart = makeChart(chartBox, { handleScroll: false, handleScale: false }); if (chart) chart._s = chart.addAreaSeries({ lineColor: chartTheme().line, topColor: chartTheme().fill, bottomColor: "rgba(0,0,0,0)", lineWidth: 2, priceLineVisible: false }); }
+        if (chart && chart._s) { chart._s.setData(localTime(quote.series)); chart.timeScale().fitContent(); }
+        chartBox.classList.remove("hidden");
+      } else chartBox.classList.add("hidden");
+      if (action === "short" && !ex.allowShort) action = "buy";
+      if (action === "cover" && !(quote.held < 0) && !ex.allowShort) action = "buy";
+      setActions(!!ex.allowShort, quote.held);
+      document.getElementById("trade-note").textContent = closed ? `Börse geschlossen (${quote.state}) – Aufträge gehen nur zu Handelszeiten, Krypto rund um die Uhr.` :
+        ex.live ? "Echtes Geld: Du bestätigst im klassischen Fenster." : "Geht auch, wenn der Autopilot angehalten ist.";
+      document.getElementById("trade-note").className = closed ? "warn small" : "muted small";
+      order.classList.remove("hidden");
+      updatePreview();
+    }
+    send.addEventListener("click", async () => {
+      if (!quote) return;
+      const verb = { buy: "Kaufen", sell: "Verkaufen", short: "Short eröffnen", cover: "Short zurückkaufen" }[action];
+      const live = (S.expertData || {}).live;
+      const ok = await dialog({ title: `${verb}: ${quote.name}`, ok: live ? "Weiter zum klassischen Fenster" : "Senden", danger: action === "short",
+        text: [preview.textContent, limitOn.checked ? `Mit Limit ${limit.value} – ausgeführt nur zu diesem Kurs oder besser.` : "Ausgeführt zum nächsten Kurs (Börse offen, Krypto rund um die Uhr).",
+               quote.managed, live ? "Echtes Geld: Bestätigung im klassischen Fenster." : "Gewinn ist nicht garantiert."] });
+      if (!ok) return;
+      const res = await run(() => api("trade", { symbol: quote.symbol, action, unit, value: value.value, limit: limitOn.checked ? limit.value : "" }), verb);
+      if (res) { await loadExpert(); select(quote.symbol); }
+    });
+    async function loadExpert() {
+      try { S.expertData = await api("expert"); } catch (e) { return; }
+      const seen = new Set();
+      clear(chips);
+      const add = (symbol, name, tag) => { if (seen.has(symbol)) return; seen.add(symbol); chips.append(h("button", { class: "chip", type: "button", title: symbol, onclick: () => select(symbol, name) }, h("span", { text: name }), tag ? h("small", { text: tag }) : null)); };
+      for (const x of S.expertData.positions) add(x.symbol, x.name, "im Bestand");
+      for (const w of ((S.state && S.state.watch) || [])) add(w.symbol, w.name, "");
+    }
+    let searchTimer = null;
+    search.addEventListener("input", () => {
+      clearTimeout(searchTimer);
+      const q = search.value.trim();
+      if (q.length < 2) { clear(hits); return; }
+      searchTimer = setTimeout(async () => {
+        clear(hits).append(h("div", { class: "muted small", text: "Suche …" }));
+        try {
+          const d = await api("search?q=" + encodeURIComponent(q));
+          clear(hits);
+          if (!d.hits.length) hits.append(h("div", { class: "muted small", text: "Nichts gefunden." }));
+          for (const x of d.hits) hits.append(h("button", { class: "hit" + (x.ok ? "" : " off"), type: "button", disabled: !x.ok, title: x.problem || "", onclick: () => select(x.symbol, x.name) },
+            h("span", { class: "name", text: x.name }), h("span", { class: "muted small", text: `${x.symbol} · ${x.exchange} · ${x.kind}` + (x.currency ? ` · ${x.currency}` : "") }),
+            x.ok ? null : h("span", { class: "small warn", text: x.problem })));
+        } catch (e) { clear(hits).append(h("div", { class: "warn small", text: e.message })); }
+      }, 350);
+    });
+    loadExpert();
+    return { destroy: () => { if (chart) chart.remove(); } };
+  };
+
+  PAGES.positions = (page) => {
+    const holdBody = h("div", { class: "body" }), orderBody = h("div", { class: "body" }), txBody = h("div", { class: "body" });
+    const sums = h("span", { class: "muted small" });
+    page.append(h("section", { class: "card" }, h("header", {}, h("h2", { text: "Bestand" }), sums), holdBody),
+      h("section", { class: "card mt" }, h("header", {}, h("h2", { text: "Offene Aufträge" })), orderBody),
+      h("section", { class: "card mt" }, h("header", {}, h("h2", { text: "Alle Käufe und Verkäufe" })), txBody));
+    const table = (head, rows) => h("table", { class: "t" }, h("thead", {}, h("tr", {}, head.map(([t, num]) => h("th", { class: num ? "num" : "", text: t })))), h("tbody", {}, rows));
+    every(5000, async () => {
+      let d;
+      try { d = await api("expert"); } catch (e) { return; }
+      S.expertData = d;
+      sums.textContent = d.cashText ? `Bargeld ${d.cashText} · Kaufkraft ${d.buyingPowerText}` : "";
+      clear(holdBody).append(d.positions.length ? table([["Wert"], ["Stück", 1], ["Einstand", 1], ["Kurs", 1], ["Wert jetzt", 1], ["Ergebnis", 1], ["Anteil", 1]],
+        d.positions.map((x) => h("tr", {}, h("td", {}, h("div", { class: "name", text: x.name + (x.short ? " · Short" : "") }), h("div", { class: "sub" + (x.managed.startsWith("wird") ? " warn" : ""), text: `${x.symbol} · ${x.managed}` })),
+          h("td", { class: "num", text: x.qtyText }), h("td", { class: "num", text: x.avgText }), h("td", { class: "num", text: x.priceText }),
+          h("td", { class: "num", text: x.valueText }), h("td", { class: "num " + tone(x.pnl) }, h("div", { text: x.pnlText }), h("div", { class: "small", text: x.pctText })),
+          h("td", { class: "num", text: x.share != null ? (x.share * 100).toFixed(1).replace(".", ",") + " %" : "" })))) :
+        h("div", { class: "empty", text: "Noch nichts im Bestand." }));
+      clear(orderBody).append(d.orders.length ? table([["Wert"], ["Seite"], ["Stück", 1], ["Art"], ["Seit"], ["Von"]],
+        d.orders.map((o) => h("tr", {}, h("td", { class: "name", text: o.name }), h("td", { class: o.buy ? "pos" : "neg", text: o.side }), h("td", { class: "num", text: o.qtyText }),
+          h("td", { text: o.type }), h("td", { text: o.when }), h("td", { text: o.by })))) : h("div", { class: "empty", text: "Keine offenen Aufträge." }));
+      clear(txBody).append(d.transactions.length ? table([["Zeit"], ["Wert"], ["Seite"], ["Stück", 1], ["Kurs", 1], ["Betrag", 1], ["Gebühr", 1], ["Ergebnis", 1], ["Von"]],
+        d.transactions.map((t) => h("tr", {}, h("td", { text: t.when }), h("td", { class: "name", text: t.name }), h("td", { class: t.buy ? "pos" : "neg", text: t.side }),
+          h("td", { class: "num", text: t.qtyText }), h("td", { class: "num", text: t.priceText }), h("td", { class: "num", text: t.amountText }),
+          h("td", { class: "num", text: t.feeText }), h("td", { class: "num " + tone(t.pnl), text: t.pnlText }), h("td", { text: t.by })))) :
+        h("div", { class: "empty", text: "Noch keine Käufe oder Verkäufe." }));
+    });
+    return {};
+  };
+
+  PAGES.signals = (page) => {
+    const head = h("div", { class: "body" }), body = h("div", { class: "body" }), shadow = h("section", { class: "card mt hidden" });
+    page.append(h("section", { class: "card" }, h("header", {}, h("h2", { text: "Regel" })), head),
+      h("section", { class: "card mt" }, h("header", {}, h("h2", { text: "Was der Autopilot gerade will" })), body), shadow);
+    every(10000, async () => {
+      let d;
+      try { d = (await api("expert")).signals; } catch (e) { return; }
+      clear(head).append(h("p", { text: d.strategy || "Noch keine Angaben – erscheinen nach dem Laden der Kurse." }),
+        d.label ? h("p", { class: "muted small", text: "Gerade gewählt: " + d.label }) : null,
+        h("p", { class: "muted small", text: "Ziel = Anteil, den die Regel für diesen Wert will. Das Depot wird nur umgeschichtet, wenn die Abweichung groß genug ist (spart Gebühren)." }));
+      clear(body).append(d.rows.length ? h("table", { class: "t" }, h("thead", {}, h("tr", {}, h("th", { text: "Wert" }), h("th", { text: "Ziel" }), h("th", { text: "Grund" }))),
+        h("tbody", {}, d.rows.map((r) => h("tr", {}, h("td", {}, h("div", { class: "name", text: r.name }), h("div", { class: "sub", text: r.symbol + (r.held ? " · im Bestand" : "") + (r.pending ? " · wartet auf Börsenöffnung" : "") })),
+          h("td", { class: r.target > 0 ? "pos" : r.target < 0 ? "neg" : "", text: r.targetText }), h("td", { class: "small", text: r.reason }))))) :
+        h("div", { class: "empty", text: "Noch keine Signale – sie entstehen mit den ersten Kursen." }));
+      clear(shadow);
+      shadow.classList.toggle("hidden", !d.shadow.length);
+      if (d.shadow.length) shadow.append(h("header", {}, h("h2", { text: "Schatten-Depots (Vergleich der Kandidaten)" })), h("div", { class: "body" },
+        h("table", { class: "t" }, h("thead", {}, h("tr", {}, h("th", { text: "Kandidat" }), h("th", { class: "num", text: "Rendite p. a." }), h("th", { class: "num", text: "Größter Rückgang" }), h("th", { text: "" }))),
+          h("tbody", {}, d.shadow.map((x) => h("tr", {}, h("td", { class: x.active ? "name" : "", text: x.name }), h("td", { class: "num", text: x.cagr }), h("td", { class: "num neg", text: x.dd }), h("td", { text: x.active ? "aktiv" : "" }))))),
+        h("p", { class: "muted small", text: "Gemessen im zurückliegenden Bewertungsfenster – keine Vorhersage." })));
+    });
+    return {};
+  };
+
+  PAGES.risk = (page) => {
+    const tiles = h("div", { class: "kpis" }), lock = h("div", {}), body = h("div", { class: "body" });
+    page.append(tiles, lock, h("section", { class: "card mt" }, h("header", {}, h("h2", { text: "Aktive Grenzen" })), body));
+    every(5000, async () => {
+      let d;
+      try { d = (await api("expert")).risk; } catch (e) { return; }
+      clear(tiles).append(...d.tiles.map((t) => h("div", { class: "kpi" }, h("div", { class: "label", text: t.label }), h("div", { class: "value " + t.tone, text: t.value }))));
+      clear(lock);
+      if (d.locked) lock.append(h("section", { class: "card mt banner warn" }, h("div", { class: "body row between" },
+        h("span", { text: "Sperre aktiv: " + d.lockReason + " – TRAID kauft nichts Neues, Verkaufen bleibt erlaubt." }),
+        h("button", { class: "btn", text: "Im klassischen Fenster aufheben", onclick: () => run(() => api("classic", { page: "risk" })) }))));
+      clear(body).append(h("div", { class: "limits" }, d.limits.map((l) => h("div", { class: "limit" }, h("div", {}, h("b", { text: l.label }), h("div", { class: "muted small", text: l.hint })), h("div", { class: "num", text: l.value })))),
+        h("p", { class: "muted small mt", text: d.note }));
+    });
     return {};
   };
 

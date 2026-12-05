@@ -8,39 +8,42 @@ Erzeugt von `wissen/werkzeuge/codekarte.py`. Zurück: [[codekarte/index]]
 ## `traid/webui/__init__.py` (10 Zeilen)
 Neue Oberfläche (Version 4.0): HTML/CSS/JavaScript in einem eigenen Programmfenster.
 
-## `traid/webui/bridge.py` (407 Zeilen)
+## `traid/webui/bridge.py` (529 Zeilen)
 Brücke zwischen der neuen Oberfläche (Webserver-Thread) und dem Programm.
-- Konstanten: `SPEEDS` (Z. 21)
-- **class `_Reply`** – Z. 24
-  - `__init__()` Z. 25
-  - `set(code, payload)` Z. 29
-- **class `Bridge`** – Z. 34
-  - `__init__()` Z. 35
-  - `attach(app)` Z. 55
-  - `detach()` Z. 59
-  - `add_event(ev)` Z. 64
-  - `toast(title, text, tone)` Z. 74
-  - `page_hidden()` Z. 79 – Seite verdeckt oder seit 10 s ohne Lebenszeichen (Fenster zu/minimiert).
-  - `process(app, budget)` Z. 83 – Befehle der Oberfläche im Takt des Programms ausführen (höchstens ``budget`` Sekunden am Stück).
-  - `_call(name, payload, timeout)` Z. 99
-  - `_ctl()` Z. 108
-  - `get(path, q)` Z. 112
-  - `_settings(ctl)` Z. 198
-  - `_alert_status(cfg)` Z. 210
-  - `_reports()` Z. 219
-  - `report_path(name)` Z. 230
-  - `report_html(name)` Z. 241
-  - `post(path, body)` Z. 251
-  - `_open_account(account_id, pin)` Z. 282
-  - `_new_account(body)` Z. 300
-  - `_timetravel(action, body)` Z. 314
-- `data_name(snap, symbol)` – Z. 362
-- `plain_name(snap, symbol)` – Z. 367: Kurzer Alltagsname („Nasdaq-100“, „Bitcoin“) – wie in der Bestandsliste.
-- `markdown_page(text)` – Z. 374: Tagesbericht (Markdown) als schlichte HTML-Seite für die Vorschau.
+- Konstanten: `SPEEDS` (Z. 22), `EUR_EXCHANGES` (Z. 430), `USD_EXCHANGES` (Z. 431)
+- **class `_Reply`** – Z. 25
+  - `__init__()` Z. 26
+  - `set(code, payload)` Z. 30
+- **class `Bridge`** – Z. 35
+  - `__init__()` Z. 36
+  - `attach(app)` Z. 56
+  - `detach()` Z. 60
+  - `add_event(ev)` Z. 65
+  - `toast(title, text, tone)` Z. 75
+  - `page_hidden()` Z. 80 – Seite verdeckt oder seit 10 s ohne Lebenszeichen (Fenster zu/minimiert).
+  - `process(app, budget)` Z. 84 – Befehle der Oberfläche im Takt des Programms ausführen (höchstens ``budget`` Sekunden am Stück).
+  - `_call(name, payload, timeout)` Z. 100
+  - `_ctl()` Z. 109
+  - `get(path, q)` Z. 113
+  - `_settings(ctl)` Z. 265
+  - `_alert_status(cfg)` Z. 277
+  - `_reports()` Z. 286
+  - `report_path(name)` Z. 297
+  - `report_html(name)` Z. 308
+  - `post(path, body)` Z. 318
+  - `_open_account(account_id, pin)` Z. 349
+  - `_new_account(body)` Z. 367
+  - `_timetravel(action, body)` Z. 381
+- `guess_currency(symbol, exchange_code)` – Z. 434: Handelswährung eines Suchtreffers schätzen (Endung bzw. Börse). None = unbekannt.
+- `trade_problem(cfg, symbol, currency)` – Z. 448: Warum dieser Wert in diesem Konto nicht von Hand handelbar ist – oder None.
+- `selection_config(cfg, q)` – Z. 461: Neue Einstellungen aus den Häkchen der Expertenansicht („was der Autopilot kaufen darf“). Rückgabe (cfg, Fehler). Werte als Liste oder kommagetrennt (GET-Abfrage).
+- `data_name(snap, symbol)` – Z. 484
+- `plain_name(snap, symbol)` – Z. 489: Kurzer Alltagsname („Nasdaq-100“, „Bitcoin“) – wie in der Bestandsliste.
+- `markdown_page(text)` – Z. 496: Tagesbericht (Markdown) als schlichte HTML-Seite für die Vorschau.
 
-## `traid/webui/data.py` (365 Zeilen)
+## `traid/webui/data.py` (580 Zeilen)
 Zahlen und Sätze für die neue Oberfläche – reine Funktionen (kein tkinter, kein Server), damit testbar.
-- Konstanten: `UTC` (Z. 16), `KIND` (Z. 17), `MONTHS` (Z. 18)
+- Konstanten: `UTC` (Z. 16), `KIND` (Z. 17), `MONTHS` (Z. 18), `TAG_LABEL` (Z. 369)
 - `num(value)` – Z. 21
 - `sign(value)` – Z. 30
 - `epoch(ts)` – Z. 35
@@ -59,6 +62,18 @@ Zahlen und Sätze für die neue Oberfläche – reine Funktionen (kein tkinter, 
 - `account_list()` – Z. 345
 - `today_iso()` – Z. 360
 - `mode_of(cfg)` – Z. 364
+- `_tag_text(tag)` – Z. 373
+- `_name(snap, symbol)` – Z. 378
+- `_when(ts)` – Z. 385
+- `positions_view(snap, cfg, quotes)` – Z. 391: Bestand mit „verwaltet von“: Autopilot, von Hand oder wird verkauft (Stufenwechsel).
+- `open_orders(snap)` – Z. 413
+- `transactions(snap, rows, limit)` – Z. 427: Alle Käufe und Verkäufe (neueste zuerst) aus ``Store.fill_rows``.
+- `_target_text(target)` – Z. 445
+- `signals_view(snap, cfg)` – Z. 455: Was der Autopilot gerade will (je Wert Ziel und Grund), welche Regel er nutzt, Schatten-Depots.
+- `risk_view(snap, cfg)` – Z. 475: Kennzahlen und aktive Grenzen wie in der klassischen Risiko-Seite – mit Erklärung je Grenze.
+- `asset_classes(cfg)` – Z. 516: Häkchen „was der Autopilot kaufen darf“ (Anlageklassen und Zusätze) für die Expertenansicht.
+- `quote_view(info, snap, cfg)` – Z. 535: Kurs, Börse, Verlauf und Bestand eines Werts für die Seite „Handel“.
+- `trade_preview(action, unit, value, price, fee_profile, symbol, ccy)` – Z. 562: „Du kaufst ca. 3,1 Stück zu je 1.058,80 € = 3.282,28 € + ca. 1,00 € Gebühr.“
 
 ## `traid/webui/host.py` (129 Zeilen)
 Start mit der neuen Oberfläche: Kontenauswahl und Konto im eigenen Fenster, Programm im Hintergrund.

@@ -198,7 +198,7 @@ Version 3.3: Echtes Geld mit Kraken auf dem Server und Handy-Befehle über ntfy 
 - `test_server_scripts_are_safe()` – Z. 224
 - `test_new_modules_need_no_window_library()` – Z. 243
 
-## `tests/test_engine.py` (287 Zeilen)
+## `tests/test_engine.py` (290 Zeilen)
 - Konstanten: `UTC` (Z. 17)
 - `cfg_for(**kw)` – Z. 20
 - `engine(cfg, strategy, store, data, clock, live_confirmed)` – Z. 34
@@ -223,8 +223,22 @@ Version 3.3: Echtes Geld mit Kraken auf dem Server und Handy-Befehle über ntfy 
   - `latest_quote(symbol)` Z. 193
 - `test_live_paper_tick_trades_only_new_bars_and_fills_at_current_price()` – Z. 197
 - `test_manual_orders_pause_and_kill()` – Z. 217
-- `test_run_is_persisted_with_ledger_matching_cash(tmp_path)` – Z. 247
-- `test_resume_paper_run_after_crash_roadmap_case_H(tmp_path)` – Z. 261: Lauf abbrechen, neu starten: gleiche Positionen, gleiches Cash, Start pausiert, keine Doppelbuchung.
+- `test_run_is_persisted_with_ledger_matching_cash(tmp_path)` – Z. 250
+- `test_resume_paper_run_after_crash_roadmap_case_H(tmp_path)` – Z. 264: Lauf abbrechen, neu starten: gleiche Positionen, gleiches Cash, Start pausiert, keine Doppelbuchung.
+
+## `tests/test_experte_v42.py` (244 Zeilen)
+Version 4.2: Expertenansicht der neuen Oberfläche – Handel von Hand (Suche, Kurs, Vorschau, Auftrag), Positionen, Signale, Risiko und „Was der Autopilot kaufen darf“ mit Vorschau. Dazu Engine: Handel von Hand auch bei…
+- Konstanten: `UTC` (Z. 25)
+- `_feed()` – Z. 28
+- `_engine(clock, store)` – Z. 37
+- `test_by_hand_while_autopilot_paused_and_new_values_get_prices()` – Z. 48
+- `test_crypto_by_hand_around_the_clock_but_stocks_only_in_trading_hours()` – Z. 64
+- `test_currency_and_broker_checks_for_trading_by_hand()` – Z. 79
+- `test_trade_preview_in_plain_words()` – Z. 89
+- `test_selection_from_checkboxes_and_preview()` – Z. 97
+- `test_expert_payloads_for_positions_signals_risk_and_choices()` – Z. 120
+- `home(tmp_home, monkeypatch)` – Z. 151
+- `test_expert_view_trades_by_hand_and_changes_the_selection(home, monkeypatch)` – Z. 161
 
 ## `tests/test_extras_v14.py` (636 Zeilen)
 Zusatzfunktionen 1.4: PIN, Steuer, Sparplan, Benachrichtigung, Berichte, Suche, Updates, Vergleichsdepots.
@@ -616,7 +630,7 @@ Version 3.5: Stufen bereinigt – nur was gemessen etwas bringt, von ruhig nach 
 - `test_cli_offers_only_the_new_levels(home, capsys)` – Z. 106
 - `test_hashes_unchanged()` – Z. 115
 
-## `tests/test_stufenwechsel_v41.py` (477 Zeilen)
+## `tests/test_stufenwechsel_v41.py` (498 Zeilen)
 Version 4.1: Stufe wechseln, ohne alles zu verkaufen.
 - Konstanten: `UTC` (Z. 27)
 - **class `Fixed`**(Strategy) – Z. 30: Feste Ziel-Anteile je Wert – für nachrechenbare Umstellungen.
@@ -641,22 +655,23 @@ Version 4.1: Stufe wechseln, ohne alles zu verkaufen.
 - `test_state_of_another_strategy_is_not_loaded_after_a_switch()` – Z. 204
 - `_pos(qty, avg, last)` – Z. 216
 - `test_plan_shows_what_stays_what_is_sold_and_what_is_new()` – Z. 220
-- `test_kraken_levels_share_bitcoin_and_ether_so_nothing_is_sold()` – Z. 251
-- `test_store_knows_what_traid_traded_itself()` – Z. 261
-- `test_real_money_confirmation_lists_what_a_switch_will_sell()` – Z. 276: Broker-Konto: Vor dem Start mit echtem Geld steht in der Bestätigung, welche selbst gekauften Werte nach einem Stufenwechsel verkauft werden – von Hand gekaufte Werte nicht.
-- `home(tmp_home, monkeypatch)` – Z. 299
-- **class `_Window`** – Z. 308
-  - `__init__()` Z. 309
-  - `alive()` Z. 312
-  - `focus()` Z. 315
-  - `close()` Z. 318
-- **class `RisingFeed`**(DataProvider) – Z. 322: Gleichmäßig steigende Tageskurse bis gestern – jede Trendregel kauft, egal an welchem Tag der Test läuft.
-  - `__init__()` Z. 326
-  - `history(symbol, interval, start, end)` Z. 330
-  - `latest_quote(symbol)` Z. 340
-- `_pump(app, until, seconds)` – Z. 344
-- `test_switch_from_the_new_interface_keeps_the_depot(home, monkeypatch)` – Z. 354: Konto mit Bestand: Vorschau, Wechsel mit einem Klick – gleiches Kassenbuch, nur Werte der alten Stufe weg.
-- `test_classic_dialog_shows_the_preview(home)` – Z. 436
+- `test_plan_calls_only_really_new_values_new()` – Z. 255: Werte, die schon zur alten Stufe gehörten und nur gerade nicht im Depot sind, sind nicht „neu“ (4.2).
+- `test_kraken_levels_share_bitcoin_and_ether_so_nothing_is_sold()` – Z. 270
+- `test_store_knows_what_traid_traded_itself()` – Z. 280
+- `test_real_money_confirmation_lists_what_a_switch_will_sell()` – Z. 295: Broker-Konto: Vor dem Start mit echtem Geld steht in der Bestätigung, welche selbst gekauften Werte nach einem Stufenwechsel verkauft werden – von Hand gekaufte Werte nicht.
+- `home(tmp_home, monkeypatch)` – Z. 318
+- **class `_Window`** – Z. 327
+  - `__init__()` Z. 328
+  - `alive()` Z. 331
+  - `focus()` Z. 334
+  - `close()` Z. 337
+- **class `RisingFeed`**(DataProvider) – Z. 341: Gleichmäßig steigende Tageskurse bis gestern – jede Trendregel kauft, egal an welchem Tag der Test läuft.
+  - `__init__()` Z. 345
+  - `history(symbol, interval, start, end)` Z. 349
+  - `latest_quote(symbol)` Z. 359
+- `_pump(app, until, seconds)` – Z. 363
+- `test_switch_from_the_new_interface_keeps_the_depot(home, monkeypatch)` – Z. 373: Konto mit Bestand: Vorschau, Wechsel mit einem Klick – gleiches Kassenbuch, nur Werte der alten Stufe weg.
+- `test_classic_dialog_shows_the_preview(home)` – Z. 455
 
 ## `tests/test_tagesbetrieb_v32.py` (194 Zeilen)
 Version 3.2: Tagesbetrieb – TRAID wacht kurz auf, handelt einmal, schreibt den Stand und schläft wieder (z. B. per GitHub Actions in einem privaten Projekt: kostenlos, ohne Kreditkarte, ohne VPN).

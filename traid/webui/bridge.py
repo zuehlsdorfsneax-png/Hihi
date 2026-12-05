@@ -15,6 +15,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from . import data
+from ..config import effective_config
 
 log = logging.getLogger("traid.webui")
 
@@ -119,6 +120,7 @@ class Bridge:
             if ctl:
                 cfg = ctl.cfg
                 acct = getattr(self.app, "account", None)
+                out["expert"] = bool(cfg.ui_expert)          # Expertenansicht (Version 4.2)
                 out.update(account={"id": getattr(acct, "id", None),
                                                      "name": getattr(acct, "name", "TRAID"),
                                                      "kind": data.KIND.get(cfg.mode, "Simulation"),
@@ -181,6 +183,71 @@ class Bridge:
             return 200, data.analysis(curve, fills, start, a.fees_paid, a.financing_paid)
         if path == "settings":
             return 200, self._settings(ctl)
+        if path == "expert":
+            # Expertenansicht (Version 4.2): Positionen, Aufträge, Käufe/Verkäufe, Signale, Risiko
+            rows = ctl.store.fill_rows(snap.run_id) if snap is not None and snap.run_id and ctl.store else []
+            a = snap.account if snap is not None else None
+            return 200, {"positions": data.positions_view(snap, ctl.cfg, ctl.display_quotes),
+                         "orders": data.open_orders(snap), "transactions": data.transactions(snap, rows),
+                         "signals": data.signals_view(snap, ctl.cfg), "risk": data.risk_view(snap, ctl.cfg),
+                         "cashText": data.fmt_money(a.cash, a.currency) if a else "",
+                         "buyingPowerText": data.fmt_money(a.buying_power, a.currency) if a else "",
+                         "allowShort": bool(effective_config(ctl.cfg).trading.allow_short),
+                         "live": ctl.cfg.mode == "live", "running": snap is not None}
+        if path == "search":
+            from ..data.base import DataError
+            from ..data.search import search
+            try:
+                hits = search(str(q.get("q") or ""))
+            except DataError as exc:
+                return 502, {"error": f"Suche gerade nicht möglich: {exc}"}
+            out = []
+            for h in hits:
+                ccy = guess_currency(h.symbol, h.exchange_code)
+                problem = trade_problem(ctl.cfg, h.symbol, ccy)
+                out.append({"symbol": h.symbol, "name": h.name, "exchange": h.exchange, "kind": h.kind,
+                            "currency": ccy or "", "ok": problem is None, "problem": problem or ""})
+            out.sort(key=lambda x: not x["ok"])            # handelbare zuerst
+            return 200, {"hits": out}
+        if path == "quote":
+            from ..data.base import DataError
+            symbol = str(q.get("symbol") or "").strip().upper()
+            if not symbol or len(symbol) > 24:
+                return 400, {"error": "Kein Wert gewählt."}
+            problem = trade_problem(ctl.cfg, symbol, guess_currency(symbol, ""))
+            if problem:
+                return 409, {"error": problem}
+            known = snap is not None and (symbol in snap.names or symbol in snap.account.positions)
+            if not known and ctl.cfg.data_provider not in ("synthetic", "csv"):
+                from ..data.search import check_symbol      # Währung bei der Kursquelle bestätigen (wie klassisch)
+                try:
+                    ccy = check_symbol(symbol).get("currency") or ""
+                except DataError as exc:
+                    return 404, {"error": f"Keine Kurse für {symbol}: {exc}"}
+                problem = trade_problem(ctl.cfg, symbol, ccy)
+                if problem:
+                    return 409, {"error": problem}
+            try:
+                info = ctl.asset_info(symbol)
+            except DataError as exc:
+                return 404, {"error": f"Keine Kurse für {symbol}: {exc}"}
+            if not info["bars"] and info["price"] is None:
+                return 404, {"error": f"Keine Kurse für {symbol}."}
+            return 200, data.quote_view(info, snap, ctl.cfg)
+        if path == "trade/preview":
+            eff = effective_config(ctl.cfg)
+            return 200, data.trade_preview(str(q.get("action") or "buy"), str(q.get("unit") or "amount"),
+                                           str(q.get("value") or "0"), q.get("price") or None, eff.fee_profile,
+                                           str(q.get("symbol") or ""), ctl.cfg.currency)
+        if path == "assets":
+            return 200, data.asset_classes(ctl.cfg)
+        if path == "assets/plan":
+            new_cfg, err = selection_config(ctl.cfg, q)
+            if err:
+                return 400, {"error": err}
+            out = ctl.selection_plan(new_cfg, lambda s: plain_name(snap, s)).as_dict()
+            out["broker"] = ctl.cfg.mode != "paper"
+            return 200, out
         if path == "level/plan":
             # Stufenwechsel ohne Ausverkauf (Version 4.1): was bleibt, was verkauft wird, was neu dazukommt
             from ..config import OFFERED_PRESETS
@@ -275,7 +342,7 @@ class Bridge:
         if path.startswith("tt/"):
             return self._timetravel(path[3:], body)
         if path in ("autopilot", "notaus", "settings", "level", "alerts", "classic", "logout", "quit", "report",
-                    "reports/open", "folder"):
+                    "reports/open", "folder", "expert", "trade", "assets"):
             return self._call(path, body)
         return 404, {"error": "unbekannt"}
 
@@ -357,6 +424,61 @@ class Bridge:
         else:
             return 404, {"error": "unbekannt"}
         return 200, {"ok": True, "state": tt.state}
+
+
+#: Börsen-Kürzel der Yahoo-Suche mit Handel in Euro bzw. US-Dollar (Rest unbekannt)
+EUR_EXCHANGES = {"GER", "FRA", "STU", "MUN", "DUS", "HAM", "BER", "AMS", "PAR", "MIL", "BRU", "LIS", "MCE", "VIE"}
+USD_EXCHANGES = {"NMS", "NYQ", "NGM", "NCM", "PCX", "ASE", "BTS", "PNK"}
+
+
+def guess_currency(symbol: str, exchange_code: str) -> str | None:
+    """Handelswährung eines Suchtreffers schätzen (Endung bzw. Börse). None = unbekannt."""
+    s = symbol.upper()
+    for suffix, ccy in (("-EUR", "EUR"), ("-USD", "USD"), ("-USDT", "USD"), ("-GBP", "GBP")):
+        if s.endswith(suffix):
+            return ccy
+    if exchange_code in EUR_EXCHANGES or s.endswith((".DE", ".F", ".SG", ".MU", ".DU", ".HM", ".BE", ".AS", ".PA",
+                                                       ".MI", ".BR", ".LS", ".MC", ".VI")):
+        return "EUR"
+    if exchange_code in USD_EXCHANGES or ("." not in s and "-" not in s):
+        return "USD"
+    return None
+
+
+def trade_problem(cfg, symbol: str, currency: str | None) -> str | None:
+    """Warum dieser Wert in diesem Konto nicht von Hand handelbar ist – oder None."""
+    crypto = "-" in symbol and symbol.upper().split("-")[-1] in ("EUR", "USD", "USDT", "GBP")
+    if cfg.broker == "kraken" and not crypto:
+        return "Über Kraken handelt TRAID nur Krypto (z. B. BTC-EUR)."
+    if cfg.broker in ("ibkr", "alpaca") and crypto:
+        return "Krypto gibt es bei diesem Broker nicht direkt – z. B. den Bitcoin-ETN VBTC.DE wählen."
+    if currency and currency != cfg.currency:
+        return (f"Wird in {currency} gehandelt – dein Konto rechnet in {cfg.currency}. Bitte einen Handelsplatz in "
+                f"{cfg.currency} wählen (z. B. Xetra, Endung .DE" + (", bei Krypto -EUR" if crypto else "") + ").")
+    return None
+
+
+def selection_config(cfg, q: dict):
+    """Neue Einstellungen aus den Häkchen der Expertenansicht („was der Autopilot kaufen darf“).
+    Rückgabe (cfg, Fehler). Werte als Liste oder kommagetrennt (GET-Abfrage)."""
+    import copy
+    from ..config import ASSET_CLASSES, RISK_FLAGS
+    raw = q.get("assets", [])
+    keys = [k for k in (raw.split(",") if isinstance(raw, str) else list(raw or [])) if k]
+    unknown = [k for k in keys if k not in ASSET_CLASSES]
+    if unknown:
+        return None, "Unbekannte Anlageklasse."
+    if not keys:
+        return None, "Bitte mindestens eine Anlageklasse wählen."
+    new = copy.deepcopy(cfg)
+    ap = new.autopilot
+    ap.enabled = True
+    ap.assets = [k for k in ASSET_CLASSES if k in keys]          # feste Reihenfolge: sicher → riskant
+    for flag in RISK_FLAGS:
+        value = q.get(flag)
+        if value is not None:
+            setattr(ap, flag, str(value).lower() in ("1", "true", "ja", "on"))
+    return new, None
 
 
 def data_name(snap, symbol: str) -> str:

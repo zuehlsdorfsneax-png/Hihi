@@ -233,15 +233,18 @@ def test_manual_orders_pause_and_kill():
     assert ok and eng.broker.acct.position_qty("X") == 0   # auf vorhandene Menge begrenzt
     eng._do_pause()
     assert eng.state is EngineState.PAUSED
-    ok, msg = eng._do_manual(ManualOrderRequest("X", "buy", qty=D("1")))
-    assert not ok and "Pausiert" in msg
+    ok, msg = eng._do_manual(ManualOrderRequest("X", "buy", qty=D("1")))   # 4.2: Pause hält nur den Autopiloten an
+    assert ok, msg
+    assert eng.broker.acct.position_qty("X") == 1
     eng._do_resume()
     ok, _ = eng._do_manual(ManualOrderRequest("X", "buy", amount=D("100")))
-    assert ok and eng.broker.acct.position_qty("X") == 2
+    assert ok and eng.broker.acct.position_qty("X") == 3
     eng._do_kill("Test")
     assert eng.state is EngineState.STOPPED
     assert eng.broker.acct.position_qty("X") == 0
     assert eng.risk.locked
+    ok, msg = eng._do_manual(ManualOrderRequest("X", "buy", qty=D("1")))   # nach Not-Aus: nichts mehr
+    assert not ok and "Gestoppt" in msg
 
 
 def test_run_is_persisted_with_ledger_matching_cash(tmp_path):

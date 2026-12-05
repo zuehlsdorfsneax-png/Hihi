@@ -44,6 +44,12 @@ und Gebührenreserve, Budget-Deckel) → `_split_by_order_limit` (Höchstbetrag 
 Auftrags-Tags: `strategie:<key>`, `schutz`, `umstellung` (Stufenwechsel), `flatten`, `stop_loss`, `liquidation`,
 `manuell` (Handel von Hand). Tags entscheiden u. a., was als „von TRAID gekauft“ gilt.
 
+## Handel von Hand `_do_manual` (über `submit_manual` / `Controller.manual_order`)
+Erlaubt bei RUNNING **und PAUSED** (seit 4.2; Pause = der Autopilot handelt nicht), nicht nach Not-Aus (STOPPED).
+`_submit` lässt Tag `manuell` bei PAUSED durch. Krypto-Symbol → `_always_open`/`risk.always_open_symbols` (rund um die
+Uhr, auch im Xetra-Depot). Neuer Wert außerhalb `self.symbols` → `_extra` (bekommt Kurse). Bruchstücke bei
+Kauf/Verkauf und bei Krypto-Short/Zurückkaufen. Aktien außerhalb der Börsenzeit lehnt die Risikoprüfung ab.
+
 ## Ausführungen
 `_collect_fills`: Broker-Updates speichern; mit Budget-Deckel fremde Ausführungen ignorieren; je Fill `_seen_pos`
 aktualisieren, Altbestand verringern, `store.record_fill` (Kassenbuch atomar), `risk.on_fill`, Budget-Konto,

@@ -36,4 +36,5 @@ Zurück: [[start]] · Umgebung: [[ablaeufe/entwicklungsumgebung]] · Codekarte: 
 ## Testdateien (Version → Thema)
 `test_engine, test_risk, test_portfolio, test_simulator, test_storage_data, test_money_fees, test_controller` (Kern),
 `test_*_v13 … v41` je Version (z. B. `test_stufen_v35`, `test_zukunft_v36`, `test_oberflaeche_v40`,
-`test_zeitreise_v40`, `test_stufenwechsel_v41`), `test_ui_smoke`, `test_ui_v24`, `test_design_v22` (Tk).
+`test_zeitreise_v40`, `test_stufenwechsel_v41`, `test_experte_v42`), `test_ui_smoke`, `test_ui_v24`,
+`test_design_v22` (Tk). Hilfen wie `RisingFeed`, `Fixed`, `_pump` werden aus `test_stufenwechsel_v41` importiert.

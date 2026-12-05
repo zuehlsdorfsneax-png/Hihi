@@ -815,7 +815,9 @@ class TradingEngine:
         self._store_order(order)
 
     def _submit(self, order: Order, ref_price: Decimal, price_ts: datetime | None, now: datetime) -> bool:
-        if self.state not in (EngineState.RUNNING,) and order.tag not in ("liquidation", "flatten", "stop_loss"):
+        by_hand = order.tag == "manuell" and self.state is EngineState.PAUSED     # Handel von Hand bei Pause (4.2)
+        if self.state not in (EngineState.RUNNING,) and order.tag not in ("liquidation", "flatten", "stop_loss") \
+                and not by_hand:
             order.status = OrderStatus.REJECTED
             order.reason = f"Engine ist {self.state.label}"
             self._store_order(order)
@@ -2265,11 +2267,16 @@ class TradingEngine:
     # ================================================================== Manuelle Orders
     def _do_manual(self, req: ManualOrderRequest) -> tuple[bool, str]:
         now = self.clock()
-        if self.state is not EngineState.RUNNING:
-            return False, f"Engine ist {self.state.label} – bitte zuerst starten/fortsetzen"
+        # Version 4.2: auch bei angehaltenem Autopiloten – „Pause“ heißt: der Autopilot handelt nicht; von Hand geht
+        if self.state not in (EngineState.RUNNING, EngineState.PAUSED):
+            return False, f"Engine ist {self.state.label} – bitte zuerst starten"
         symbol = req.symbol.strip()
         if not symbol:
             return False, "Symbol fehlt"
+        from .market_calendar import trades_around_the_clock
+        if trades_around_the_clock(symbol) and not self.calendar.always_open and symbol not in self._always_open:
+            self._always_open.add(symbol)                 # Krypto von Hand: rund um die Uhr, auch im Xetra-Depot
+            self.risk.always_open_symbols.add(symbol)
         price, pts = self.last_prices.get(symbol, (None, None))
         if price is None and self.data is not None:
             try:
@@ -2289,7 +2296,8 @@ class TradingEngine:
         if qty is None or qty <= 0:
             return False, "Menge oder Betrag angeben"
         action = req.action
-        fractional = self.allow_fractional and action in ("buy", "sell")
+        # Bruchstücke: Kauf/Verkauf; Short/Zurückkaufen nur bei Krypto (Margin) – Aktien-Shorts in ganzen Stück
+        fractional = self.allow_fractional and (action in ("buy", "sell") or trades_around_the_clock(symbol))
         qty = round_qty(qty, fractional, self.broker.qty_step)
         if action == "sell":
             if current <= 0:
@@ -2309,7 +2317,7 @@ class TradingEngine:
             delta = -qty
         elif action == "buy":
             if current < 0:
-                return False, "Erst die Short-Position eindecken ('Eindecken'), dann kaufen"
+                return False, "Erst die Short-Position schließen („Zurückkaufen“ bzw. „Eindecken“), dann kaufen"
             delta = qty
         else:
             return False, f"Unbekannte Aktion {action}"
@@ -2318,6 +2326,8 @@ class TradingEngine:
         order = self._new_order(symbol, delta, "manuell", now, req.order_type, req.limit_price, req.stop_price,
                                 req.tif)
         ok = self._submit(order, ref, pts, now)
+        if ok and symbol not in self.symbols:
+            self._extra.add(symbol)                       # Wert außerhalb der Stufe: weiter Kurse (Bewertung)
         if ok and isinstance(self.broker, SimBroker) and (symbol in self._always_open or self._market_open_now(now)):
             q = self.quotes.get(symbol)
             self.broker.process_price(symbol, price, max(now, pts) if pts else now, q.bid if q else None,

@@ -153,7 +153,7 @@ Einstellungen (JSON) mit Validierung.
 - `_account_ready(path)` – Z. 913: Eingerichtetes Konto (Assistent fertig)? Nur dort wurde eine Stufe bewusst gewählt.
 - `save_config(cfg, path)` – Z. 922
 
-## `traid/controller.py` (739 Zeilen)
+## `traid/controller.py` (782 Zeilen)
 Verbindet Oberfläche und Engine: genau EIN Worker-Thread je Lauf, Ereignisse über eine Queue.
 - `connection_hint(error, cfg)` – Z. 25
 - **class `Controller`** – Z. 42
@@ -170,39 +170,42 @@ Verbindet Oberfläche und Engine: genau EIN Worker-Thread je Lauf, Ereignisse ü
   - `account_run_id()` Z. 151 – Der Lauf (Kassenbuch) dieses Kontos – egal ob gestoppt, unterbrochen oder mit anderen Einstellungen.
   - `remember_account_run(run_id)` Z. 170
   - `watch()` Z. 179 – Konto öffnen: Bestand laden und Kurse verfolgen, ohne zu handeln (Lauf bleibt pausiert).
-  - `level_plan(key, name_of)` Z. 186 – Vorschau für den Stufenwechsel ohne Ausverkauf (traid/levelswitch.py): was bleibt, was verkauft wird.
-  - `start(live_confirmed, resume_run_id, paused)` Z. 202 – Startet einen Lauf im Hintergrund. Rückgabe: Fehlermeldung oder None.
-  - `pause()` Z. 273
-  - `resume()` Z. 277
-  - `stop(flatten)` Z. 281
-  - `kill()` Z. 286
-  - `compare_config(key)` Z. 292 – Virtuelles Depot mit der Risikostufe ``key`` (gleicher Startbetrag, echte Kurse).
-  - `_new_compare_engine(cfg, data)` Z. 304
-  - `_start_compare(data)` Z. 312
-  - `_stop_compare(resumable, timeout)` Z. 360
-  - `compare_snapshots()` Z. 372
-  - `reset_risk()` Z. 377
-  - `manual_order(req)` Z. 381
-  - `effective()` Z. 387 – Die Konfiguration, mit der gehandelt wird (inkl. Autopilot-Vorgaben).
-  - `test_connection(cfg)` Z. 391 – Verbindet mit dem Broker, liest das Konto und trennt wieder. Sendet KEINE Aufträge.
-  - `_budget_check(broker, eff)` Z. 422 – Reicht der Budget-Deckel für die Mindestaufträge des Brokers? (wichtig bei kleinen Beträgen wie 10 €)
-  - `trial_trade(cfg, symbol, wait_s, sleep)` Z. 439 – Probehandel mit ECHTEM Geld (Kraken): kleinste erlaubte Menge kaufen und gleich wieder verkaufen. Prüft die ganze Kette – Auftrag, Ausführung, Gebühr, Verkauf – mit wenigen Cent Kosten.
-  - `test_order(cfg, symbol, amount)` Z. 514 – Testauftrag beim Broker PRÜFEN lassen (Kraken: validate, IBKR: What-If). Es wird nichts ausgeführt.
-  - `budget_result(mode, broker)` Z. 552
-  - `reset_budget(mode, broker)` Z. 557
-  - `savings_total(mode, broker)` Z. 561
-  - `make_report()` Z. 566 – Bericht für heute schreiben – vom laufenden Lauf oder vom zuletzt gespeicherten.
-  - `make_period_report(kind)` Z. 578 – Wochen- oder Monatsbericht (HTML) für den laufenden bzw. letzten Lauf.
-  - `diagnostics()` Z. 595
-  - `cash_transfer(amount)` Z. 599
-  - `tax_estimate(snap, max_age)` Z. 604 – Steuer-Schätzung für den laufenden Lauf (zwischengespeichert, höchstens alle 30 s neu).
-  - `snapshot()` Z. 624
-  - `make_analysis_report()` Z. 627 – Testbericht zum Weitergeben für das Depot dieses Kontos: (ok, Pfad oder Meldung, Text).
-  - `quotes_for_display(snap, every)` Z. 650 – Aktuelle Kurse NUR für die Anzeige (alle 20 s, im Hintergrund). Handelsentscheidungen nutzen weiter die Kurse der Engine – das hier zeigt nur schneller, wo die Werte gerade stehen.
-  - `test_notification(cfg)` Z. 681
-  - `shutdown(timeout)` Z. 685
-  - `run_backtest(cfg, strategies, on_progress, on_done)` Z. 697
-  - `cancel_backtest()` Z. 738
+  - `_plan_context()` Z. 186 – (Snapshot, selbst gehandelte Werte, arbeitet der Autopilot?) für die Vorschauen in traid/levelswitch.py.
+  - `level_plan(key, name_of)` Z. 201 – Vorschau für den Stufenwechsel ohne Ausverkauf (traid/levelswitch.py): was bleibt, was verkauft wird.
+  - `selection_plan(new_cfg, name_of)` Z. 207 – Vorschau für eigene Häkchen „was der Autopilot kaufen darf“ (Version 4.2).
+  - `asset_info(symbol, days)` Z. 213 – Kurs, Verlauf und Bestand eines Werts für „Handel von Hand“ (Version 4.2): aus dem laufenden Depot, sonst frisch von der Kursquelle des Kontos. Wirft ``DataError``, wenn es keine Kurse gibt.
+  - `start(live_confirmed, resume_run_id, paused)` Z. 245 – Startet einen Lauf im Hintergrund. Rückgabe: Fehlermeldung oder None.
+  - `pause()` Z. 316
+  - `resume()` Z. 320
+  - `stop(flatten)` Z. 324
+  - `kill()` Z. 329
+  - `compare_config(key)` Z. 335 – Virtuelles Depot mit der Risikostufe ``key`` (gleicher Startbetrag, echte Kurse).
+  - `_new_compare_engine(cfg, data)` Z. 347
+  - `_start_compare(data)` Z. 355
+  - `_stop_compare(resumable, timeout)` Z. 403
+  - `compare_snapshots()` Z. 415
+  - `reset_risk()` Z. 420
+  - `manual_order(req)` Z. 424
+  - `effective()` Z. 430 – Die Konfiguration, mit der gehandelt wird (inkl. Autopilot-Vorgaben).
+  - `test_connection(cfg)` Z. 434 – Verbindet mit dem Broker, liest das Konto und trennt wieder. Sendet KEINE Aufträge.
+  - `_budget_check(broker, eff)` Z. 465 – Reicht der Budget-Deckel für die Mindestaufträge des Brokers? (wichtig bei kleinen Beträgen wie 10 €)
+  - `trial_trade(cfg, symbol, wait_s, sleep)` Z. 482 – Probehandel mit ECHTEM Geld (Kraken): kleinste erlaubte Menge kaufen und gleich wieder verkaufen. Prüft die ganze Kette – Auftrag, Ausführung, Gebühr, Verkauf – mit wenigen Cent Kosten.
+  - `test_order(cfg, symbol, amount)` Z. 557 – Testauftrag beim Broker PRÜFEN lassen (Kraken: validate, IBKR: What-If). Es wird nichts ausgeführt.
+  - `budget_result(mode, broker)` Z. 595
+  - `reset_budget(mode, broker)` Z. 600
+  - `savings_total(mode, broker)` Z. 604
+  - `make_report()` Z. 609 – Bericht für heute schreiben – vom laufenden Lauf oder vom zuletzt gespeicherten.
+  - `make_period_report(kind)` Z. 621 – Wochen- oder Monatsbericht (HTML) für den laufenden bzw. letzten Lauf.
+  - `diagnostics()` Z. 638
+  - `cash_transfer(amount)` Z. 642
+  - `tax_estimate(snap, max_age)` Z. 647 – Steuer-Schätzung für den laufenden Lauf (zwischengespeichert, höchstens alle 30 s neu).
+  - `snapshot()` Z. 667
+  - `make_analysis_report()` Z. 670 – Testbericht zum Weitergeben für das Depot dieses Kontos: (ok, Pfad oder Meldung, Text).
+  - `quotes_for_display(snap, every)` Z. 693 – Aktuelle Kurse NUR für die Anzeige (alle 20 s, im Hintergrund). Handelsentscheidungen nutzen weiter die Kurse der Engine – das hier zeigt nur schneller, wo die Werte gerade stehen.
+  - `test_notification(cfg)` Z. 724
+  - `shutdown(timeout)` Z. 728
+  - `run_backtest(cfg, strategies, on_progress, on_done)` Z. 740
+  - `cancel_backtest()` Z. 781
 
 ## `traid/credentials.py` (113 Zeilen)
 API-Schlüssel: Umgebungsvariablen oder Windows-Anmeldeinformationsverwaltung (keyring).
@@ -225,7 +228,7 @@ Diagnosepaket: alles, was man zum Nachvollziehen eines Problems braucht – ohne
 - `_scrub(text, secrets)` – Z. 46
 - `create_bundle(store, cfg, out_dir)` – Z. 52
 
-## `traid/engine.py` (2666 Zeilen)
+## `traid/engine.py` (2676 Zeilen)
 Handels-Engine: EIN Rechenkern für Backtest, Live-Simulation, Broker-Paper und Echtgeld.
 - Konstanten: `BERLIN` (Z. 44), `LIVE_CONFIRM_WORD` (Z. 47)
 - **class `EngineState`**(str, Enum) – Z. 50
@@ -276,89 +279,89 @@ Handels-Engine: EIN Rechenkern für Backtest, Live-Simulation, Broker-Paper und 
   - `_store_order(order)` Z. 794
   - `_cancel(order, reason)` Z. 805
   - `_submit(order, ref_price, price_ts, now)` Z. 817
-  - `_new_order(symbol, delta, tag, now, order_type, limit_price, stop_price, tif)` Z. 870
-  - `_collect_fills()` Z. 881
-  - `_capital_limit(cfg)` Z. 948
-  - `_sizing_equity(snap)` Z. 952 – Basis für Positionsgrößen: Depotwert – mit Budget-Deckel höchstens der Deckel zuzüglich der offenen Gewinne/Verluste der TRAID-Positionen (Verluste verkleinern den Einsatz).
-  - `_budget_account()` Z. 963 – TRAIDs eigenes Unterkonto im Brokerkonto: Budget-Deckel + Ergebnis aller eigenen Ausführungen (realisiert UND offen, inkl. Gebühren). Verluste verkleinern den Einsatz, Gewinne arbeiten mit.
-  - `_budget_persistent()` Z. 995
-  - `_budget_key()` Z. 999
-  - `_risk_persistent()` Z. 1004 – Broker-Konten (Demo/Echtgeld) beginnen bei jedem Start einen neuen Lauf – Höchststand, Tagesbeginn und Sperren müssen deshalb über den Lauf hinaus gespeichert werden (sonst hebt ein Neustart jede Sperre auf).
-  - `_risk_key()` Z. 1009
-  - `_risk_state()` Z. 1012
-  - `_save_risk_state()` Z. 1021
-  - `_load_risk_state(now)` Z. 1030 – Nach einem Neustart: Drawdown-Sperre (bis zur Freigabe von Hand), Tagesverlust-Sperre und Tagesbeginn (nur am selben Tag) sowie den Höchststand wiederherstellen.
-  - `_budget_saved()` Z. 1062
-  - `_persist_budget()` Z. 1066
-  - `_target_qty(symbol, target, ref_price, snap, weight)` Z. 1073
-  - `_apply_signal(symbol, signal, now, ref_price, price_ts, live)` Z. 1139
-  - `protection_factor()` Z. 1165 – Anteil, der riskant investiert sein darf: min(1, m × Polster / Depotwert).
-  - `_update_protection_peak(now, equity)` Z. 1183
-  - `_protect(symbol, signal, target)` Z. 1196
-  - `_rebalance(symbol, target, reason, now, ref_price, price_ts, tag, weight)` Z. 1211
-  - `_split_by_order_limit(symbol, diff, current, ref_price, now)` Z. 1274 – Höchstbetrag je Auftrag: Risiko erhöhende Aufträge, die größer wären, in Teile zerlegen – statt sie ganz abzulehnen (sonst kaufte TRAID z. B. mit nur einem Wert und Höchstbetrag = halbes Budget nie).
-  - `_min_qty(symbol)` Z. 1300
-  - `_note_once(symbol, now, message)` Z. 1310 – Hinweis höchstens einmal pro Tag und Wert (sonst bei jedem Signal).
-  - `_minutes_left(now, live)` Z. 1318
-  - `_intraday_guard(now, live)` Z. 1328 – Daytrading: Positionen vor Handelsschluss schließen.
-  - `_check_stops(now)` Z. 1348
-  - `_after_prices(now, live)` Z. 1371 – Gemeinsamer Teil nach jeder Kursaktualisierung.
-  - `_charge_own_borrow(days, now)` Z. 1405 – Echtes Konto mit Budget-Deckel: Leihgebühr für TRAIDs Shorts im eigenen Unterkonto verbuchen – die tatsächlichen Gebühren aus dem Kontobuch des Brokers (Kraken: Rollover), sonst geschätzt. Der Broker bucht sie direkt …
-  - `_reconcile_own(now)` Z. 1444 – Täglicher Abgleich: Stimmen TRAIDs eigene Positionen noch mit dem Konto? Wurde etwas außerhalb von TRAID geschlossen (von Hand, Zwangsschließung/Liquidation beim Broker), übernimmt TRAID den Kontostand und bucht die D…
-  - `_check_alerts(now)` Z. 1483 – Alarme des Kontos (Version 4.0) – nur im echten Betrieb, nie in Backtest, Zeitreise oder Vergleich.
-  - `_record_equity(now, force)` Z. 1510
-  - `_flush_equity()` Z. 1523
-  - `_strategy_group(group, now)` Z. 1529 – Backtest: alle Balken eines Zeitpunkts anhängen, dann Signale berechnen (Portfolio-Strategien sehen so alle Werte zum selben Stichtag) und risikoreduzierende Signale zuerst ausführen.
-  - `_apply_decided(decided, now, live)` Z. 1543
-  - `_universe()` Z. 1561
-  - `self_check_active(ts)` Z. 1565 – Liegt der Depotwert unter seinem Durchschnitt der letzten N Tage? (einmal je Zeitpunkt berechnet)
-  - `_self_check(signal, ts)` Z. 1598
-  - `_closes(symbol)` Z. 1608
-  - `_guard_ok(bar, now)` Z. 1611 – Neue Tageskerze prüfen: unplausible Sprünge zurückhalten, bis der nächste Kurs sie bestätigt.
-  - `_price_plausible(symbol, price, now)` Z. 1636 – Aktueller Kurs (laufender Tag): offensichtlich falsche Werte nicht für Bewertung und Aufträge nutzen.
-  - `_append_bar(bar)` Z. 1655
-  - `bars_per_year()` Z. 1660
-  - `_strategy_step(bar, now, live, warmup, ref_price, price_ts, apply, append, universe)` Z. 1670
-  - `run_backtest(bars_by_symbol, data_hash, progress, cancel)` Z. 1710
-  - `_result_summary()` Z. 1761
-  - `_news_tick(now)` Z. 1772 – Schlagzeilen im Hintergrund abrufen (alle paar Minuten) und neue Treffer hier im Handels-Thread auswerten: Alarm -> Warnung (Handy) und auf Wunsch Kaufsperre, Hype -> Hinweis.
-  - `_news_evaluate(now, found)` Z. 1797
-  - `_news_once(asset, kind, now, hours)` Z. 1824
-  - `_news_blocked(symbol, now)` Z. 1831
-  - `_refresh_sentiment(now, force, background)` Z. 1839 – Internet-Stimmung (Angst-und-Gier-Index, ggf. Wikipedia-Aufrufe) laden, wenn die Strategie sie nutzt – höchstens alle 6 Stunden, im Hintergrund (blockiert den Handel nie). Ohne Netz bleibt das Trend-Signal.
-  - `warmup()` Z. 1869 – Lädt Historie für alle Symbole und spielt sie chronologisch ab (ohne zu handeln).
-  - `_position_info(symbol)` Z. 1923
-  - `_tax_hold(symbol, signal, target, now, price)` Z. 1930 – Steuer-bewusst (optional): Krypto/Gold mit Gewinn, 300–365 Tage gehalten -> Verkauf bis zum Ablauf der 1-Jahres-Frist aufschieben (danach steuerfrei). Nicht bei mehr als 10 % unter Einstand.
-  - `_reduces(symbol, signal, price)` Z. 1951 – True, wenn das Signal eine Position schließt, dreht oder verkleinert (Risiko senkt).
-  - `_market_status(now)` Z. 1965
-  - `live_tick()` Z. 1982 – Ein Abfragezyklus im Live-/Paper-Betrieb.
-  - `_process_corporate_actions(symbol, now)` Z. 2126
-  - `_apply_dividend(action)` Z. 2152
-  - `_apply_split(action)` Z. 2173
-  - `_rewarm()` Z. 2196 – Nach einem Split: bereinigte Kurshistorie neu laden und die Strategie neu aufwärmen.
-  - `_sim_fill_at_prices(now)` Z. 2203
-  - `run_live()` Z. 2213 – Endlosschleife (im Worker-Thread). Beenden mit stop()/kill().
-  - `_do_manual(req)` Z. 2266
-  - `_learning()` Z. 2329
-  - `_do_report(day)` Z. 2336
-  - `_maybe_daily_report(now)` Z. 2361
-  - `_forward_check(day)` Z. 2373 – Vorwärtstest: dieselbe Strategie als Simulation über denselben Monat, mit denselben Kursen und derselben Vorgeschichte. Zeigt im Monatsbericht, ob der echte Lauf hält, was die Simulation verspricht.
-  - `_do_period_report(kind, day)` Z. 2403 – Wochen-/Monatsbericht (HTML mit Grafiken).
-  - `_weekly_share_report()` Z. 2435 – Jede Woche zusätzlich den Testbericht zum Weitergeben (Berichte/zum-weitergeben) – nie störend.
-  - `_record_start_prices()` Z. 2451
-  - `_persist_state()` Z. 2460 – Sichert, was nicht aus Kursen neu berechenbar ist: Wahl der Strategie, Risikosperre.
-  - `_restore_after_resume()` Z. 2476 – Nach dem Fortsetzen: Strategie-Wahl, Höchststände (Drawdown, Gewinnsicherung) und Sperre wie vorher.
-  - `_savings_key()` Z. 2526
-  - `_maybe_savings(now)` Z. 2529 – Sparplan: einmal pro Monat ab dem eingestellten Tag nachlegen.
-  - `_topup_ok(value)` Z. 2577 – Sparplan-Nachkauf: nur mit noch nicht investierten Raten und nur, wenn die Gebühr höchstens 1 % des Auftrags ausmacht. Sonst gilt die normale Umschicht-Schwelle (kein Kauf bei jedem kleinen Kursrückgang).
-  - `_do_cash(amount)` Z. 2585
-  - `_open_for(symbol)` Z. 2612 – Handelbar? Börsenwerte nach Kalender, Krypto immer.
-  - `_market_open_now(now)` Z. 2616
-  - `_publish()` Z. 2620
-  - `_shadow()` Z. 2642
-  - `strategy_info()` Z. 2649
-  - `display_name(symbol)` Z. 2656
-  - `snapshot()` Z. 2665
+  - `_new_order(symbol, delta, tag, now, order_type, limit_price, stop_price, tif)` Z. 872
+  - `_collect_fills()` Z. 883
+  - `_capital_limit(cfg)` Z. 950
+  - `_sizing_equity(snap)` Z. 954 – Basis für Positionsgrößen: Depotwert – mit Budget-Deckel höchstens der Deckel zuzüglich der offenen Gewinne/Verluste der TRAID-Positionen (Verluste verkleinern den Einsatz).
+  - `_budget_account()` Z. 965 – TRAIDs eigenes Unterkonto im Brokerkonto: Budget-Deckel + Ergebnis aller eigenen Ausführungen (realisiert UND offen, inkl. Gebühren). Verluste verkleinern den Einsatz, Gewinne arbeiten mit.
+  - `_budget_persistent()` Z. 997
+  - `_budget_key()` Z. 1001
+  - `_risk_persistent()` Z. 1006 – Broker-Konten (Demo/Echtgeld) beginnen bei jedem Start einen neuen Lauf – Höchststand, Tagesbeginn und Sperren müssen deshalb über den Lauf hinaus gespeichert werden (sonst hebt ein Neustart jede Sperre auf).
+  - `_risk_key()` Z. 1011
+  - `_risk_state()` Z. 1014
+  - `_save_risk_state()` Z. 1023
+  - `_load_risk_state(now)` Z. 1032 – Nach einem Neustart: Drawdown-Sperre (bis zur Freigabe von Hand), Tagesverlust-Sperre und Tagesbeginn (nur am selben Tag) sowie den Höchststand wiederherstellen.
+  - `_budget_saved()` Z. 1064
+  - `_persist_budget()` Z. 1068
+  - `_target_qty(symbol, target, ref_price, snap, weight)` Z. 1075
+  - `_apply_signal(symbol, signal, now, ref_price, price_ts, live)` Z. 1141
+  - `protection_factor()` Z. 1167 – Anteil, der riskant investiert sein darf: min(1, m × Polster / Depotwert).
+  - `_update_protection_peak(now, equity)` Z. 1185
+  - `_protect(symbol, signal, target)` Z. 1198
+  - `_rebalance(symbol, target, reason, now, ref_price, price_ts, tag, weight)` Z. 1213
+  - `_split_by_order_limit(symbol, diff, current, ref_price, now)` Z. 1276 – Höchstbetrag je Auftrag: Risiko erhöhende Aufträge, die größer wären, in Teile zerlegen – statt sie ganz abzulehnen (sonst kaufte TRAID z. B. mit nur einem Wert und Höchstbetrag = halbes Budget nie).
+  - `_min_qty(symbol)` Z. 1302
+  - `_note_once(symbol, now, message)` Z. 1312 – Hinweis höchstens einmal pro Tag und Wert (sonst bei jedem Signal).
+  - `_minutes_left(now, live)` Z. 1320
+  - `_intraday_guard(now, live)` Z. 1330 – Daytrading: Positionen vor Handelsschluss schließen.
+  - `_check_stops(now)` Z. 1350
+  - `_after_prices(now, live)` Z. 1373 – Gemeinsamer Teil nach jeder Kursaktualisierung.
+  - `_charge_own_borrow(days, now)` Z. 1407 – Echtes Konto mit Budget-Deckel: Leihgebühr für TRAIDs Shorts im eigenen Unterkonto verbuchen – die tatsächlichen Gebühren aus dem Kontobuch des Brokers (Kraken: Rollover), sonst geschätzt. Der Broker bucht sie direkt …
+  - `_reconcile_own(now)` Z. 1446 – Täglicher Abgleich: Stimmen TRAIDs eigene Positionen noch mit dem Konto? Wurde etwas außerhalb von TRAID geschlossen (von Hand, Zwangsschließung/Liquidation beim Broker), übernimmt TRAID den Kontostand und bucht die D…
+  - `_check_alerts(now)` Z. 1485 – Alarme des Kontos (Version 4.0) – nur im echten Betrieb, nie in Backtest, Zeitreise oder Vergleich.
+  - `_record_equity(now, force)` Z. 1512
+  - `_flush_equity()` Z. 1525
+  - `_strategy_group(group, now)` Z. 1531 – Backtest: alle Balken eines Zeitpunkts anhängen, dann Signale berechnen (Portfolio-Strategien sehen so alle Werte zum selben Stichtag) und risikoreduzierende Signale zuerst ausführen.
+  - `_apply_decided(decided, now, live)` Z. 1545
+  - `_universe()` Z. 1563
+  - `self_check_active(ts)` Z. 1567 – Liegt der Depotwert unter seinem Durchschnitt der letzten N Tage? (einmal je Zeitpunkt berechnet)
+  - `_self_check(signal, ts)` Z. 1600
+  - `_closes(symbol)` Z. 1610
+  - `_guard_ok(bar, now)` Z. 1613 – Neue Tageskerze prüfen: unplausible Sprünge zurückhalten, bis der nächste Kurs sie bestätigt.
+  - `_price_plausible(symbol, price, now)` Z. 1638 – Aktueller Kurs (laufender Tag): offensichtlich falsche Werte nicht für Bewertung und Aufträge nutzen.
+  - `_append_bar(bar)` Z. 1657
+  - `bars_per_year()` Z. 1662
+  - `_strategy_step(bar, now, live, warmup, ref_price, price_ts, apply, append, universe)` Z. 1672
+  - `run_backtest(bars_by_symbol, data_hash, progress, cancel)` Z. 1712
+  - `_result_summary()` Z. 1763
+  - `_news_tick(now)` Z. 1774 – Schlagzeilen im Hintergrund abrufen (alle paar Minuten) und neue Treffer hier im Handels-Thread auswerten: Alarm -> Warnung (Handy) und auf Wunsch Kaufsperre, Hype -> Hinweis.
+  - `_news_evaluate(now, found)` Z. 1799
+  - `_news_once(asset, kind, now, hours)` Z. 1826
+  - `_news_blocked(symbol, now)` Z. 1833
+  - `_refresh_sentiment(now, force, background)` Z. 1841 – Internet-Stimmung (Angst-und-Gier-Index, ggf. Wikipedia-Aufrufe) laden, wenn die Strategie sie nutzt – höchstens alle 6 Stunden, im Hintergrund (blockiert den Handel nie). Ohne Netz bleibt das Trend-Signal.
+  - `warmup()` Z. 1871 – Lädt Historie für alle Symbole und spielt sie chronologisch ab (ohne zu handeln).
+  - `_position_info(symbol)` Z. 1925
+  - `_tax_hold(symbol, signal, target, now, price)` Z. 1932 – Steuer-bewusst (optional): Krypto/Gold mit Gewinn, 300–365 Tage gehalten -> Verkauf bis zum Ablauf der 1-Jahres-Frist aufschieben (danach steuerfrei). Nicht bei mehr als 10 % unter Einstand.
+  - `_reduces(symbol, signal, price)` Z. 1953 – True, wenn das Signal eine Position schließt, dreht oder verkleinert (Risiko senkt).
+  - `_market_status(now)` Z. 1967
+  - `live_tick()` Z. 1984 – Ein Abfragezyklus im Live-/Paper-Betrieb.
+  - `_process_corporate_actions(symbol, now)` Z. 2128
+  - `_apply_dividend(action)` Z. 2154
+  - `_apply_split(action)` Z. 2175
+  - `_rewarm()` Z. 2198 – Nach einem Split: bereinigte Kurshistorie neu laden und die Strategie neu aufwärmen.
+  - `_sim_fill_at_prices(now)` Z. 2205
+  - `run_live()` Z. 2215 – Endlosschleife (im Worker-Thread). Beenden mit stop()/kill().
+  - `_do_manual(req)` Z. 2268
+  - `_learning()` Z. 2339
+  - `_do_report(day)` Z. 2346
+  - `_maybe_daily_report(now)` Z. 2371
+  - `_forward_check(day)` Z. 2383 – Vorwärtstest: dieselbe Strategie als Simulation über denselben Monat, mit denselben Kursen und derselben Vorgeschichte. Zeigt im Monatsbericht, ob der echte Lauf hält, was die Simulation verspricht.
+  - `_do_period_report(kind, day)` Z. 2413 – Wochen-/Monatsbericht (HTML mit Grafiken).
+  - `_weekly_share_report()` Z. 2445 – Jede Woche zusätzlich den Testbericht zum Weitergeben (Berichte/zum-weitergeben) – nie störend.
+  - `_record_start_prices()` Z. 2461
+  - `_persist_state()` Z. 2470 – Sichert, was nicht aus Kursen neu berechenbar ist: Wahl der Strategie, Risikosperre.
+  - `_restore_after_resume()` Z. 2486 – Nach dem Fortsetzen: Strategie-Wahl, Höchststände (Drawdown, Gewinnsicherung) und Sperre wie vorher.
+  - `_savings_key()` Z. 2536
+  - `_maybe_savings(now)` Z. 2539 – Sparplan: einmal pro Monat ab dem eingestellten Tag nachlegen.
+  - `_topup_ok(value)` Z. 2587 – Sparplan-Nachkauf: nur mit noch nicht investierten Raten und nur, wenn die Gebühr höchstens 1 % des Auftrags ausmacht. Sonst gilt die normale Umschicht-Schwelle (kein Kauf bei jedem kleinen Kursrückgang).
+  - `_do_cash(amount)` Z. 2595
+  - `_open_for(symbol)` Z. 2622 – Handelbar? Börsenwerte nach Kalender, Krypto immer.
+  - `_market_open_now(now)` Z. 2626
+  - `_publish()` Z. 2630
+  - `_shadow()` Z. 2652
+  - `strategy_info()` Z. 2659
+  - `display_name(symbol)` Z. 2666
+  - `snapshot()` Z. 2675
 
 ## `traid/exchanges.py` (111 Zeilen)
 Handelsplätze je Wert – für die Anzeige „wo wird gehandelt“ und „ist die Börse gerade offen“.
@@ -398,7 +401,7 @@ Verhindert den Windows-Ruhezustand, solange TRAID handelt.
 - Konstanten: `ES_SYSTEM_REQUIRED` (Z. 12)
 - `keep_awake()` – Z. 15: Setzt den Leerlauf-Zeitgeber für den Ruhezustand zurück. True = Windows hat die Anfrage angenommen.
 
-## `traid/levelswitch.py` (176 Zeilen)
+## `traid/levelswitch.py` (200 Zeilen)
 Stufe wechseln, ohne alles zu verkaufen (Version 4.1).
 - Konstanten: `ZERO` (Z. 18)
 - `level_title(key)` – Z. 21: „Clever“ für den Schlüssel ``clever`` – „Eigene Auswahl“ ohne passende Stufe.
@@ -407,15 +410,17 @@ Stufe wechseln, ohne alles zu verkaufen (Version 4.1).
 - `level_symbols(cfg, key)` – Z. 37: Werte, mit denen die Stufe ``key`` bei diesem Konto (Broker) handelt.
 - **class `Item`** – Z. 43
 - **class `SwitchPlan`** – Z. 52
-  - `title()` Z. 63
-  - `same()` Z. 67
-  - `sell_value()` Z. 71
-  - `sell_pnl()` Z. 75
-  - `_names(items, with_value, closing)` Z. 78
-  - `lines()` Z. 85 – Die Vorschau als Sätze: (Art, Text). Art: keep | sell | new | manual | info.
-  - `as_dict()` Z. 117
-- `plan_switch(cfg, key, snap, auto_symbols, name_of, running)` – Z. 129: Was passiert mit dem jetzigen Bestand, wenn das Konto auf die Stufe ``key`` wechselt?
-- `leftover_candidates(store, cfg)` – Z. 164: Broker-Konto vor dem Start (ohne Verbindung): Werte, die TRAID selbst gekauft hat und die nicht (mehr) zu den eingestellten Werten gehören – die verkauft der Lauf zum nächsten Handelszeitpunkt. Für die ECHTGELD-Bestät…
+  - `title()` Z. 65
+  - `same()` Z. 69
+  - `_goal()` Z. 73
+  - `sell_value()` Z. 77
+  - `sell_pnl()` Z. 81
+  - `_names(items, with_value, closing)` Z. 84
+  - `lines()` Z. 91 – Die Vorschau als Sätze: (Art, Text). Art: keep | sell | new | drop | manual | info.
+  - `as_dict()` Z. 127
+- `plan_switch(cfg, key, snap, auto_symbols, name_of, running)` – Z. 139: Was passiert mit dem jetzigen Bestand, wenn das Konto auf die Stufe ``key`` wechselt?
+- `plan_for(cfg, new_cfg, snap, auto_symbols, name_of, running)` – Z. 154: Wie :func:`plan_switch`, aber für beliebige neue Einstellungen – z. B. eigene Häkchen „was der Autopilot kaufen darf“ (Version 4.2). Passt die Auswahl genau zu einer Stufe, heißt der Plan wie diese Stufe.
+- `leftover_candidates(store, cfg)` – Z. 188: Broker-Konto vor dem Start (ohne Verbindung): Werte, die TRAID selbst gekauft hat und die nicht (mehr) zu den eingestellten Werten gehören – die verkauft der Lauf zum nächsten Handelszeitpunkt. Für die ECHTGELD-Bestät…
 
 ## `traid/logsetup.py` (34 Zeilen)
 Protokollierung: rotierende Logdatei im Datenordner (begrenzte Größe).

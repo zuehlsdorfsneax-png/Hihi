@@ -11,7 +11,8 @@ ohne Kurse liegen (nie verkauft, mit Kaufkurs bewertet). Gleiches galt nach der 
 
 ## Bausteine
 - `traid/levelswitch.py`: `plan_switch(cfg, key, snap, auto_symbols, name_of, running) -> SwitchPlan` (keep / sell /
-  manual / new, `lines()`, `as_dict()`), `with_level`, `level_symbols`, `current_level`, `level_title`,
+  manual / new / drop, `lines()`, `as_dict()`; `new` = bisher nicht in der Auswahl, `drop` = fällt weg und liegt
+  nicht im Depot – seit 4.2), `with_level`, `level_symbols`, `current_level`, `level_title`,
   `leftover_candidates(store, cfg)` (Broker-Konto vor dem Start, für die ECHTGELD-Bestätigung).
 - Engine: `_find_leftovers` (bei `resume_run` und Broker-`start_run`): gehaltene Werte außerhalb `self.symbols` →
   `_extra` (bekommen Kurse über `_update_extra_prices`), davon selbst gekaufte (`Store.auto_traded_symbols`, Tag
@@ -20,6 +21,9 @@ ohne Kurse liegen (nie verkauft, mit Kaufkurs bewertet). Gleiches galt nach der 
   solange solche Aufträge offen sind → Käufe warten. Budget-Deckel zählt Altbestand mit (`managed_symbols`).
   Meldungen „Stufenwechsel: …“ und „Stufenwechsel abgeschlossen …“ (Ereignis-Daten `kind: umstellung`).
 - `Controller.level_plan(key, name_of)`; `Controller.start(paused=True)` für angehaltene Broker-Konten.
+- Seit 4.2 verallgemeinert: `levelswitch.plan_for(cfg, new_cfg, …)` (beliebige Häkchen, `key` = passende Stufe oder
+  None), `Controller.selection_plan`, `TraidApp.switch_config(new_cfg, titel)` (von `switch_level` und
+  „Was der Autopilot kaufen darf“ genutzt).
 - `TraidApp.switch_level(key, live_confirmed, saved)`: speichern → bei Konto `stop` + `_reload_account(trading)`
   (gleiches Kassenbuch), bei Broker `_restart_after_level`. Echtgeld läuft → nur mit `live_confirmed`.
 - `TraidApp.open_level_switch(preselect)`: Dialog (PIN bei Broker), Echtgeld: erst speichern, dann

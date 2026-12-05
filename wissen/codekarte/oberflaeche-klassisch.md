@@ -7,7 +7,7 @@ Erzeugt von `wissen/werkzeuge/codekarte.py`. Zurück: [[codekarte/index]]
 
 ## `traid/ui/__init__.py` (0 Zeilen)
 
-## `traid/ui/app.py` (1273 Zeilen)
+## `traid/ui/app.py` (1367 Zeilen)
 TRAID-Hauptfenster (Tkinter/ttk).
 - **class `LiveConfirmDialog`**(tk.Toplevel) – Z. 37: Ausdrückliche Bestätigung vor jedem Echtgeld-Start.
   - `__init__(app)` Z. 40
@@ -59,18 +59,23 @@ TRAID-Hauptfenster (Tkinter/ttk).
   - `_reopen_web_window()` Z. 895
   - `stop_file_exists()` Z. 908
   - `web_command(name, p)` Z. 911 – Befehl der neuen Oberfläche – läuft im Takt dieses Fensters (wie ein Knopfdruck).
-  - `_reload_account(trade, tries)` Z. 1008
-  - `switch_level(key, live_confirmed, saved)` Z. 1019 – Stufe wechseln, ohne alles zu verkaufen: speichern und das Depot mit derselben Kasse neu laden.
-  - `_restart_after_level(trading, live_confirmed, tries)` Z. 1054 – Broker-Konto nach dem Stufenwechsel wieder anlaufen lassen – angehalten, wenn es vorher angehalten war.
-  - `_settings_changed()` Z. 1063 – Nach geänderten Einstellungen: Ansichten und Kontenauswahl auf den neuen Stand bringen.
-  - `open_level_switch(preselect)` Z. 1079 – Klassisches Fenster: Stufe mit Vorschau wählen (auch aus der neuen Oberfläche für Broker-Konten).
-  - `web_level(key)` Z. 1112 – Stufe wechseln aus der neuen Oberfläche: Simulation direkt, Broker-Konten im klassischen Fenster (PIN, bei echtem Geld zusätzlich ECHTGELD-Bestätigung) – die neue Oberfläche startet nie selbst echtes Geld.
-  - `_web_settings(p)` Z. 1123
-  - `_on_close()` Z. 1153
-  - `_quit()` Z. 1166
-  - `_close_account()` Z. 1175
-- `main(account_id, classic)` – Z. 1194: Start: Kontenauswahl (Anmelde-Fenster), dann das Hauptfenster des gewählten Kontos.
-- `_info_box(title, text)` – Z. 1265
+  - `_reload_account(trade, tries)` Z. 1016
+  - `switch_level(key, live_confirmed, saved)` Z. 1027 – Stufe wechseln, ohne alles zu verkaufen: speichern und das Depot mit derselben Kasse neu laden.
+  - `switch_config(new_cfg, title, leaving, live_confirmed)` Z. 1044 – Neue Handelseinstellungen übernehmen, ohne alles zu verkaufen (Stufe oder eigene Häkchen, Version 4.2). ``new_cfg`` None = schon gespeichert. Läuft das Depot, wird es mit derselben Kasse neu geladen.
+  - `set_expert(on)` Z. 1070
+  - `_web_trade(p)` Z. 1076 – Handel von Hand aus der neuen Oberfläche. Echtes Geld: klassisches Fenster mit ECHTGELD-Rückfrage.
+  - `_open_classic_trade(symbol, action, unit, value)` Z. 1110 – Echtes Geld: Handel-Seite der klassischen Ansicht vorausgefüllt öffnen – senden erst nach Rückfrage dort.
+  - `_web_assets(p)` Z. 1123 – Häkchen „was der Autopilot kaufen darf“ übernehmen (wie Stufenwechsel: Bestand bleibt).
+  - `_restart_after_level(trading, live_confirmed, tries)` Z. 1148 – Broker-Konto nach dem Stufenwechsel wieder anlaufen lassen – angehalten, wenn es vorher angehalten war.
+  - `_settings_changed()` Z. 1157 – Nach geänderten Einstellungen: Ansichten und Kontenauswahl auf den neuen Stand bringen.
+  - `open_level_switch(preselect)` Z. 1173 – Klassisches Fenster: Stufe mit Vorschau wählen (auch aus der neuen Oberfläche für Broker-Konten).
+  - `web_level(key)` Z. 1206 – Stufe wechseln aus der neuen Oberfläche: Simulation direkt, Broker-Konten im klassischen Fenster (PIN, bei echtem Geld zusätzlich ECHTGELD-Bestätigung) – die neue Oberfläche startet nie selbst echtes Geld.
+  - `_web_settings(p)` Z. 1217
+  - `_on_close()` Z. 1247
+  - `_quit()` Z. 1260
+  - `_close_account()` Z. 1269
+- `main(account_id, classic)` – Z. 1288: Start: Kontenauswahl (Anmelde-Fenster), dann das Hauptfenster des gewählten Kontos.
+- `_info_box(title, text)` – Z. 1359
 
 ## `traid/ui/components.py` (563 Zeilen)
 Bausteine für die aufgefrischte Oberfläche: Mini-Kurve, Kennzahl-Karte, Status-Pille und eine Werte-Tabelle mit Live-Kursen (Farbblitz bei Kursänderung).
@@ -232,21 +237,21 @@ Dialog 'Wert suchen': Name eintippen, Treffer wählen, als eigenen Wert in die A
 - `event_rows(snap, limit)` – Z. 261: Letzte Aufträge als Tabellenzeilen: (Zeit, Kauf/Verkauf, Wert, Betrag).
 - `fill_toast(data, snap)` – Z. 273: Hinweis zu einer Ausführung in Alltagssprache: („Verkauft“, „Ether: 4,2718 Stück zu je 458,59 € …“).
 
-## `traid/ui/texts.py` (258 Zeilen)
+## `traid/ui/texts.py` (261 Zeilen)
 Erklärungen in Alltagssprache für die einfache Ansicht.
 - Konstanten: `STRATEGY_PLAIN` (Z. 14), `MODE_PLAIN` (Z. 27), `FRIENDLY` (Z. 42)
 - `name_of(snap, symbol)` – Z. 35
-- `short_name(snap, symbol, limit)` – Z. 49
-- `status_line(snap, cfg, running)` – Z. 58: (Text, Ton) für das Statusband. Ton: sim | paper | live | warn | neg | muted.
-- `next_check_text(snap, cfg)` – Z. 75
-- `_explain_rest(snap)` – Z. 93
-- `explain(snap, cfg)` – Z. 101: Sätze für 'Was macht TRAID gerade?'.
-- `is_real_pending(snap, symbol, target)` – Z. 180: Wartet wirklich ein Auftrag? (Ziel 0 ohne Position heißt nur 'nicht kaufen'.)
-- `holding_rows(snap)` – Z. 188
-- `display_qty(qty, symbol)` – Z. 217: Stückzahl lesbar: Krypto bis 8 Nachkommastellen (kleine Mengen), sonst höchstens 4 – gleiche Regel überall.
-- `trade_lines(snap, limit)` – Z. 225: Letzte Käufe/Verkäufe als ausführlicher Text (Text, Farbton).
-- `trade_rows(snap, limit, with_year)` – Z. 238: Letzte Käufe/Verkäufe für eine schmale Liste: (Zeitpunkt, „Kauf Name“, Betrag, Farbton, Details). Der Betrag steht rechtsbündig und bleibt sichtbar; Stückzahl und Kurs stehen in den Details (Tooltip).
-- `day_change(snap)` – Z. 254
+- `short_name(snap, symbol, limit)` – Z. 52
+- `status_line(snap, cfg, running)` – Z. 61: (Text, Ton) für das Statusband. Ton: sim | paper | live | warn | neg | muted.
+- `next_check_text(snap, cfg)` – Z. 78
+- `_explain_rest(snap)` – Z. 96
+- `explain(snap, cfg)` – Z. 104: Sätze für 'Was macht TRAID gerade?'.
+- `is_real_pending(snap, symbol, target)` – Z. 183: Wartet wirklich ein Auftrag? (Ziel 0 ohne Position heißt nur 'nicht kaufen'.)
+- `holding_rows(snap)` – Z. 191
+- `display_qty(qty, symbol)` – Z. 220: Stückzahl lesbar: Krypto bis 8 Nachkommastellen (kleine Mengen), sonst höchstens 4 – gleiche Regel überall.
+- `trade_lines(snap, limit)` – Z. 228: Letzte Käufe/Verkäufe als ausführlicher Text (Text, Farbton).
+- `trade_rows(snap, limit, with_year)` – Z. 241: Letzte Käufe/Verkäufe für eine schmale Liste: (Zeitpunkt, „Kauf Name“, Betrag, Farbton, Details). Der Betrag steht rechtsbündig und bleibt sichtbar; Stückzahl und Kurs stehen in den Details (Tooltip).
+- `day_change(snap)` – Z. 257
 
 ## `traid/ui/theme.py` (313 Zeilen)
 Design-System von TRAID: Farben, Schrift, Abstände und ttk-Stile (hell/dunkel).

@@ -1,5 +1,27 @@
 # Änderungen
 
+## 4.2.0 – 05.12.2026 – Expertenansicht in der neuen Oberfläche, Handel von Hand
+- **Expertenansicht** (Schalter in der Seitenleiste, `cfg.ui_expert`, gilt für beide Oberflächen):
+  - Seite **Handel**: Suche (Yahoo, `GET search`), Kurs mit 12-Monats-Verlauf (`GET quote`, `Controller.asset_info`),
+    Vorschau (`GET trade/preview`), Auftrag (`POST trade` → `TraidApp._web_trade` → `controller.manual_order`).
+    Währungs- und Broker-Prüfung (`bridge.guess_currency`, `trade_problem`, wie die klassische Suche); bei geschlossener
+    Börse gesperrt; echtes Geld → klassische Handel-Seite vorausgefüllt (202).
+  - Seiten **Positionen**, **Signale**, **Risiko** (`GET expert`; `webui/data.py`: `positions_view open_orders
+    transactions signals_view risk_view`).
+  - Einstellungen: **Was der Autopilot kaufen darf** (`GET assets`, `GET assets/plan`, `POST assets`;
+    `levelswitch.plan_for`, `TraidApp.switch_config` – Bestand bleibt wie beim Stufenwechsel). Broker-Konten:
+    klassisches Fenster mit PIN.
+- **Engine:** Handel von Hand auch bei angehaltenem Autopiloten (nicht nach Not-Aus); von Hand gekaufte Werte außerhalb
+  der Stufe bekommen sofort Kurse (`_extra`); Krypto von Hand rund um die Uhr auch im Xetra-Depot; Short/Zurückkaufen
+  bei Krypto in Bruchteilen.
+- **Oberfläche:** Spaltenköpfe über Zahlen rechtsbündig; Klarnamen für DAX-Werte und weitere ETFs.
+- **Vorschau Stufenwechsel/Auswahl korrigiert:** „Neu dazu“ nennt nur noch Werte, die bisher nicht in der Auswahl
+  waren (vorher auch solche, die nur gerade nicht im Depot lagen, z. B. Gold beim Wechsel Clever → Sicher). Neue
+  Zeile „Kauft TRAID ab jetzt nicht mehr: …“ für Werte, die wegfallen und nicht im Depot sind (`SwitchPlan.drop`).
+- **Wissensspeicher** `wissen/` (Obsidian-Format) für KI, Codekarte-Generator, `CLAUDE.md`/`AGENTS.md`;
+  Testwerkzeuge der neuen Oberfläche in `scripts/webui_dev/` (u. a. `experte.js`).
+- **Tests:** `tests/test_experte_v42.py`; `test_engine` an die neue Pause-Regel angepasst.
+
 ## 4.1.0 – 05.12.2026 – Stufe wechseln, ohne alles zu verkaufen
 - **Stufenwechsel im laufenden Betrieb** (`traid/levelswitch.py`):
   - Knopf *Stufe … wechseln* in beiden Oberflächen (Übersicht, Einstellungen), mit Vorschau: was bleibt, was verkauft

@@ -15,7 +15,7 @@ from ..models import Mode
 from ..money import fmt_money
 from .theme import S, XS, px, type_font
 
-MARK = {"sell": "−", "keep": "=", "new": "+", "manual": "·", "info": "i"}
+MARK = {"sell": "−", "keep": "=", "new": "+", "drop": "×", "manual": "·", "info": "i"}
 
 
 def _money_short(value: float) -> str:
@@ -114,8 +114,8 @@ class LevelSwitchDialog(tk.Toplevel):
             tk.Label(self.preview, text=f"Vorschau nicht verfügbar: {exc}", bg=pal["panel"], fg=pal["muted"],
                      font=type_font("body"), anchor="w").pack(anchor="w")
         if plan is not None:
-            colors = {"sell": pal["neg"], "keep": pal["fg"], "new": pal["accent"], "manual": pal["muted"],
-                      "info": pal["muted"]}
+            colors = {"sell": pal["neg"], "keep": pal["fg"], "new": pal["accent"], "drop": pal["muted"],
+                      "manual": pal["muted"], "info": pal["muted"]}
             for kind, text in plan.lines():
                 row = tk.Frame(self.preview, bg=pal["panel"])
                 row.pack(fill="x", pady=(0, XS))

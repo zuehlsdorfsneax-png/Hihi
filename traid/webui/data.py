@@ -363,3 +363,218 @@ def today_iso() -> str:
 
 def mode_of(cfg) -> Mode:
     return cfg.mode_enum
+
+
+# ---------------------------------------------------------------------------------------- Expertenansicht (4.2)
+TAG_LABEL = {"manuell": "von Hand", "umstellung": "Stufenwechsel", "schutz": "Gewinnsicherung", "flatten": "Not-Aus",
+             "stop_loss": "Stop-Loss", "liquidation": "Zwangsverkauf"}
+
+
+def _tag_text(tag: str) -> str:
+    tag = tag or ""
+    return "Autopilot" if tag.startswith("strategie") else TAG_LABEL.get(tag, tag or "–")
+
+
+def _name(snap, symbol: str) -> str:
+    from ..ui import texts
+    from ..ui.simple_overview import _plain_name
+    name = texts.short_name(snap, symbol, 34) if snap is not None else texts.FRIENDLY.get(symbol, symbol)
+    return _plain_name(name) if name != symbol else name
+
+
+def _when(ts) -> str:
+    if isinstance(ts, str):
+        ts = datetime.fromisoformat(ts)
+    return f"{ts.astimezone():%d.%m.%y %H:%M}" if ts else ""
+
+
+def positions_view(snap, cfg, quotes=None) -> list[dict]:
+    """Bestand mit „verwaltet von“: Autopilot, von Hand oder wird verkauft (Stufenwechsel)."""
+    from ..summary import holding_rows
+    from ..ui.texts import display_qty
+    if snap is None:
+        return []
+    level = set(effective_config(cfg).symbols)
+    leaving = getattr(snap, "leftover", None) or {}
+    rows = holding_rows(snap, quotes or {})
+    by_symbol = {r["symbol"]: r for r in rows}
+    out = []
+    for item in holdings(snap, rows):
+        symbol = item["symbol"]
+        row = by_symbol[symbol]
+        item["qtyText"] = display_qty(row["qty"], symbol)
+        item["avgText"] = fmt_price(row["avg"]) if row.get("avg") else ""
+        item["managed"] = ("wird verkauft (Stufenwechsel)" if symbol in leaving else
+                           "Autopilot" if symbol in level else "von Hand")
+        out.append(item)
+    return out
+
+
+def open_orders(snap) -> list[dict]:
+    from ..ui.texts import display_qty
+    out = []
+    for o in (snap.open_orders if snap is not None else []):
+        kind = o.type.value if hasattr(o.type, "value") else str(o.type)
+        price = o.limit_price or o.stop_price
+        out.append({"id": o.id, "symbol": o.symbol, "name": _name(snap, o.symbol),
+                    "side": "Kauf" if o.side is Side.BUY else "Verkauf", "buy": o.side is Side.BUY,
+                    "qtyText": display_qty(o.qty, o.symbol), "type": kind.capitalize() + (
+                        f" {fmt_price(price)}" if price else ""),
+                    "when": _when(o.created_at), "by": _tag_text(o.tag)})
+    return out
+
+
+def transactions(snap, rows: list[dict], limit: int = 300) -> list[dict]:
+    """Alle Käufe und Verkäufe (neueste zuerst) aus ``Store.fill_rows``."""
+    from ..ui.texts import display_qty
+    ccy = snap.account.currency if snap is not None else "EUR"
+    out = []
+    for r in list(rows)[-limit:][::-1]:
+        qty, price = Decimal(str(r["qty"])), Decimal(str(r["price"]))
+        realized = r.get("realized_pnl")
+        realized = Decimal(str(realized)) if realized not in (None, "") else None
+        out.append({"when": _when(r["ts"]), "symbol": r["symbol"], "name": _name(snap, r["symbol"]),
+                    "side": "Kauf" if r["side"] == "buy" else "Verkauf", "buy": r["side"] == "buy",
+                    "qtyText": display_qty(qty, r["symbol"]), "priceText": fmt_price(price),
+                    "amountText": fmt_money(qty * price, ccy), "feeText": fmt_money(Decimal(str(r["fee"] or 0)), ccy),
+                    "pnl": num(realized), "pnlText": fmt_money(realized, ccy, True) if realized else "",
+                    "by": _tag_text(r.get("tag") or "")})
+    return out
+
+
+def _target_text(target) -> str:
+    if target is None:
+        return "unverändert"
+    t = float(target)
+    if t == 0:
+        return "raus (Bargeld)"
+    share = f"{abs(t) * 100:.0f} %".replace(".", ",")
+    return ("kaufen" if t > 0 else "short") + ("" if abs(t) >= 0.999 else f" ({share})")
+
+
+def signals_view(snap, cfg) -> dict:
+    """Was der Autopilot gerade will (je Wert Ziel und Grund), welche Regel er nutzt, Schatten-Depots."""
+    if snap is None:
+        return {"rows": [], "strategy": "", "label": "", "shadow": [], "choices": []}
+    pending = snap.pending or {}
+    rows = []
+    for symbol, (target, reason) in sorted(snap.signals.items(), key=lambda kv: _name(snap, kv[0])):
+        held = snap.account.positions.get(symbol)
+        rows.append({"symbol": symbol, "name": _name(snap, symbol), "target": num(target),
+                     "targetText": _target_text(target), "reason": reason or "",
+                     "pending": symbol in pending, "held": bool(held and held.qty)})
+    shadow = [{"name": n, "cagr": fmt_pct(c, True, 1) if c is not None else "–",
+               "dd": fmt_pct(d, False, 0) if d is not None else "–", "active": bool(a)}
+              for n, c, d, a in (snap.shadow or [])]
+    choices = [{"when": _when(t) if not isinstance(t, str) else t[:16].replace("T", " "), "from": a, "to": b}
+               for t, a, b in (snap.choices or [])[-8:]][::-1]
+    return {"rows": rows, "strategy": snap.strategy_info or "", "label": snap.strategy_label or "",
+            "key": snap.strategy_key or "", "shadow": shadow, "choices": choices}
+
+
+def risk_view(snap, cfg) -> dict:
+    """Kennzahlen und aktive Grenzen wie in der klassischen Risiko-Seite – mit Erklärung je Grenze."""
+    from ..config import drawdown_limit
+    from ..money import fmt_factor
+    r, eff = cfg.risk, effective_config(cfg)
+    dd_limit = drawdown_limit(eff)
+    risk = (snap.risk if snap is not None else {}) or {}
+    a = snap.account if snap is not None else None
+    tiles = [
+        {"label": "Rückgang vom Höchststand", "value": fmt_pct(risk.get("drawdown") or 0, False, 1),
+         "tone": "neg" if (risk.get("drawdown") or 0) > 0 else ""},
+        {"label": "Ergebnis heute", "value": fmt_pct(risk.get("daily_pnl_pct") or 0, True, 2),
+         "tone": "neg" if (risk.get("daily_pnl_pct") or 0) < 0 else "pos"},
+        {"label": "Hebel", "value": fmt_factor(a.leverage) if a is not None and a.equity > 0 else "–", "tone": ""},
+        {"label": "Aufträge heute", "value": str(risk.get("orders_today") or 0), "tone": ""},
+    ]
+    limits = [
+        ("Höchster Hebel", f"{fmt_factor(eff.risk.max_leverage, 1)}",
+         "Wie viel geliehenes Geld TRAID höchstens nutzen darf. 1,0× = nur dein eigenes Geld."),
+        ("Leerverkauf (Short)", "erlaubt" if eff.trading.allow_short else "gesperrt",
+         "Auf fallende Kurse setzen. Steigt der Kurs, sind die Verluste nach oben offen."),
+        ("Größte Position", f"{fmt_pct(eff.risk.max_position_pct, digits=0)} des Depotwerts",
+         "So viel vom Depot darf höchstens in einem einzigen Wert stecken."),
+        ("Größter Auftrag", fmt_money(Decimal(str(r.max_order_value)), cfg.currency) if r.max_order_value
+         else "keine Grenze", "Kein einzelner Auftrag wird größer (bei echtem Geld Pflicht)."),
+        ("Tagesverlust-Stopp", fmt_pct(r.max_daily_loss_pct, digits=1),
+         "Fällt das Depot an einem Tag stärker, kauft TRAID bis morgen nichts Neues."),
+        ("Rückgang-Stopp", fmt_pct(dd_limit, digits=1),
+         "Fällt das Depot so weit unter seinen Höchststand, sperrt TRAID neue Käufe bis zur Freigabe."),
+        ("Aufträge pro Tag", str(r.max_orders_per_day), "Schutz vor Fehlern: mehr Aufträge am Tag werden blockiert."),
+        ("Preisband für Limits", "±15 %", "Ein Limit weit weg vom Kurs gilt als Tippfehler und wird abgelehnt."),
+        ("Wiederholungsbremse", "8 je Wert und Stunde", "Mehr Aufträge für denselben Wert stoppen weitere Käufe."),
+    ]
+    if eff.trading.capital_limit:
+        limits.insert(0, ("Budget-Deckel", fmt_money(Decimal(str(eff.trading.capital_limit)), cfg.currency),
+                          "Mehr als diesen Betrag setzt TRAID vom Broker-Konto nie ein."))
+    return {"tiles": tiles, "limits": [{"label": l, "value": v, "hint": t} for l, v, t in limits],
+            "locked": bool(risk.get("locked")), "lockReason": risk.get("lock_reason") or "",
+            "note": "Verkaufen bleibt immer erlaubt. Kurslücken (z. B. über Nacht) können über eine Grenze hinausgehen."}
+
+
+def asset_classes(cfg) -> dict:
+    """Häkchen „was der Autopilot kaufen darf“ (Anlageklassen und Zusätze) für die Expertenansicht."""
+    from ..config import ASSET_CLASSES, FLAG_FACTS, RISK_FLAGS, matching_preset, risk_level
+    ap = cfg.autopilot
+    classes = []
+    for key, c in ASSET_CLASSES.items():
+        if key == "eigene" and not cfg.custom_assets:
+            continue
+        symbols = [a["symbol"] for a in cfg.custom_assets] if key == "eigene" else list(c["symbols"])
+        classes.append({"key": key, "name": c["name"], "level": c["level"], "stars": c["stars"], "text": c["text"],
+                        "symbols": [_name(None, s) for s in symbols], "checked": key in ap.assets})
+    flags = [{"key": k, "name": label, "text": text, "fact": FLAG_FACTS.get(k, ""), "checked": bool(getattr(ap, k))}
+             for k, (label, text) in RISK_FLAGS.items()]
+    level, word = risk_level(ap)
+    key = matching_preset(ap) if ap.enabled else None
+    return {"classes": classes, "flags": flags, "riskText": f"Risikostufe {level} von 5 · {word}",
+            "level": level_name(cfg), "isLevel": key is not None, "broker": cfg.mode != "paper"}
+
+
+def quote_view(info: dict, snap, cfg) -> dict:
+    """Kurs, Börse, Verlauf und Bestand eines Werts für die Seite „Handel“."""
+    from ..exchanges import status, venue_of
+    from ..ui.texts import display_qty
+    ccy = snap.account.currency if snap is not None else cfg.currency
+    symbol, bars, price = info["symbol"], info["bars"], info["price"]
+    venue = venue_of(symbol)
+    is_open, state = status(venue)
+    closes = [(b.ts, b.close) for b in bars]
+    year = next((c for t, c in closes if (closes[-1][0] - t).days <= 366), None) if closes else None
+    held = info["held"] or Decimal(0)
+    managed = ("Gehört zur eingestellten Stufe: Der Autopilot passt deinen Kauf beim nächsten Signal wieder an seine "
+               "Regel an." if info["in_level"] else
+               "Gehört nicht zur Stufe: Der Autopilot fasst diesen Wert nicht an – er bleibt, bis du ihn verkaufst.")
+    name = info["name"] if info["name"] != symbol else _name(snap, symbol)
+    return {"symbol": symbol, "name": name, "price": num(price), "priceText": fmt_price(price) if price else "–",
+            "ccy": ccy, "venue": venue.label, "open": is_open, "state": state,
+            "hours": venue.hours_berlin() if hasattr(venue, "hours_berlin") else "",
+            "yearPct": num(price / year - 1) if price and year else None,
+            "yearText": fmt_pct(price / year - 1, True, 1) if price and year else "",
+            "series": series(closes, 400), "held": num(held),
+            "heldText": f"{display_qty(held, symbol)} Stück" if held else "nichts",
+            "heldValueText": fmt_money(abs(held) * price, ccy) if held and price else "",
+            "inLevel": bool(info["in_level"]), "managed": managed,
+            "crypto": "-" in symbol and symbol.upper().endswith(("-EUR", "-USD"))}
+
+
+def trade_preview(action: str, unit: str, value, price, fee_profile: str, symbol: str, ccy: str) -> dict:
+    """„Du kaufst ca. 3,1 Stück zu je 1.058,80 € = 3.282,28 € + ca. 1,00 € Gebühr.“"""
+    from ..fees import get_fee_profile
+    from ..ui.texts import display_qty
+    try:
+        value = Decimal(str(value).replace(".", "").replace(",", ".")) if isinstance(value, str) else Decimal(str(value))
+    except Exception:
+        return {"ok": False, "text": "Bitte eine Zahl eingeben (z. B. 500 oder 0,5)."}
+    if price is None or value <= 0:
+        return {"ok": False, "text": "Bitte einen Betrag größer als 0 eingeben." if value <= 0 else "Kein Kurs."}
+    price = Decimal(str(price))
+    qty = value if unit == "qty" else value / price
+    notional = qty * price
+    fee = get_fee_profile(fee_profile).fee(notional)
+    verb = {"buy": "kaufst", "sell": "verkaufst", "short": "verkaufst leer", "cover": "kaufst zurück"}.get(action, "")
+    cur = {"EUR": "€", "USD": "$"}.get(ccy, ccy)
+    return {"ok": True, "qty": num(qty), "notional": num(notional), "fee": num(fee),
+            "text": f"Du {verb} ca. {display_qty(qty, symbol)} Stück zu je {fmt_price(price)} {cur} = "
+                    f"{fmt_money(notional, ccy)} + ca. {fmt_money(fee, ccy)} Gebühr."}

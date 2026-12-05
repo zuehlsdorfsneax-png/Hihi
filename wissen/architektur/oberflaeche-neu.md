@@ -17,14 +17,21 @@ Zurück: [[start]] · Stil: [[regeln/stil]] · Testen: [[ablaeufe/entwicklungsum
 - `bridge.py` – `Bridge`: Server-Thread ↔ Programm. GET-Routen lesen direkt (Snapshots, Store); POST-Befehle, die
   etwas ändern, gehen über eine Queue in den **Tk-Thread** (`_call` → `process` → `TraidApp.web_command`).
 - `data.py` – reine Funktionen (testbar) für Seiten-Daten: `overview holdings allocation trades chart analysis
-  timetravel account_list levels level_name series num sign epoch`.
+  timetravel account_list levels level_name series num sign epoch`, seit 4.2 `positions_view open_orders
+  transactions signals_view risk_view asset_classes quote_view trade_preview`.
 - `static/` – `index.html`, `app.css`, `app.js`, `icon.svg`, `vendor/` (TradingView Lightweight Charts 4.2.3,
   Apache 2.0 – Hinweis in „Über TRAID“ und NOTICE).
 
 ## Routen (Bridge)
-GET: `session accounts levels tt state events chart(?symbol) analysis settings reports level/plan(?key)`
+GET: `session accounts levels tt state events chart(?symbol) analysis settings reports level/plan(?key)` und seit 4.2
+`expert` (Positionen, Aufträge, Käufe/Verkäufe, Signale, Risiko), `search(?q)` (Yahoo, Treffer mit Währung und
+`problem`), `quote(?symbol)` (Kurs, Verlauf, Bestand; Währung bei unbekannten Werten über `check_symbol` geprüft),
+`trade/preview(?symbol,action,unit,value,price)`, `assets` (Häkchen), `assets/plan(?assets,allow_short,…)`.
 POST: `ping accounts/open accounts/new quit classic preference tt/start|pause|stop|speed autopilot notaus
-settings level alerts classic logout quit report reports/open folder`.
+settings level alerts classic logout quit report reports/open folder` und seit 4.2 `expert {on}`,
+`trade {symbol, action buy|sell|short|cover, unit amount|qty, value, limit}`, `assets {assets, allow_short, …}`.
+Prüfhelfer in bridge.py: `guess_currency`, `trade_problem` (Währung ≠ Konto, Kraken nur Krypto, IBKR/Alpaca keine
+Krypto), `selection_config` (Häkchen → neue Einstellungen).
 `TraidApp.web_command(name, payload)` setzt die Befehle um (traid/ui/app.py). Echtgeld/Demokonto-Start und
 Stufenwechsel bei Broker-Konten → klassisches Fenster, Antwort 202.
 
@@ -33,7 +40,10 @@ Stufenwechsel bei Broker-Konten → klassisches Fenster, Antwort 202.
   baut DOM (nie `innerHTML`), `PAGES.<name> = (page) => …` je Seite, `showPage`, `toast`, `dialog`, `run(fn, titel)`,
   `makeChart`, `levelDialog(preselect, after)` (Stufenwechsel mit Vorschau, 4.1), `alertsCard`, `seg`.
 - Seiten: login, overview, charts, timetravel, analysis, activity, reports, settings. Oben: Status, Autopilot-Knopf,
-  Not-Aus (Rückfrage). Unten links: Klassische Ansicht, Konto wechseln.
+  Not-Aus (Rückfrage). Unten links: Expertenansicht (Schalter), Klassische Ansicht, Konto wechseln.
+- Expertenansicht (4.2): `NAV_EXPERT` = trade (Handel), positions, signals, risk – nur sichtbar bei
+  `S.session.expert`; `toggleExpert()` → POST `expert`. Einstellungen zeigen dann `assetsCard()` („Was der Autopilot
+  kaufen darf“) → `selectionDialog()` (Vorschau über `planLines(plan)`, wie `levelDialog`).
 - Zustand im Objekt `S` (Token, Sitzung, Timer `S.topTimer`); Abfrage `state` regelmäßig, Toasts über `toast`-IDs.
 
 ## CSS (app.css)

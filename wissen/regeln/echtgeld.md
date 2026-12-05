@@ -34,6 +34,9 @@ Zurück: [[start]] · Regeln: [[regeln/harte-regeln]] · Broker: [[architektur/b
 - Stufenwechsel aus der neuen Oberfläche bei Broker-Konten → `open_level_switch` im klassischen Fenster (202).
   Läuft Echtgeld, verlangt der Wechsel PIN **und** erneut `LiveConfirmDialog`; bei Abbruch wird die alte Stufe
   zurückgeschrieben (`TraidApp.open_level_switch`).
+- Handel von Hand aus der neuen Oberfläche (4.2) bei Echtgeld → `_open_classic_trade`: klassische Handel-Seite
+  vorausgefüllt, gesendet wird erst dort nach der Rückfrage „ECHTGELD-Order bestätigen“ (202).
+- „Was der Autopilot kaufen darf“ bei Broker-Konten → klassische Einstellungen (PIN), 202.
 - Handy (webapp.py, phone_ntfy.py, tick.py): nur anhalten/fortsetzen der Simulation, Not-Aus, stumm/laut.
 - Tagesbetrieb (`tick`) läuft nur mit Simulation (Exit-Code 3 sonst).
 

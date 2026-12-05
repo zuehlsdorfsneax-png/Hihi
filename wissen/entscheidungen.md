@@ -26,6 +26,11 @@ Zurück: [[start]]. Details je Version: CHANGELOG.md und README „Neu in Versio
 | 4.1 | Stufenwechsel ohne Ausverkauf; Altbestand verkaufen, Gemeinsames behalten | Wunsch des Nutzers; vorher blieben Werte verwaist |
 | 4.1 | Nur selbst gekaufte Werte verkaufen (nicht „Handel von Hand“, nicht Broker-Eigenbestand) | Eigentum des Nutzers nie anfassen |
 | 4.1 | Wissensspeicher `wissen/` + CLAUDE.md | weniger Kontext je Sitzung, nichts vergessen |
+| 4.2 | Expertenansicht auch in der neuen Oberfläche (Handel, Positionen, Signale, Risiko, Anlage-Häkchen) | Wunsch: „wo man mehr sieht“, Aktien/Krypto kaufen |
+| 4.2 | Handel von Hand auch bei angehaltenem Autopiloten | Pause soll nur den Autopiloten stoppen; Not-Aus sperrt weiter |
+| 4.2 | Werte in fremder Währung nicht handelbar (keine Umrechnung) | Konto rechnet in Euro; wie klassische Suche |
+| 4.2 | Echtgeld-Aufträge von Hand nur im klassischen Fenster | Regel: Echtgeld nie direkt aus der neuen Oberfläche |
+| 4.2 | Aktien außerhalb der Börsenzeit ablehnen statt vormerken | einfach und ehrlich; Vormerken wäre neuer Auftragsweg |
 
 Gemessen und verworfen (Auswahl): kurzfristige Strategien/Daytrading nach Kosten, Aktien-Short, Dauer-Hebel,
 Gewinnmitnahme-Regeln, Eröffnungs-Strategien, ML/Gradient Boosting als Autopilot-Kandidat, breite Trendfolge als

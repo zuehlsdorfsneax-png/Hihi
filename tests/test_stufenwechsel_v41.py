@@ -19,7 +19,7 @@ from traid.config import AppConfig, apply_risk_preset
 from traid.data.base import DataProvider
 from traid.engine import EngineState, ManualOrderRequest, TradingEngine
 from traid.factory import make_calendar, make_sim_broker
-from traid.levelswitch import level_symbols, plan_switch
+from traid.levelswitch import level_symbols, plan_switch, with_level
 from traid.models import Bar, Position
 from traid.storage import Store
 from traid.strategies.base import Signal, Strategy
@@ -219,18 +219,19 @@ def _pos(qty, avg, last):
 
 def test_plan_shows_what_stays_what_is_sold_and_what_is_new():
     cfg = AppConfig()
-    apply_risk_preset(cfg.autopilot, "clever")
+    apply_risk_preset(cfg.autopilot, "maximal")
     positions = {"SXRV.DE": _pos(2, 1000, 1100), "BTC-EUR": _pos(-0.1, 90000, 80000), "XEON.DE": _pos(10, 140, 141),
                  "SAP.DE": _pos(3, 200, 210)}
     snap = SimpleNamespace(account=SimpleNamespace(currency="EUR", positions=positions))
     names = {"SXRV.DE": "Nasdaq-100", "BTC-EUR": "Bitcoin", "XEON.DE": "Geldmarkt", "SAP.DE": "SAP",
-             "EUNH.DE": "Euro-Staatsanleihen", "4GLD.DE": "Gold"}
+             "EUNH.DE": "Euro-Staatsanleihen", "4GLD.DE": "Gold", "ETH-EUR": "Ether"}
     plan = plan_switch(cfg, "sicher", snap, auto_symbols={"SXRV.DE", "BTC-EUR", "XEON.DE"},
                        name_of=lambda s: names.get(s, s), running=True)
     assert [i.symbol for i in plan.sell] == ["BTC-EUR", "SXRV.DE"]   # größter Wert zuerst
     assert [i.symbol for i in plan.keep] == ["XEON.DE"]
     assert [i.symbol for i in plan.manual] == ["SAP.DE"]               # von Hand gekauft: bleibt
     assert [i.symbol for i in plan.new] == ["EUNH.DE", "4GLD.DE"]
+    assert [i.symbol for i in plan.drop] == ["ETH-EUR"]                 # fällt weg, war nicht im Depot
     assert plan.sell_value == D("2200") + D("8000")
     assert plan.sell_pnl == D("200") + D("1000")                       # Short mit Gewinn
     text = " ".join(t for _, t in plan.lines())
@@ -238,14 +239,32 @@ def test_plan_shows_what_stays_what_is_sold_and_what_is_new():
             "Nasdaq-100 ≈ 2.200,00 €. Zusammen ≈ 10.200,00 €. Ergebnis dabei +1.200,00 €.") in text
     assert "Bleibt im Depot: Geldmarkt" in text and "Neu dazu: Euro-Staatsanleihen, Gold" in text
     assert "Von Hand gekauft, bleibt unberührt: SAP" in text
+    assert "Kauft TRAID ab jetzt nicht mehr: Ether (gerade nicht im Depot)" in text
     assert "Gebühren fallen nur für die Unterschiede an" in text and "Steuer" in text
     d = plan.as_dict()
-    assert d["title"] == "Sicher" and d["currentTitle"] == "Clever" and not d["same"]
-    same = plan_switch(cfg, "clever", snap)
+    assert d["title"] == "Sicher" and d["currentTitle"] == "Maximal" and not d["same"]
+    assert [i["symbol"] for i in d["drop"]] == ["ETH-EUR"]
+    same = plan_switch(cfg, "maximal", snap)
     assert same.same and "schon eingestellt" in same.lines()[0][1]
-    # zu „Maximal“: Krypto und Nasdaq bleiben, nur der Geldmarkt-ETF gehört nicht dazu
-    up = plan_switch(cfg, "maximal", snap, auto_symbols={"SXRV.DE", "BTC-EUR", "XEON.DE"})
+    # Clever → „Maximal“: Krypto und Nasdaq bleiben, nur der Geldmarkt-ETF gehört nicht dazu; nichts ist neu
+    up = plan_switch(with_level(cfg, "clever"), "maximal", snap, auto_symbols={"SXRV.DE", "BTC-EUR", "XEON.DE"})
     assert [i.symbol for i in up.sell] == ["XEON.DE"] and {i.symbol for i in up.keep} == {"SXRV.DE", "BTC-EUR"}
+    assert up.new == [] and {i.symbol for i in up.drop} == {"4GLD.DE", "EUNH.DE"}
+
+
+def test_plan_calls_only_really_new_values_new():
+    """Werte, die schon zur alten Stufe gehörten und nur gerade nicht im Depot sind, sind nicht „neu“ (4.2)."""
+    cfg = AppConfig()
+    apply_risk_preset(cfg.autopilot, "clever")                         # enthält Gold und Euro-Staatsanleihen
+    snap = SimpleNamespace(account=SimpleNamespace(currency="EUR", positions={"XEON.DE": _pos(10, 140, 141)}))
+    names = {"ETH-EUR": "Ether", "BTC-EUR": "Bitcoin", "SXRV.DE": "Nasdaq-100"}
+    plan = plan_switch(cfg, "sicher", snap, name_of=lambda s: names.get(s, s))
+    assert plan.new == [] and [i.symbol for i in plan.keep] == ["XEON.DE"]
+    assert {i.symbol for i in plan.drop} == {"BTC-EUR", "ETH-EUR", "SXRV.DE"}
+    text = " ".join(t for _, t in plan.lines())
+    assert "Neu dazu" not in text and "Kauft TRAID ab jetzt nicht mehr:" in text
+    back = plan_switch(with_level(cfg, "sicher"), "clever", snap)
+    assert {i.symbol for i in back.new} == {"BTC-EUR", "ETH-EUR", "SXRV.DE"} and back.drop == []
 
 
 def test_kraken_levels_share_bitcoin_and_ether_so_nothing_is_sold():
@@ -465,7 +484,9 @@ def test_classic_dialog_shows_the_preview(home):
         dlg = LevelSwitchDialog(app)
         assert dlg.result is None                                       # geschlossen ohne Wechsel
         assert seen["button"] == "Zu „Maximal“ wechseln"
-        assert "Neu dazu:" in seen["text"] and "Gebühren fallen nur für die Unterschiede an" in seen["text"]
+        # Clever → Maximal: Gold fällt weg (verkauft, falls gekauft, sonst „kauft ab jetzt nicht mehr“)
+        assert ("Kauft TRAID ab jetzt nicht mehr:" in seen["text"] or "Wird verkauft, weil" in seen["text"])
+        assert "Gold" in seen["text"] and "Gebühren fallen nur für die Unterschiede an" in seen["text"]
     finally:
         try:
             app.controller.shutdown(5)
