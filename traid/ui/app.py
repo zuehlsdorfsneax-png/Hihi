@@ -122,8 +122,12 @@ class TraidApp(tk.Tk):
                   ("news", "Nachrichten", "news"), ("reports", "Berichte", "doc"), ("activity", "Aktivität", "pulse"),
                   ("settings", "Einstellungen", "gear")]
 
-    def __init__(self, controller: Controller | None = None, account=None):
+    def __init__(self, controller: Controller | None = None, account=None, web=None):
         super().__init__()
+        #: neue Oberfläche (Version 4.0): dieses Fenster bleibt unsichtbar und arbeitet im Hintergrund
+        self.web_ui = web
+        if web is not None:
+            self.withdraw()
         first_start = not settings_path().exists()
         self.account = account                    # traid.accounts.Account (None = ohne Konten, z. B. Tests)
         self.logout_requested = False
@@ -142,6 +146,7 @@ class TraidApp(tk.Tk):
         self.bind_all("<F5>", lambda e: self.start_run())
         self._poll_id = self.after(300, self._poll)
         self._clock_id = self.after(1000, self._tick_clock)
+        self._web_id = self.after(100, self._web_loop) if web is not None else None
         cfg = self.controller.cfg
         self._tray_cmds: "queue.Queue[str]" = queue.Queue()
         self.tray = None
@@ -343,6 +348,8 @@ class TraidApp(tk.Tk):
         menu = tk.Menu(self, tearoff=False)
         menu.add_command(label="Weiteres Konto in neuem Fenster öffnen …", command=self.open_other_account)
         menu.add_command(label="Für den Server exportieren … (läuft dann ohne PC)", command=self.export_for_server)
+        if self.web_ui is None:
+            menu.add_command(label="Zur neuen Oberfläche wechseln …", command=self.switch_to_new_ui)
         menu.add_separator()
         menu.add_command(label="Abmelden (zur Kontenauswahl)", command=self.logout)
         btn = self.account_menu_btn
@@ -350,6 +357,15 @@ class TraidApp(tk.Tk):
             menu.tk_popup(btn.winfo_rootx(), btn.winfo_rooty() + btn.winfo_height())
         finally:
             menu.grab_release()
+
+    def switch_to_new_ui(self):
+        """Klassische Ansicht → neue Oberfläche (Version 4.0): Einstellung merken und neu anmelden."""
+        from ..webui.host import set_preference
+        set_preference("neu")
+        if messagebox.askyesno("Neue Oberfläche", "TRAID startet ab jetzt mit der neuen Oberfläche. Jetzt wechseln? "
+                                                   "Der Autopilot hält dafür kurz an; dein Bestand bleibt."):
+            self.logout_requested = True
+            self._close_account()
 
     def export_for_server(self):
         """Konto als Datei für einen Server (docs/SERVER.md): dort läuft es rund um die Uhr, auch wenn der PC aus ist."""
@@ -444,8 +460,12 @@ class TraidApp(tk.Tk):
         if self.controller.is_running:
             messagebox.showinfo("Einrichten", "Bitte zuerst den laufenden Autopiloten stoppen.")
             return
+        if self.web_ui is not None:
+            self.deiconify()                     # Assistent braucht ein sichtbares Hauptfenster
         dlg = SetupWizard(self, start_step=start_step)
         self.wait_window(dlg)
+        if self.web_ui is not None and self._web_window_alive():
+            self.withdraw()
         if dlg.result and self.account is not None:
             from .. import accounts as acc
             acc.update_snapshot(self.account.id, seen=False, needs_setup=False)
@@ -616,6 +636,9 @@ class TraidApp(tk.Tk):
         try:
             while True:
                 cmd = self._tray_cmds.get_nowait()
+                if cmd == "show" and self.web_ui is not None:
+                    self._reopen_web_window()
+                    continue
                 if cmd in ("show", "kill", "quit"):
                     self.deiconify()
                     self.lift()
@@ -735,6 +758,8 @@ class TraidApp(tk.Tk):
             while True:
                 ev = self.controller.events.get_nowait()
                 self.activity_view.add(ev)
+                if self.web_ui is not None:
+                    self.web_ui.add_event(ev)
                 if ev.level == "error" and ev.category in ("system", "risk"):
                     self.bell()
                 self._notify(ev)
@@ -792,16 +817,219 @@ class TraidApp(tk.Tk):
             nice = fill_toast(ev.data or {}, self.controller.snapshot())
             title, text = nice or ("Ausgeführt", ev.message.replace("Ausgeführt: ", ""))
             self._toast(title, text, "info", replace=True)
+        elif ev.category == "alert":
+            self._toast("Alarm", ev.message.replace("Alarm: ", ""), "warn", seconds=15)
         elif ev.level == "error" or (ev.level == "warn" and ev.category == "risk"):
             self._toast("Achtung", ev.message, "warn", seconds=12)
 
     def _toast(self, title, text, tone, seconds=8, replace=False):
+        if self.web_ui is not None:              # neue Oberfläche zeigt den Hinweis; verdeckt: Windows-Hinweis
+            self.web_ui.toast(title, text, tone)
+            if self.tray is not None and self.web_ui.page_hidden():
+                self.tray.notify(title, text)
+            return
         if self.tray is not None and self.state() == "withdrawn":
             self.tray.notify(title, text)        # Fenster ist im Infobereich: Windows-Hinweis statt Fenster
             return
         Toast(self, title, text, self.pal, tone, seconds=seconds, replace=replace)
 
+    # ------------------------------------------------------------------ neue Oberfläche (Version 4.0)
+    def _web_window_alive(self) -> bool:
+        win = getattr(self.web_ui, "window", None) if self.web_ui is not None else None
+        return win is not None and win.alive()
+
+    def _web_loop(self):
+        """Befehle der neuen Oberfläche alle 100 ms ausführen; Fenster geschlossen → wie „Schließen“."""
+        try:
+            self.web_ui.process(self)
+            win = self.web_ui.window
+            if win is not None and not win.alive() and not getattr(self, "_web_closed_handled", False):
+                self._web_closed_handled = True
+                self._web_window_closed()
+        except Exception:
+            import logging
+            logging.getLogger("traid.ui").exception("Takt der neuen Oberfläche")
+        try:
+            if self.winfo_exists():
+                self._web_id = self.after(100, self._web_loop)
+        except tk.TclError:                       # Fenster wurde eben geschlossen
+            pass
+
+    def _web_window_closed(self):
+        if self.tray is not None and self.controller.is_running:
+            self.tray.notify("TRAID läuft weiter", "Der Autopilot arbeitet im Hintergrund. Öffnen oder beenden über "
+                                                   "das Symbol neben der Uhr.")
+            return
+        self._close_account()
+
+    def _reopen_web_window(self):
+        from ..webui.window import open_window
+        if self._web_window_alive():
+            self.web_ui.window.focus()
+            return
+        win = open_window(self.web_ui.url, self.web_ui)
+        if win is None:                          # Fenster geht nicht mehr auf: klassische Ansicht zeigen
+            self.deiconify()
+            self.lift()
+            return
+        self.web_ui.window = win
+        self._web_closed_handled = False
+
+    def stop_file_exists(self) -> bool:
+        return (app_home() / "STOP").exists()
+
+    def web_command(self, name: str, p: dict) -> tuple[int, dict]:
+        """Befehl der neuen Oberfläche – läuft im Takt dieses Fensters (wie ein Knopfdruck)."""
+        ctl = self.controller
+        cfg = ctl.cfg
+        if name == "autopilot":
+            action = p.get("action")
+            if action == "pause":
+                self._want_trading = False
+                ctl.pause()
+                return 200, {"message": "Autopilot angehalten. Dein Bestand bleibt, die Kurse werden weiter verfolgt."}
+            if action != "start":
+                return 400, {"error": "unbekannt"}
+            if cfg.mode_enum is not Mode.PAPER:
+                # Echtgeld/Demokonto: Bestätigung mit „ECHTGELD“, Häkchen und PIN wie bisher im klassischen Fenster
+                self.deiconify()
+                self.lift()
+                self.focus_force()
+                self.after(50, self.start_run)
+                return 202, {"message": "Bitte den Start im Fenster „TRAID – klassisch“ bestätigen (Echtgeld-Schutz)."}
+            if self.stop_file_exists():
+                (app_home() / "STOP").unlink(missing_ok=True)       # Simulation: Not-Aus ohne PIN aufheben
+            if ctl.account_mode:
+                if ctl.is_running:
+                    snap = ctl.snapshot()
+                    if snap is not None and snap.state is EngineState.PAUSED:
+                        ctl.resume()
+                    else:
+                        self._want_trading = True
+                    return 200, {"message": "Autopilot arbeitet."}
+                err = ctl.start()
+                if err:
+                    return 409, {"error": err}
+                self._want_trading = True
+                return 200, {"message": "Autopilot startet …"}
+            err = ctl.start(resume_run_id=(ctl.resumable_run() or {}).get("id"))
+            return (409, {"error": err}) if err else (200, {"message": "Autopilot startet …"})
+        if name == "notaus":
+            ctl.kill()
+            return 200, {"message": "NOT-AUS ausgelöst: Aufträge storniert, Positionen werden geschlossen."}
+        if name == "settings":
+            return self._web_settings(p)
+        if name == "alerts":
+            new = copy.deepcopy(cfg)
+            try:
+                from ..alerts import clean_alerts
+                new.alerts = clean_alerts(p.get("alerts") or [])
+            except ValueError as exc:
+                return 400, {"error": str(exc)}
+            errors = ctl.save(new)
+            return (400, {"error": "; ".join(errors)}) if errors else (200, {"message": "Alarme gespeichert."})
+        if name == "classic":
+            page = str(p.get("page") or "")
+            self.deiconify()
+            self.lift()
+            self.focus_force()
+            if page in self.views:
+                if page not in self.nav_buttons and not cfg.ui_expert:
+                    self.toggle_expert()
+                self.show(page)
+            return 200, {"message": "Klassische Ansicht geöffnet."}
+        if name == "logout":
+            self.logout_requested = True
+            self.after(50, self._close_account)
+            return 200, {"message": "Abgemeldet."}
+        if name == "quit":
+            self.after(50, self._close_account)
+            return 200, {"message": "TRAID wird beendet."}
+        if name == "report":
+            kind = p.get("kind", "tag")
+            if kind == "tag":
+                ok, msg = ctl.make_report()
+            else:
+                ok, msg = ctl.make_period_report("woche" if kind == "woche" else "monat")
+            if not ok:
+                return 409, {"error": msg}
+            from ..report import reports_dir
+            try:
+                rel = Path(msg).resolve().relative_to(reports_dir().resolve()).as_posix()
+            except ValueError:
+                rel = ""
+            return 200, {"name": rel, "message": "Bericht erstellt."}
+        if name in ("reports/open", "folder"):
+            from .views_reports import open_path
+            from ..report import reports_dir
+            if name == "folder":
+                target = {"berichte": reports_dir(), "daten": app_home()}.get(p.get("which"), reports_dir())
+            else:
+                target = self.web_ui.report_path(str(p.get("name", "")))
+                if target is None:
+                    return 404, {"error": "Bericht nicht gefunden."}
+            open_path(target)
+            return 200, {"message": "Geöffnet."}
+        return 404, {"error": "unbekannt"}
+
+    def _reload_account(self, trade: bool, tries: int = 0) -> None:
+        if self.controller.is_running and tries < 150:
+            self.after(200, lambda: self._reload_account(trade, tries + 1))
+            return
+        err = self.controller.watch()
+        if err:
+            self._toast("Konto neu laden", err, "warn")
+        elif trade:
+            self._want_trading = True            # handelt weiter, sobald der Bestand geprüft ist
+
+    def _web_settings(self, p: dict) -> tuple[int, dict]:
+        from ..config import OFFERED_PRESETS, apply_risk_preset, matching_preset
+        ctl = self.controller
+        cfg = copy.deepcopy(ctl.cfg)
+        note = ""
+        if "level" in p:
+            level = str(p["level"])
+            if level not in OFFERED_PRESETS:
+                return 400, {"error": "Unbekannte Stufe."}
+            if cfg.mode_enum is not Mode.PAPER:
+                return 403, {"error": "Bei Echtgeld und Demokonto die Stufe in der klassischen Ansicht ändern "
+                                      "(mit PIN-Schutz)."}
+            apply_risk_preset(cfg.autopilot, level)
+            changed = level != matching_preset(ctl.cfg.autopilot)
+            if changed and ctl.is_running and ctl.account_mode:
+                note = " TRAID lädt das Konto mit der neuen Stufe neu."
+            elif changed and ctl.is_running:
+                note = " Gilt ab dem nächsten Start des Autopiloten."
+        if "notify" in p and isinstance(p["notify"], dict):
+            n = p["notify"]
+            for key, attr in (("trades", "trades"), ("problems", "problems"), ("daily", "daily_report"),
+                              ("paused", "paused")):
+                if key in n:
+                    setattr(cfg.notify, attr, bool(n[key]))
+        if "theme" in p and p["theme"] in ("light", "dark", "system", "hell", "dunkel"):
+            cfg.theme = {"hell": "light", "dunkel": "dark"}.get(p["theme"], p["theme"])
+        reload = "neu" in note
+        errors = ctl.save(cfg)
+        if errors:
+            return 400, {"error": "; ".join(errors)}
+        if reload:                               # Konto mit der neuen Stufe neu laden (Bestand bleibt)
+            snap = ctl.snapshot()
+            trade = snap is not None and snap.state is EngineState.RUNNING
+            ctl.stop(flatten=False)
+            self.after(300, lambda: self._reload_account(trade))
+        if self.account is not None:
+            from .. import accounts as acc
+            self.account = acc.get_account(self.account.id) or self.account
+        try:
+            self.apply_theme(cfg.theme)
+        except Exception:
+            pass
+        return 200, {"message": "Gespeichert." + note}
+
     def _on_close(self):
+        if self.web_ui is not None and self._web_window_alive():
+            self.withdraw()                      # klassische Ansicht zu – die neue Oberfläche bleibt offen
+            return
         if self.tray is not None and self.controller.is_running:
             self.withdraw()                  # läuft im Infobereich weiter
             if not self._tray_hint_shown:
@@ -822,7 +1050,8 @@ class TraidApp(tk.Tk):
 
     def _close_account(self):
         # geplante Aktualisierungen abbrechen – sonst laufen sie nach dem Schließen ins Leere
-        for aid in (getattr(self, "_poll_id", None), getattr(self, "_clock_id", None)):
+        for aid in (getattr(self, "_poll_id", None), getattr(self, "_clock_id", None),
+                    getattr(self, "_web_id", None)):
             if aid:
                 try:
                     self.after_cancel(aid)
@@ -838,9 +1067,11 @@ class TraidApp(tk.Tk):
         self.destroy()
 
 
-def main(account_id: str | None = None) -> None:
+def main(account_id: str | None = None, classic: bool | None = None) -> None:
     """Start: Kontenauswahl (Anmelde-Fenster), dann das Hauptfenster des gewählten Kontos.
 
+    Version 4.0: Standard ist die neue Oberfläche im eigenen Fenster (traid/webui). Geht sie nicht auf – oder ist
+    „klassisch“ gewählt (``--klassisch`` oder Einstellung) –, startet die klassische Ansicht wie bisher.
     Mit ``account_id`` (Kommandozeile ``--konto``, z. B. aus „Weiteres Konto öffnen“) direkt dieses Konto. Nach
     „Abmelden“ erscheint wieder die Kontenauswahl."""
     import logging
@@ -862,6 +1093,17 @@ def main(account_id: str | None = None) -> None:
                 log.info("Bisheriges Depot als Konto „%s“ (%s) übernommen", moved.name, moved.id)
         except Exception:
             log.exception("Übernahme des bisherigen Depots fehlgeschlagen")
+    if classic is None:
+        from ..webui.host import preference
+        classic = preference() == "klassisch"
+    if not classic:
+        try:
+            from ..webui.host import run as run_web
+            if run_web(account_id):
+                return
+            log.info("Neue Oberfläche nicht verfügbar – klassische Ansicht")
+        except Exception:
+            log.exception("Neue Oberfläche fehlgeschlagen – klassische Ansicht")
     while True:
         if account_id is None:
             from .login import pick_account
@@ -890,6 +1132,10 @@ def main(account_id: str | None = None) -> None:
         account_id = None
         set_active_account(None)
         setup_logging()
+        from ..webui.host import preference
+        if preference() == "neu":                     # „Zur neuen Oberfläche wechseln“
+            main(None, classic=False)
+            return
 
 
 def _info_box(title: str, text: str) -> None:

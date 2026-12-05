@@ -2,11 +2,13 @@
 Programmablauf, ohne Blick in die Zukunft, getrennt vom echten Depot."""
 from __future__ import annotations
 
+import time
 import tkinter as tk
 from datetime import date, datetime, timedelta
 from tkinter import messagebox, ttk
 
 from ..config import OFFERED_PRESETS, RISK_PRESETS
+from ..metrics import thin_curve
 from ..money import fmt_money, fmt_pct
 from ..timetravel import DEFAULT_SPEED, SPEEDS
 from . import texts
@@ -140,6 +142,11 @@ class TimeTravelView(View):
             kpis.columnconfigure(i, weight=1, uniform="kpi")
         self.progress = ttk.Progressbar(band, maximum=1000)
         self.progress.pack(fill="x", pady=(12, 0))
+        # Ergebnis in einem Satz – erscheint, sobald die Reise fertig ist (Version 4.0)
+        self.result = tk.Label(band, text="", bg=pal["panel"], fg=pal["fg"], font=type_font("body_strong"),
+                               anchor="w", justify="left", wraplength=px(1000))
+        self._heavy_at = 0.0
+        self._result_for = None
 
         # ---------------------------------------------------------------- Werte (unten fest)
         hold = ttk.Frame(body, style="Panel.TFrame", padding=10)
@@ -214,6 +221,8 @@ class TimeTravelView(View):
             return
         self.app.controller.timetravel = self.tt
         self.table.update_rows([], "EUR")
+        self.result.pack_forget()                    # altes Ergebnis weg, bis die neue Reise fertig ist
+        self._heavy_at = 0.0
         self.tt.start()
         self._fast_clock()
         self._update_buttons()
@@ -358,6 +367,7 @@ class TimeTravelView(View):
         self.band.configure(highlightbackground=pal["border"])
         self.sim_clock.configure(fg=pal["fg"])
         self.status.configure(fg=pal["muted"])
+        self.result.configure(bg=pal["panel"], fg=pal["fg"])
         self.feed.set_palette(pal)
 
     def refresh(self, _snap) -> None:
@@ -368,10 +378,22 @@ class TimeTravelView(View):
                 "lädt": "paper"}.get(tt.state, "muted")
         self.state_pill.set(tt.state, tone)
         self._update_buttons()
-        snap = tt.snapshot()
-        if tt.state == "lädt" or snap is None:
+        if tt.state == "lädt" or tt.snapshot() is None:
             self.status.configure(text=tt.message or "Lade …")
             return
+        done = tt.state in ("fertig", "gestoppt") and not tt.running
+        # Kurve und Tabellen sind teuer: während der Reise höchstens einmal pro Sekunde, am Ende sofort
+        heavy = done or time.monotonic() - self._heavy_at >= 1.0
+        with tt.hold():                              # Rechen-Thread wartet, solange gezeichnet wird
+            self._draw(tt, heavy)
+        if heavy:
+            self._heavy_at = time.monotonic()
+        if done and self._result_for is not tt:
+            self._result_for = tt
+            self._show_result(tt)
+
+    def _draw(self, tt, heavy: bool) -> None:
+        snap = tt.snapshot()
         a = snap.account
         cash0 = tt.cash
         span = f"{tt.start_day:%d.%m.%Y} bis {tt.end_day:%d.%m.%Y}"
@@ -394,22 +416,40 @@ class TimeTravelView(View):
             diff = float(a.equity) - bench
             self.c_bench.set(fmt_money(bench, a.currency), f"{fmt_money(diff, a.currency, True)} "
                                                            f"{'vorn' if diff >= 0 else 'hinten'}")
-        curve = [float(v) for _, v in snap.equity_curve] or [cash0]
-        peak, dd = curve[0], 0.0
-        for v in curve:
-            peak = max(peak, v)
-            dd = max(dd, 1 - v / peak if peak else 0)
+        dd = tt.max_dd                              # über die ganze Reise, nicht nur über die gezeigten Punkte
         self.c_dd.set(fmt_pct(-dd, digits=1) if dd else fmt_pct(0, digits=1), "vom Höchststand",
                       "neg" if dd > 0.2 else None)
-        fills = [e for e in list(tt.events) if e.category == "fill"]
-        self.c_trades.set(str(len(fills)), f"Kosten {fmt_money(a.fees_paid + a.financing_paid, a.currency)}")
-        series = [("TRAID", snap.equity_curve, "line1")]
+        self.c_trades.set(str(tt.fill_count), f"Kosten {fmt_money(a.fees_paid + a.financing_paid, a.currency)}")
+        if not heavy:
+            return
+        series = [("TRAID", thin_curve(snap.equity_curve, 1500, 300), "line1")]
         if tt.benchmark:
-            series.append(("Einfach halten", list(tt.benchmark), "line2"))
+            series.append(("Einfach halten", thin_curve(list(tt.benchmark), 1500, 300), "line2"))
         self.chart.plot(series)
         self.table.update_rows(holding_rows(snap), a.currency)
         self.feed.set_rows(texts.trade_rows(snap, limit=20, with_year=True))
-        self._update_buttons()
+
+    def _show_result(self, tt) -> None:
+        """Ende der Reise: Ergebnis-Satz zeigen und das Fenster sofort neu zeichnen – nicht erst beim nächsten
+        Fensterwechsel."""
+        text = tt.result_text() if tt.state == "fertig" else ""
+        if tt.state == "gestoppt" and tt.summary:
+            text = "Angehalten am " + f"{tt.sim_now.astimezone():%d.%m.%Y}. " + tt.result_text()
+        if text:
+            self.result.configure(text="Ergebnis: " + text if tt.state == "fertig" else text)
+            self.result.pack(fill="x", pady=(10, 0))
+        else:
+            self.result.pack_forget()
+        try:
+            self.chart.canvas.draw()                  # sofort statt „wenn Zeit ist“
+        except Exception:
+            pass
+        self.update_idletasks()
+        if tt.state == "fertig" and self._batch_left <= 0 and text:
+            try:
+                self.app._toast("Zeitreise fertig", text, "pos", seconds=12)
+            except Exception:
+                pass
 
     def _show_clock(self, ts) -> None:
         t = ts.astimezone()

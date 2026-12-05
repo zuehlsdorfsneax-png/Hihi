@@ -32,7 +32,7 @@ from .config import AppConfig
 from .data.base import DataError, DataProvider, interval_delta
 from .fees import affordable_notional, get_fee_profile
 from .market_calendar import MarketCalendar, get_calendar
-from .metrics import compute_metrics
+from .metrics import compute_metrics, thin_curve
 from .keepawake import keep_awake
 from .models import (AccountSnapshot, Bar, Event, Fill, Mode, Order, OrderStatus, OrderType, Position, Quote, Side,
                      TimeInForce, utcnow)
@@ -180,6 +180,7 @@ class TradingEngine:
         self._savings_budget = ZERO
         #: Vergleichsdepots schreiben keine eigenen Tages-/Wochenberichte
         self.reports_enabled = True
+        self._alert_watch = None              # Alarme (traid/alerts.py), beim ersten Tick geladen
         if self.risk.capital_limit is not None and self.store is not None \
                 and self.mode in (Mode.BROKER_PAPER, Mode.LIVE):
             extra = self.store.get_checkpoint("__global__", self._savings_key())
@@ -1287,6 +1288,33 @@ class TradingEngine:
                 self._budget_account().apply_fill(fill)
                 self._persist_budget()
 
+    def _check_alerts(self, now: datetime) -> None:
+        """Alarme des Kontos (Version 4.0) – nur im echten Betrieb, nie in Backtest, Zeitreise oder Vergleich."""
+        alerts = getattr(self.cfg, "alerts", None)
+        if not alerts or self.mode is Mode.BACKTEST or not self.reports_enabled:
+            return
+        try:
+            if self._alert_watch is None:
+                from .alerts import AlertWatch
+                from .config import app_home
+                self._alert_watch = AlertWatch(app_home() / "alarme.json" if self.store and
+                                               self.store.path != ":memory:" else None)
+            snap = self._own_view(self._account())
+            local_day = now.astimezone().date()
+            day_start = None
+            for t, v in reversed(self.equity_curve):
+                if t.astimezone().date() < local_day:
+                    day_start = v
+                    break
+            prices = {s: p for s, (p, _) in self.last_prices.items()}
+            names = {s: self.display_name(s) for s in self.symbols}
+            for alert, text in self._alert_watch.check(alerts, snap.equity, day_start, prices, now,
+                                                       self.cfg.currency, names):
+                self.emit("warn", "alert", f"Alarm: {text}", {"kind": "alert", "alert": alert.get("label", "")},
+                          ts=now)
+        except Exception:                      # Alarme dürfen nie den Handel stören
+            log.exception("Alarme konnten nicht geprüft werden")
+
     def _record_equity(self, now: datetime, force: bool = False) -> None:
         full = self._account()
         snap = self._own_view(full)
@@ -1880,6 +1908,7 @@ class TradingEngine:
             self._collect_fills()
         self._record_equity(now)
         self._persist_state()
+        self._check_alerts(now)
 
         # Datenalter prüfen (nur Zustandswechsel melden)
         for symbol, (_, pts) in self.last_prices.items():
@@ -2389,7 +2418,7 @@ class TradingEngine:
         self._snapshot = EngineSnapshot(
             ts=self.clock(), state=self.state, mode=self.mode, run_id=self.run_id, account=snap,
             open_orders=list(self._open_orders()), recent_fills=list(self._fills[-200:]),
-            equity_curve=list(self.equity_curve[-5000:]), last_prices=dict(self.last_prices),
+            equity_curve=thin_curve(self.equity_curve, 5000), last_prices=dict(self.last_prices),
             signals=dict(self.signals), risk=self.risk.status(), market_open=self._market_open,
             max_leverage=D(str(self.cfg.risk.max_leverage)), strategy_info=self.strategy_info(),
             history={s: [(b.ts, b.close) for b in list(h)[-400:]] for s, h in self.history.items()},

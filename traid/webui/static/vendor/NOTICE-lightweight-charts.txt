@@ -1,0 +1,5 @@
+TradingView Lightweight Charts™
+Copyright (с) 2024 TradingView, Inc. https://www.tradingview.com/
+
+Verwendet in TRAID für Kurs-, Kerzen- und Depotdiagramme (Version 4.2.3, Apache License 2.0, siehe
+LICENSE-lightweight-charts.txt). Enthält Teile von tslib (Microsoft Corporation, BSD Zero Clause License).

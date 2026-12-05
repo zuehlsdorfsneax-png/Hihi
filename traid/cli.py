@@ -663,8 +663,47 @@ def cmd_selftest(args) -> int:
             detail += ", Infobereich ok"
         return detail
 
+    def web_ui():
+        """Neue Oberfläche (Version 4.0): Dateien vorhanden, Server antwortet, Zugangscode wird verlangt."""
+        import urllib.error
+        import urllib.request
+        from .webui.bridge import Bridge
+        from .webui.server import UiServer
+        from .webui.window import webview_available
+        server = UiServer(Bridge())
+        for need in ("/index.html", "/app.js", "/app.css", "/vendor/lightweight-charts.standalone.production.js"):
+            if need not in server.files:
+                raise RuntimeError(f"Datei fehlt: {need}")
+        server.start()
+        try:
+            base = f"http://127.0.0.1:{server.port}"
+            page = urllib.request.urlopen(base + "/", timeout=5).read().decode("utf-8")
+            if "app.js" not in page:
+                raise RuntimeError("Startseite unvollständig")
+            try:
+                urllib.request.urlopen(base + "/api/session", timeout=5)
+                raise RuntimeError("Schnittstelle ohne Zugangscode erreichbar")
+            except urllib.error.HTTPError as exc:
+                if exc.code != 403:
+                    raise
+            req = urllib.request.Request(base + "/api/session", headers={"X-Traid-Token": server.token})
+            session = json.loads(urllib.request.urlopen(req, timeout=5).read())
+            if session.get("stage") != "login":
+                raise RuntimeError(f"Sitzung unerwartet: {session}")
+        finally:
+            server.stop()
+        detail = "Server und Seiten ok"
+        if sys.platform.startswith("win"):
+            if not webview_available():
+                raise RuntimeError("pywebview fehlt – das Programmfenster der neuen Oberfläche kann nicht öffnen")
+            import importlib
+            importlib.import_module("webview")
+            detail += ", Fenster-Bibliothek (pywebview) ok"
+        return detail
+
     check("Bibliotheken", libs)
     check("Oberfläche", gui)
+    check("Neue Oberfläche", web_ui)
     check("Zusatzfunktionen", extras)
     check("Backtest mit Autopilot", backtest)
     check("Live-Simulation mit Kleinstbetrag", live_loop)
@@ -678,8 +717,43 @@ def cmd_selftest(args) -> int:
 
 def cmd_gui(args) -> int:
     from .ui.app import main as gui_main
-    gui_main(getattr(args, "konto", None))
+    gui_main(getattr(args, "konto", None), classic=True if getattr(args, "klassisch", False) else None)
     return 0
+
+
+def cmd_window(args) -> int:
+    """Fensterprozess der neuen Oberfläche (wird von TRAID selbst gestartet)."""
+    from .webui.window import run_child
+    return run_child(args.url)
+
+
+def _say(text: str) -> None:
+    """Ausgabe, die auch in der Fenster-EXE ohne Konsole nicht abstürzt."""
+    try:
+        print(text, flush=True)
+    except Exception:
+        pass
+
+
+def cmd_window_test(args) -> int:
+    """Prüft, ob das Programmfenster der neuen Oberfläche aufgeht (für den Windows-Build). 0 = eigenes Fenster
+    (WebView2), 2 = nur Edge-App-Fenster, 3 = gar nicht."""
+    from .webui.bridge import Bridge
+    from .webui.server import UiServer
+    from .webui.window import open_window
+    bridge = Bridge()
+    server = UiServer(bridge)
+    server.start()
+    try:
+        win = open_window(server.url(), bridge, prefer=getattr(args, "art", None))
+        if win is None:
+            _say("Fenster: keines ging auf")
+            return 3
+        _say(f"Fenster: {win.kind} geöffnet, Seite hat sich gemeldet")
+        win.close()
+        return 0 if win.kind == "webview" else 2
+    finally:
+        server.stop()
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -688,7 +762,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--db", default=None, help="Pfad zur Datenbank (Standard: Datenordner)")
     p.add_argument("--konto", default=None, help="Konto-Kennung (z. B. konto-2) – Oberfläche öffnet es direkt, "
                                                  "Befehle arbeiten mit seinen Einstellungen und seinem Kassenbuch")
+    p.add_argument("--klassisch", action="store_true", help="klassische Oberfläche statt der neuen (Version 4.0)")
     sub = p.add_subparsers(dest="cmd")
+    fe = sub.add_parser("fenster", help=argparse.SUPPRESS)
+    fe.add_argument("--url", required=True)
+    fe.set_defaults(func=cmd_window)
+    ft = sub.add_parser("fenstertest", help="prüfen, ob das Fenster der neuen Oberfläche aufgeht")
+    ft.add_argument("--art", choices=["webview", "app"], default=None)
+    ft.set_defaults(func=cmd_window_test)
 
     def common(sp):
         sp.add_argument("--config")

@@ -1,5 +1,36 @@
 # Änderungen
 
+## 4.0.0 – 05.12.2026 – neue Oberfläche, Zeitreise repariert, Alarme und Schutzregeln
+- **Recherche:** was ein Trading-Programm können muss, Abgleich mit TRAID, Vergleich der Oberflächen-Techniken.
+  Ergebnis in `docs/RECHERCHE_40.md`, mit Quellen.
+- **Neue Oberfläche** (`traid/webui/`):
+  - HTML/CSS/JavaScript im eigenen Programmfenster: pywebview mit Edge WebView2, Rückfall auf ein Edge-App-Fenster,
+    dann auf die klassische Ansicht.
+  - Seiten: Kontenauswahl, Übersicht, Charts (Kerzen, 200-Tage-Linie, Marken), Zeitreise, Analyse, Verlauf, Berichte,
+    Einstellungen.
+  - Diagramme mit TradingView Lightweight Charts 4.2.3 (Apache 2.0, Hinweis in der Oberfläche).
+  - Server nur auf 127.0.0.1 mit Zugangscode je Start, Prüfung des Host-Kopfs, strenge Content-Security-Policy.
+  - Neue Befehle: `--klassisch`, `fenstertest`.
+  - Einstellung „Beim Start“ und eigene Farb-Einstellung („Wie Windows“).
+  - Klassische Ansicht: Menüpunkt „Zur neuen Oberfläche wechseln“.
+- **Zeitreise:**
+  - Ergebnis sofort statt erst nach einem Fensterwechsel (GIL-Blockade bei Tempo „Maximum“ behoben).
+  - Ergebnis-Zeile und Hinweis.
+  - Kurve ab Reisebeginn.
+  - „Größter Rückgang“ und „Käufe und Verkäufe“ über die ganze Reise.
+- **Depotkurve:** Lange Kurven werden ausgedünnt statt abgeschnitten. Hochs und Tiefs bleiben erhalten
+  (`metrics.thin_curve`).
+- **Kennzahlen:** Sortino, Calmar, längste Durststrecke, Ø Ergebnis je Verkauf, bester/schlechtester Verkauf,
+  Monatsrenditen.
+- **Alarme** (`traid/alerts.py`):
+  - Arten: Depotwert unter/über, Tagesverlust, Kurs unter/über.
+  - Meldung im Fenster, als Windows-Hinweis und aufs Handy; jeder Alarm nur einmal, auch nach Neustart.
+  - Neues Feld `alerts` nicht im Konfigurations-Hash.
+- **Schutzregeln:** Preisband für Limits (±15 %) und Wiederholungsbremse (mehr als 8 Aufträge je Wert und Stunde)
+  in der Risikoprüfung.
+- **Selbsttest:** prüft die neue Oberfläche. Der Windows-Build prüft zusätzlich, ob das WebView2-Fenster aufgeht.
+- **Tests:** `tests/test_oberflaeche_v40.py`, `tests/test_zeitreise_v40.py`.
+
 ## 3.6.0 – 04.12.2026 – zukunftsfest gemessen, Schwankungs-Bremse, ruhigere Oberfläche
 - **Neue Messwelt:** `research/zukunft.py` prüft die Stufen als Bausteine in einer nie benutzten US-Welt 2008–2026
   (Finanzkrise, Euro-Krise, Jahre ohne Krypto) und in der Xetra/Krypto-Welt 2018–2026. Ergebnisse:

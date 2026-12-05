@@ -19,6 +19,30 @@ def max_drawdown(values: list[float]) -> float:
     return worst
 
 
+def thin_curve(curve: list, limit: int = 5000, recent: int = 1500) -> list:
+    """Lange Depotkurven für die Anzeige ausdünnen, ohne den Anfang abzuschneiden (Version 4.0).
+
+    Die letzten ``recent`` Punkte bleiben genau; davor bleibt je Abschnitt der tiefste und der höchste Punkt (in
+    zeitlicher Reihenfolge) – so bleiben Form, Hochs und Einbrüche sichtbar. Vorher zeigte die Anzeige nur die
+    letzten 5000 Punkte: Eine Zeitreise ab 2019 begann im Bild erst 2023."""
+    n = len(curve)
+    if n <= limit:
+        return list(curve)
+    recent = min(recent, limit // 2)
+    older, tail = curve[:n - recent], curve[n - recent:]
+    buckets = max((limit - recent - 1) // 2, 1)
+    size = math.ceil(len(older) / buckets)
+    out = [older[0]]
+    for start in range(0, len(older), size):
+        chunk = older[start:start + size]
+        lo = min(range(len(chunk)), key=lambda k: chunk[k][1])
+        hi = max(range(len(chunk)), key=lambda k: chunk[k][1])
+        for k in sorted({lo, hi}):
+            if start + k:                            # Anfangspunkt steht schon drin
+                out.append(chunk[k])
+    return out + list(tail)
+
+
 def periods_per_year(curve: list[tuple[datetime, float]]) -> float:
     if len(curve) < 3:
         return 252.0
@@ -85,6 +109,12 @@ def compute_metrics(curve: list[tuple[datetime, Decimal | float]], fills: list[F
             ppy = periods_per_year([(t, float(v)) for t, v in curve])
             out["sharpe"] = (mean / sd * math.sqrt(ppy)) if sd > 0 else 0.0
             out["volatility"] = sd * math.sqrt(ppy)
+            # Version 4.0: nur Abwärts-Schwankung zählt als Risiko (Sortino); Rendite je Einbruch (Calmar)
+            down = math.sqrt(sum(min(r, 0.0) ** 2 for r in rets) / len(rets))
+            out["sortino"] = (mean / down * math.sqrt(ppy)) if down > 0 else None
+        if out.get("cagr") is not None and out["max_drawdown"] > 0:
+            out["calmar"] = out["cagr"] / out["max_drawdown"]
+        out["longest_drawdown_days"] = longest_drawdown_days(curve)
     trips = round_trips(fills)
     out["trades"] = len(trips)
     if trips:
@@ -95,4 +125,41 @@ def compute_metrics(curve: list[tuple[datetime, Decimal | float]], fills: list[F
         out["avg_loss"] = sum(losses) / len(losses) if losses else 0.0
         gross_loss = -sum(losses)
         out["profit_factor"] = (sum(wins) / gross_loss) if gross_loss > 0 else None
+        out["expectancy"] = sum(trips) / len(trips)           # Ø Ergebnis je abgerechnetem Verkauf
+        out["best_trade"], out["worst_trade"] = max(trips), min(trips)
+    return out
+
+
+def longest_drawdown_days(curve: list[tuple[datetime, Decimal | float]]) -> float:
+    """Längste Zeit unter einem früheren Höchststand (Tage bis zum neuen Hoch bzw. bis heute)."""
+    longest, peak, peak_t, under = 0.0, None, None, False
+    for t, v in curve:
+        v = float(v)
+        if peak is None or v >= peak:
+            if under:
+                longest = max(longest, (t - peak_t).total_seconds() / 86400)
+            peak, peak_t, under = v, t, False
+        else:
+            under = True
+    if under and curve:
+        longest = max(longest, (curve[-1][0] - peak_t).total_seconds() / 86400)
+    return round(longest, 1)
+
+
+def monthly_returns(curve: list[tuple[datetime, Decimal | float]]) -> dict[tuple[int, int], float]:
+    """Rendite je Kalendermonat (lokale Zeit) aus der Depotkurve: letzter Wert des Monats / letzter des Vormonats.
+    Ein- und Auszahlungen sind in der Kurve nicht herausgerechnet – bei Sparplänen daher nur grob."""
+    last: dict[tuple[int, int], float] = {}
+    first: dict[tuple[int, int], float] = {}
+    for t, v in curve:
+        local = t.astimezone()
+        key = (local.year, local.month)
+        first.setdefault(key, float(v))
+        last[key] = float(v)
+    out, prev = {}, None
+    for key in sorted(last):
+        base = prev if prev is not None else first[key]
+        if base > 0:
+            out[key] = last[key] / base - 1
+        prev = last[key]
     return out

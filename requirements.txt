@@ -10,3 +10,5 @@ keyring>=24
 # Symbol im Infobereich (Windows)
 pystray>=0.19; sys_platform == "win32"
 Pillow>=10
+# Programmfenster der neuen Oberfläche (Version 4.0) über Microsoft Edge WebView2
+pywebview>=5.3; sys_platform == "win32"

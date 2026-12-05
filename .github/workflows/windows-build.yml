@@ -52,6 +52,16 @@ jobs:
           Get-Content $out
           if ($p.ExitCode -ne 0) { throw "Selbsttest der EXE fehlgeschlagen (Code $($p.ExitCode))" }
 
+      - name: Fenster der neuen Oberfläche (WebView2) prüfen
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $env:TRAID_HOME = Join-Path $env:RUNNER_TEMP "traid-home-fenster"
+          $p = Start-Process -FilePath "dist\TRAID\TRAID.exe" -ArgumentList "fenstertest" -Wait -PassThru -RedirectStandardOutput (Join-Path $env:RUNNER_TEMP "fenster.txt")
+          Get-Content (Join-Path $env:RUNNER_TEMP "fenster.txt") -ErrorAction SilentlyContinue
+          Write-Host "Ergebnis (0 = eigenes Fenster, 2 = Edge-App, 3 = keins): $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { throw "Fenster der neuen Oberfläche ging nicht als WebView2 auf (Code $($p.ExitCode))" }
+
       - name: Installer bauen (Inno Setup)
         shell: pwsh
         run: |

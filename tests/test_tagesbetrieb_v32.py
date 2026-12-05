@@ -33,6 +33,9 @@ def depot(tmp_home, monkeypatch):
     set_active_account(a.id)
     cfg = load_config()
     cfg.data_provider = "synthetic"
+    # künstliche Kurse sind je nach Uhrzeit und Wochentag „alt“ (z. B. Samstagvormittag) – die Altersprüfung wird
+    # anderswo getestet; hier soll der Test zu jeder Zeit gleich laufen
+    cfg.risk.max_data_age_seconds = 0
     cfg.notify.channel, cfg.notify.ntfy_topic = "ntfy", "traid-test123456"
     save_config(cfg)
     sent: list[Message] = []

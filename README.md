@@ -21,7 +21,7 @@ TRAID ist ein Windows-Programm, das selbstständig Kurse einliest, nach einer St
 
 Handelsarten: **Long**, **Short (Leerverkauf)**, **Hebel (Margin)**, **Daytrading** (Glattstellen vor Handelsschluss), **Swing** und **langfristig Halten**. Market-, Limit-, Stop- und Stop-Limit-Orders, automatisch oder manuell.
 
-Grundlage ist der *TRAID-Entwicklungsfahrplan* (Stand 01.12.2026): Geld als `Decimal` centgenau, SQLite-Kassenbuch, ein gemeinsamer Rechenkern für Backtest und Live-Betrieb, Tkinter-Oberfläche, pytest, PyInstaller.
+Grundlage ist der *TRAID-Entwicklungsfahrplan* (Stand 01.12.2026): Geld als `Decimal` centgenau, SQLite-Kassenbuch, ein gemeinsamer Rechenkern für Backtest und Live-Betrieb, pytest, PyInstaller. Oberfläche seit Version 4.0: HTML/CSS/JavaScript im eigenen Programmfenster (Microsoft Edge WebView2); die klassische Tkinter-Oberfläche bleibt als „Klassische Ansicht“ und als Rückfall.
 
 > **Wichtig:** Ein guter Backtest ist keine Gewinngarantie. Im Fahrplan-Versuch (S. 12–13) lag keine aktive Strategie nach Kosten vor „Kaufen und Halten“. Mit Hebel und Short können Verluste das eingesetzte Kapital übersteigen. Erst ausführlich simulieren, dann mit dem Broker-Papierkonto testen, Echtgeld nur mit Beträgen, deren Verlust du verkraften kannst.
 
@@ -155,6 +155,66 @@ Was geändert wurde:
 - **Aktiensplits:** Stückzahl × Verhältnis, Einstandskurs ÷ Verhältnis, der Wert bleibt gleich. Danach lädt TRAID die bereinigte Kurshistorie neu, damit ein Split nicht wie ein Kurssturz aussieht und keinen Panikverkauf auslöst.
 - Beides steht im Kassenbuch. Auch das Fortsetzen nach einem Absturz rechnet es korrekt nach.
 - **Budget-Deckel bei Broker-Konten:** Das bisherige Ergebnis von TRAID wird dauerhaft gespeichert (je Broker und Konto-Art). Ein Neustart „vergisst“ also keine Verluste. Anzeigen und zurücksetzen: *Einstellungen → Echtes Geld / Broker verbinden*.
+
+### Neu in Version 4.0: neue Oberfläche, Zeitreise repariert, Alarme und Schutzregeln
+
+Recherche dazu, was ein Trading-Programm können muss, mit allen Quellen: [docs/RECHERCHE_40.md](docs/RECHERCHE_40.md).
+
+**Neue Oberfläche – nicht mehr nur Python:**
+- **Technik:**
+  - TRAID öffnet ein eigenes Programmfenster mit HTML/CSS/JavaScript.
+  - Es nutzt dieselbe Darstellung wie Microsoft Edge (WebView2, über [pywebview](https://sources.debian.org/src/python-pywebview/6.0%2Bdfsg-1/docs/guide/api.md)).
+  - Der Rechenkern ist unverändert. Alles, was handelt, nimmt dieselben Wege wie bisher.
+- **Diagramme mit [TradingView Lightweight Charts](https://www.npmjs.com/package/lightweight-charts):**
+  - Kerzencharts mit 200-Tage-Linie und Kauf-/Verkaufsmarken
+  - Zoom mit Mausrad, Fadenkreuz mit Werten
+  - Depotkurve mit Zeitraum-Wahl (1 W bis Alles)
+- **Seiten:**
+  - Kontenauswahl
+  - Übersicht
+  - Charts
+  - Zeitreise
+  - **Analyse:** Sortino, Calmar, Durststrecke, Monatsrenditen als Farbtabelle, Rückgangs-Kurve
+  - Verlauf in Sätzen
+  - Berichte mit Vorschau
+  - Einstellungen mit Stufen-Tabelle und Alarmen
+- **Farben:** Hell und Dunkel, automatisch wie Windows.
+- **Schutz:** Not-Aus oben rechts, immer erreichbar, mit Rückfrage.
+- **Sicherheit:**
+  - Der Server ist nur auf diesem PC erreichbar (127.0.0.1) und verlangt einen neuen Zugangscode bei jedem Start.
+  - Fremde Webseiten können keine Befehle senden.
+  - Texte aus Kursquellen werden nie als HTML gesetzt.
+- **Klassische Ansicht** (Menüpunkt unten links) für Broker-Verbindung, echtes Geld, PIN und Experten-Seiten. Echtgeld-Start bleibt dort: mit dem Wort ECHTGELD, Häkchen, Budget-Deckel und PIN.
+- **Rückfall:**
+  - Ohne WebView2 öffnet TRAID ein Edge-App-Fenster.
+  - Geht auch das nicht, startet die klassische Ansicht.
+  - `TRAID.exe --klassisch` startet immer die klassische Ansicht. Unter *Einstellungen → Darstellung* lässt sich festlegen, womit TRAID startet.
+
+**Zeitreise: Ergebnis erscheint sofort (vorher erst nach einem Fensterwechsel):**
+- **Ursache:** Bei Tempo „Maximum“ blockierte der Rechen-Thread die Oberfläche über das Python-GIL. Eine Aktualisierung dauerte 1–1,6 s statt 0,15 s. Unter Windows wurde das Fenster deshalb erst nach einem Fensterwechsel neu gezeichnet.
+- **Jetzt:**
+  - Die Reise macht Pausen für die Anzeige.
+  - Am Ende erscheinen eine Ergebnis-Zeile und ein Hinweis.
+  - Das gilt in beiden Oberflächen.
+- **Dabei behoben:**
+  - Die Kurve zeigte nur die letzten 5000 Punkte. Eine Reise ab 2019 begann im Bild 2023.
+  - Daraus berechnet waren „Größter Rückgang“ (gemessen −22,5 % statt richtig −26,8 %) und „Käufe und Verkäufe“ (72 statt richtig 210) falsch.
+  - Auch die Depotkurve langer Konten wird jetzt ab dem Anfang gezeigt.
+
+**Alarme (neu):**
+- Arten: Depotwert unter/über, Tagesverlust über x %, Kurs eines Werts unter/über.
+- Ein Alarm meldet sich einmal im Fenster, als Windows-Hinweis und, falls eingerichtet, aufs Handy. Tagesverlust gilt jeden Tag neu.
+- Alarme handeln nie selbst.
+- Sie laufen nicht in Backtest, Zeitreise oder Vergleich.
+
+**Schutzregeln (neu, nach [ESMA RTS 6](https://cms.law/en/deu/legal-updates/esma-supervisory-briefing-on-algorithmic-trading-in-the-eu-key-points-and-practical-implications) und [FIA](https://fia.org/sites/default/files/2024-07/FIA_WP_AUTOMATED%20TRADING%20RISK%20CONTROLS_FINAL_0.pdf)):**
+- **Preisband:** Ein Kauf-Limit über 15 % über dem Kurs oder ein Verkaufs-Limit 15 % darunter gilt als Tippfehler und wird abgelehnt.
+- **Wiederholungsbremse:** Mehr als 8 Aufträge für denselben Wert in einer Stunde deuten auf einen Fehler. Dann sind keine weiteren Käufe dieses Werts möglich. Verkaufen bleibt immer erlaubt. Normal sind höchstens einige Aufträge am Tag.
+
+**Ehrlich:**
+- Die neue Oberfläche ändert nichts an den Handelsregeln oder Zahlen.
+- WebView2 ist bei Windows 11 immer dabei, bei Windows 10 fast immer ([Microsoft](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution)). Auf den wenigen PCs ohne WebView2 kommt das Edge-App-Fenster oder die klassische Ansicht.
+- Gewinn ist nicht garantiert.
 
 ### Neu in Version 3.6: zukunftsfest gemessen und eine ruhigere, klarere Oberfläche
 

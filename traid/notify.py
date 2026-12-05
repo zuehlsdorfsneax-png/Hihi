@@ -199,6 +199,8 @@ class Notifier:
                            f"Ergebnis {fmt_money(D(data['result']), ccy, True)}{ret} · Depot "
                            f"{fmt_money(D(data['equity']), ccy)} · {data.get('trades', 0)} Käufe/Verkäufe", 2,
                            ("calendar",))
+        if data.get("kind") == "alert":               # selbst gesetzter Alarm (Version 4.0): immer melden
+            return Message("TRAID: Alarm", ev.message.replace("Alarm: ", ""), 4, ("bell",))
         if ev.category == "fill" and not ev.message.startswith("Ausgeführt:"):
             # Dividende oder Split (gleiche Kategorie, aber kein Kauf/Verkauf)
             if not n.trades:

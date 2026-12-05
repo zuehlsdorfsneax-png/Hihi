@@ -27,6 +27,17 @@ class RiskDecision:
         return self.ok
 
 
+#: Version 4.0 – Schutzregeln nach ESMA RTS 6 Art. 15 und FIA-Empfehlungen für automatischen Handel:
+#: Wiederholungsbremse: mehr als so viele Aufträge für denselben Wert in REPEAT_WINDOW Sekunden deuten auf eine
+#: Schleife (z. B. Ausführungen werden nicht erkannt) – dann keine weiteren risikoerhöhenden Aufträge für den Wert.
+#: Normal sind höchstens wenige je Tag (Aufteilen großer Aufträge: bis zu 4 Teile auf einmal).
+REPEAT_LIMIT = 8
+REPEAT_WINDOW = 3600
+#: Preisband: Ein Limit, das so weit über (Kauf) bzw. unter (Verkauf) dem aktuellen Kurs liegt, ist sehr
+#: wahrscheinlich ein Tippfehler (z. B. Komma verrutscht) und würde zu einem schlechten Preis ausgeführt.
+PRICE_BAND = Decimal("0.15")
+
+
 def is_risk_reducing(pos_before: Decimal, delta: Decimal) -> bool:
     after = pos_before + delta
     if pos_before == 0:
@@ -67,6 +78,7 @@ class RiskManager:
         self.day_trades: deque[tuple[date, str]] = deque()
         self.last_drawdown = ZERO
         self.last_daily_pnl_pct = ZERO
+        self.recent_orders: deque[tuple[datetime, str]] = deque()   # für die Wiederholungsbremse
 
     # ------------------------------------------------------------------ Status
     @property
@@ -200,10 +212,23 @@ class RiskManager:
             if age > self.cfg.max_data_age_seconds and not reducing:
                 return RiskDecision(False, f"Kurs ist {int(age)} s alt (Grenze {self.cfg.max_data_age_seconds} s)")
 
+        if order.limit_price is not None and order.limit_price > 0:
+            deviation = order.limit_price / ref_price - 1
+            if (order.side is Side.BUY and deviation > PRICE_BAND) or \
+                    (order.side is Side.SELL and deviation < -PRICE_BAND):
+                return RiskDecision(False, f"Limit {order.limit_price} weicht {fmt_pct(deviation, True, 0)} vom aktuellen "
+                                           f"Kurs ab – Tippfehler? (Preisband ±{fmt_pct(PRICE_BAND, digits=0)})")
+
+        recent = self._recent_count(order.symbol, now)
         if reducing:
             if count_order:
                 self.orders_today += 1
+                self.recent_orders.append((now, order.symbol))
             return RiskDecision(True, "risikoreduzierend")
+        if recent >= REPEAT_LIMIT:
+            return RiskDecision(False, f"Wiederholungsbremse: schon {recent} Aufträge für {order.symbol} in der letzten "
+                                       "Stunde – möglicher Fehler, keine weiteren Käufe für diesen Wert. Verkaufen bleibt "
+                                       "erlaubt.")
 
         if self.locked:
             return RiskDecision(False, f"Gesperrt: {self.lock_reason}")
@@ -275,7 +300,13 @@ class RiskManager:
 
         if count_order:
             self.orders_today += 1
+            self.recent_orders.append((now, order.symbol))
         return RiskDecision(True)
+
+    def _recent_count(self, symbol: str, now: datetime) -> int:
+        while self.recent_orders and (now - self.recent_orders[0][0]).total_seconds() > REPEAT_WINDOW:
+            self.recent_orders.popleft()
+        return sum(1 for _, s in self.recent_orders if s == symbol)
 
 
 def open_order_list(orders) -> list[Order]:

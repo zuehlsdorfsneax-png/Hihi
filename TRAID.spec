@@ -16,6 +16,14 @@ except Exception:
 
 datas = [("README.md", "."), ("config.example.json", ".")]
 datas += collect_data_files("tzdata")          # Zeitzonen (Windows hat keine IANA-Datenbank)
+datas += [("traid/webui/static", "traid/webui/static")]   # neue Oberfläche (HTML/CSS/JS, Diagramm-Bibliothek)
+try:                                           # Programmfenster der neuen Oberfläche (Edge WebView2)
+    hidden += ["webview", "webview.platforms.winforms", "webview.platforms.edgechromium", "clr", "clr_loader",
+               "pythonnet"]
+    datas += collect_data_files("webview")
+    datas += collect_data_files("pythonnet") + collect_data_files("clr_loader")
+except Exception:
+    pass
 for dist in ("keyring", "ib_async"):
     try:
         datas += copy_metadata(dist)           # keyring findet seine Backends über Paket-Metadaten

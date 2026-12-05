@@ -7,6 +7,7 @@ eigenes Konto im Speicher, keine Berichte, keine Handy-Nachrichten, keine Nachri
 """
 from __future__ import annotations
 
+import contextlib
 import copy
 import logging
 import random
@@ -154,6 +155,14 @@ class TimeTravel:
         self._next_sim: datetime = self.sim_now
         self._bench_start: dict[str, float] = {}
         self._lock = threading.Lock()               # nur für die Ereignisliste (Listener läuft im Tick)
+        #: Oberfläche zeichnet gerade: Rechen-Thread wartet kurz (sonst bremst er die Anzeige über das GIL aus –
+        #: unter Windows blieb das Fenster bei Tempo „Maximum“ stehen, bis man es neu anstieß)
+        self._hold = threading.Event()
+        self._yield_at = time.monotonic()
+        #: größter Rückgang über die ganze Reise (nicht nur über die angezeigten Punkte)
+        self.max_dd = 0.0
+        self._peak = 0.0
+        self.fill_count = 0                          # Käufe und Verkäufe (die Ereignisliste ist gekürzt)
 
     # ------------------------------------------------------------------ Steuerung
     def start(self) -> None:
@@ -184,6 +193,27 @@ class TimeTravel:
     def wait(self, timeout: float | None = None) -> None:
         if self._thread is not None:
             self._thread.join(timeout)
+
+    @contextlib.contextmanager
+    def hold(self):
+        """Für die Anzeige: solange der Block läuft, rechnet die Zeitreise nicht weiter (höchstens ~1 Sekunde)."""
+        self._hold.set()
+        try:
+            yield
+        finally:
+            self._hold.clear()
+
+    def _make_room(self, span: float) -> None:
+        """Zwischen zwei Abfragen: der Oberfläche Luft lassen. Bei Tempo „Maximum“ alle ~40 ms eine kurze Pause,
+        und wenn die Anzeige gerade zeichnet, warten, bis sie fertig ist (höchstens 1 Sekunde)."""
+        if self._hold.is_set():
+            until = time.monotonic() + 1.0
+            while self._hold.is_set() and not self._stop.is_set() and time.monotonic() < until:
+                time.sleep(0.002)
+            self._yield_at = time.monotonic()
+        elif span <= 0 and time.monotonic() - self._yield_at > 0.04:
+            time.sleep(0.004)
+            self._yield_at = time.monotonic()
 
     # ------------------------------------------------------------------ Anzeige
     def snapshot(self) -> EngineSnapshot | None:
@@ -305,8 +335,10 @@ class TimeTravel:
                     nxt = times[i + 1] if i + 1 < len(times) else self.tick_times(day + timedelta(days=1))[0]
                     self.sim_now, self._next_sim = now, nxt
                     self._tick_wall, self._tick_span = time.monotonic(), span
+                    self._track_drawdown(engine)
                     if span > 0:
                         self._sleep(span)
+                    self._make_room(span)
                 self._update_benchmark(clock["now"])
                 if time.monotonic() - getattr(self, "_published", 0.0) > 0.25 or self.seconds_per_day >= 0.2:
                     engine._publish()                     # Anzeige: höchstens ~4× pro Sekunde neu
@@ -318,8 +350,32 @@ class TimeTravel:
             log.exception("Zeitreise fehlgeschlagen")
             self.state, self.message = "fehler", str(exc)
 
+    def _track_drawdown(self, engine: TradingEngine) -> None:
+        if not engine.equity_curve:
+            return
+        value = float(engine.equity_curve[-1][1])
+        self._peak = max(self._peak, value)
+        if self._peak > 0:
+            self.max_dd = max(self.max_dd, 1 - value / self._peak)
+
+    def result_text(self) -> str:
+        """Ergebnis in einem Satz (für Hinweis und Ergebniszeile)."""
+        s = self.summary
+        if not s:
+            return ""
+        from .money import fmt_money, fmt_pct
+        text = (f"Aus {fmt_money(self.cash, 'EUR')} wurden {fmt_money(s['end_value'], 'EUR')} "
+                f"({fmt_pct(s['return'], True, 1)}")
+        text += f", {fmt_pct(s['cagr'], True, 1)} pro Jahr)" if s.get("cagr") is not None else ")"
+        if s.get("benchmark") is not None:
+            text += f". Einfach halten: {fmt_money(s['benchmark'], 'EUR')}"
+        text += f". Größter Rückgang {fmt_pct(-s['max_drawdown'], digits=1)}, {s['trades']} Käufe und Verkäufe."
+        return text
+
     def _on_event(self, ev: Event) -> None:
         with self._lock:
+            if ev.category == "fill" and ev.message.startswith("Ausgeführt:"):
+                self.fill_count += 1
             self.events.append(ev)
             if len(self.events) > 2000:
                 del self.events[:1000]
@@ -344,11 +400,7 @@ class TimeTravel:
         if snap is None:
             self.state = "gestoppt" if stopped else "fertig"
             return
-        curve = [float(v) for _, v in snap.equity_curve] or [self.cash]
-        peak, dd = curve[0], 0.0
-        for v in curve:
-            peak = max(peak, v)
-            dd = max(dd, 1 - v / peak if peak else 0.0)
+        dd = self.max_dd                              # über die ganze Reise gemessen (nicht nur angezeigte Punkte)
         end_value = float(snap.account.equity)
         days = max((self.sim_now.date() - self.start_day).days, 1)
         years = days / 365.25

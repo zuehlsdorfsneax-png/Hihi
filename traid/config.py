@@ -607,9 +607,10 @@ PROFILE_TEXT = {
 }
 
 
-NEW_IN_14 = ("tax", "savings", "notify", "extras", "custom_assets", "news", "ui_overview", "web", "ui_density")  # + später neue reine Anzeige-Felder
+NEW_IN_14 = ("tax", "savings", "notify", "extras", "custom_assets", "news", "ui_overview", "web", "ui_density",
+             "alerts")  # + später neue reine Anzeige-Felder
 NON_TRADING_KEYS = ("theme", "ui_expert", "ui_overview", "tax", "notify", "extras", "savings", "custom_assets", "news",
-                    "web", "ui_density")
+                    "web", "ui_density", "alerts")
 
 
 #: Felder ab 2.6 in Unterabschnitten: mit Standardwert nicht im Hash (sonst passten alte Läufe nicht mehr)
@@ -662,6 +663,8 @@ class AppConfig:
     web: WebConfig = field(default_factory=WebConfig)
     #: eigene Werte aus der Suche: [{"symbol": "AAPL", "name": "Apple", "exchange": "NMS"}]
     custom_assets: list = field(default_factory=list)
+    #: Alarme (Version 4.0, traid/alerts.py): [{"kind": "depot_unter", "value": 9000, "symbol": ""}]
+    alerts: list = field(default_factory=list)
 
     # ----------------------------------------------------------- Hilfsfunktionen
     @property
