@@ -342,10 +342,11 @@ def test_app_runs_hidden_and_takes_commands_from_the_new_interface(home):
     cfg.data_provider = "synthetic"
     cfg.extras.update_check = False
     save_config(cfg)
+    from traid.controller import Controller
     bridge = Bridge()
     bridge.window = _Window()
-    try:
-        app = TraidApp(account=acc.get_account(a.id), web=bridge)
+    try:     # eigener Controller: kein Symbol im Infobereich (das hielte den Testprozess unter Windows am Leben)
+        app = TraidApp(Controller(), account=acc.get_account(a.id), web=bridge)
     except tk.TclError as exc:
         pytest.skip(f"Tk nicht nutzbar: {exc}")
     bridge.attach(app)
@@ -378,8 +379,25 @@ def test_app_runs_hidden_and_takes_commands_from_the_new_interface(home):
         # Hinweise landen in der neuen Oberfläche
         app._toast("Test", "Hallo", "info")
         assert [t["title"] for t in bridge.get("state", {})[1]["toasts"]][-1] == "Test"
-        # Fenster zu, Autopilot ohne Infobereich → Konto wird geschlossen
+        # Fenster zu, Autopilot läuft, Symbol im Infobereich vorhanden → läuft im Hintergrund weiter
+        class Tray:
+            notes = []
+
+            def notify(self, title, text):
+                self.notes.append(title)
+
+            def stop(self):
+                pass
+        app.tray = Tray()
         bridge.window.close()
+        end = time.time() + 2
+        while time.time() < end:
+            app.update()
+            time.sleep(0.05)
+        assert app.winfo_exists() and Tray.notes == ["TRAID läuft weiter"]
+        # ohne Infobereich → Konto wird geschlossen
+        app.tray = None
+        app._web_closed_handled = False
         end = time.time() + 10
         closed = False
         while time.time() < end and not closed:
@@ -392,6 +410,8 @@ def test_app_runs_hidden_and_takes_commands_from_the_new_interface(home):
         assert closed                                          # Konto ordentlich geschlossen
     finally:
         try:
+            if getattr(app, "tray", None) is not None:
+                app.tray.stop()
             app.controller.shutdown(5)
         except Exception:
             pass
