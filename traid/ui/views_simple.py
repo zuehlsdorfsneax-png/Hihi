@@ -119,12 +119,17 @@ class OverviewView(View):
         self.btn_stop = ttk.Button(bar, text="Stopp", command=app.stop_run)
         self.btn_sell = ttk.Button(bar, text="Alles verkaufen …", command=app.flatten_all)
         self.btn_setup = ttk.Button(bar, text="Einrichten …", command=app.open_wizard)
+        self.btn_level = ttk.Button(bar, text="Stufe wechseln …", command=app.open_level_switch)
+        ToolTip(self.btn_level, "Andere Stufe wählen, ohne alles zu verkaufen: Gemeinsame Werte bleiben, TRAID "
+                                "handelt nur die Unterschiede. Vorher siehst du, was verkauft wird.",
+                lambda: self.app.pal)
         self.btn_cash = ttk.Button(bar, text="Testbetrag ändern …", command=self._cash)
         ToolTip(self.btn_cash, "Virtuelles Geld nachlegen oder abheben (nur im Testbetrieb). Zählt nicht als "
                                "Gewinn oder Verlust.", lambda: self.app.pal)
         for b in (self.btn_start, self.btn_pause, self.btn_stop, self.btn_sell):
             b.pack(side="left", padx=(0, 8))
         self.btn_setup.pack(side="right")
+        self.btn_level.pack(side="right", padx=(0, 8))
         self.btn_cash.pack(side="right", padx=(0, 8))
         ToolTip(self.btn_start, "Startet den reinen Auto-Modus: TRAID lädt Kurse, wählt die Strategie und "
                                 "kauft/verkauft selbstständig.", lambda: self.app.pal)

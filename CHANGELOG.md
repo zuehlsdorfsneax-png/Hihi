@@ -1,5 +1,26 @@
 # Änderungen
 
+## 4.1.0 – 05.12.2026 – Stufe wechseln, ohne alles zu verkaufen
+- **Stufenwechsel im laufenden Betrieb** (`traid/levelswitch.py`):
+  - Knopf *Stufe … wechseln* in beiden Oberflächen (Übersicht, Einstellungen), mit Vorschau: was bleibt, was verkauft
+    wird (Wert, Ergebnis), was neu dazukommt, was von Hand gekauft wurde.
+  - Konto (Simulation): Einstellungen speichern und das Depot mit demselben Kassenbuch neu laden – kein Stopp, kein
+    Ausverkauf.
+  - Broker-Konten: Bestätigung im klassischen Fenster mit PIN, bei echtem Geld zusätzlich ECHTGELD; abgebrochen bleibt
+    die alte Stufe. Ein angehaltenes Broker-Konto läuft angehalten wieder an (`Controller.start(paused=True)`).
+- **Engine: Werte außerhalb der Stufe** (`_find_leftovers`, `_unwind_leftovers`):
+  - Gehaltene Werte, die nicht zu den eingestellten Werten gehören, bekommen weiter Kurse (vorher: Bewertung mit dem
+    Kaufkurs, nie verkauft).
+  - Was TRAID selbst gekauft hat (`Store.auto_traded_symbols`, nicht „Handel von Hand“), verkauft es zum nächsten
+    Handelszeitpunkt – Krypto rund um die Uhr, nur bei laufendem Autopiloten, mit Haltefrist-Regel.
+  - Käufe der neuen Stufe warten, solange diese Verkäufe offen sind. Budget-Deckel zählt die alten Werte mit.
+  - Gespeicherter Strategie-Zustand wird nur bei gleicher Regel übernommen (`strategy_key`).
+  - Oberfläche zeigt je Wert „wird verkauft (Stufenwechsel)“ und Käufe, die auf die Börsenöffnung warten.
+- **Einrichtungsassistent:** Im Konto hält er den Autopiloten kurz an, statt „erst stoppen“ zu verlangen.
+- **Experten-Einstellungen:** Geänderte Handelseinstellungen gelten im Konto sofort (Depot wird neu geladen).
+- **Behoben:** Konten mit künstlichen Demo-Kursen wurden in der klassischen Übersicht mit echten Yahoo-Kursen bewertet.
+- **Tests:** `tests/test_stufenwechsel_v41.py`.
+
 ## 4.0.0 – 05.12.2026 – neue Oberfläche, Zeitreise repariert, Alarme und Schutzregeln
 - **Recherche:** was ein Trading-Programm können muss, Abgleich mit TRAID, Vergleich der Oberflächen-Techniken.
   Ergebnis in `docs/RECHERCHE_40.md`, mit Quellen.

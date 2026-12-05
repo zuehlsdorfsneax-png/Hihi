@@ -11,6 +11,7 @@ from ..config import (ASSET_CLASSES, FLAG_FACTS, INTERVALS, MAXIMAL_TEXT, PRESET
                       AppConfig, AutopilotConfig,
                       risk_level)
 from ..credentials import HAVE_KEYRING, alpaca_keys, mask, set_secret
+from ..engine import EngineState
 from ..fees import FEE_PROFILES
 from ..models import Mode
 from ..notify import EMAIL_PASSWORD
@@ -1174,9 +1175,20 @@ class SettingsView(View):
             messagebox.showerror("Einstellungen", f"Ungültige Eingabe: {exc}")
             return
         # nur fragen, wenn sich etwas am Handeln ändert – Benachrichtigungen, Handy-Seite, Farben gelten sofort
-        if self.app.controller.is_running and cfg.config_hash() != self.app.controller.cfg.config_hash():
+        ctl = self.app.controller
+        trading_change = ctl.is_running and cfg.config_hash() != ctl.cfg.config_hash()
+        reload_now = trading_change and ctl.account_mode
+        if reload_now:
+            # Konto (Simulation, Version 4.1): sofort übernehmen – Depot neu laden, Bestand und Kasse bleiben
+            if not messagebox.askyesno("Speichern", "Geänderte Handelseinstellungen jetzt übernehmen?\n\nTRAID lädt "
+                                                    "dein Konto dafür kurz neu – dein Bestand bleibt. Werte, die nicht "
+                                                    "mehr zu den Einstellungen gehören, verkauft es zum nächsten "
+                                                    "Handelszeitpunkt; sonst handelt es nur die Unterschiede."):
+                return
+        elif trading_change:
             if not messagebox.askyesno("Speichern", "Der Autopilot läuft. Geänderte Handelseinstellungen gelten erst "
-                                                    "nach dem nächsten Start. Trotzdem speichern?"):
+                                                    "nach dem nächsten Start (Stopp, dann Start – dein Bestand bleibt "
+                                                    "beim Broker). Trotzdem speichern?"):
                 return
         if self._needs_pin(self.app.controller.cfg, cfg) and not require_pin(
                 self, self.app.pal, "Broker- und Echtgeld-Einstellungen sind mit deiner PIN geschützt."):
@@ -1186,6 +1198,11 @@ class SettingsView(View):
             messagebox.showerror("Einstellungen", "Bitte korrigieren:\n\n- " + "\n- ".join(errors))
             return
         self.msg.configure(text=f"Gespeichert (Version {cfg.config_hash()})")
+        if reload_now:
+            snap = ctl.snapshot()
+            trade = snap is not None and snap.state is EngineState.RUNNING
+            ctl.stop(flatten=False)
+            self.app.after(300, lambda: self.app._reload_account(trade))
         self.app.apply_theme(cfg.theme)
         self.app._build_nav()
         self.app.strategy_view.load_from_config()

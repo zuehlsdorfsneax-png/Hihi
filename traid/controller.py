@@ -183,8 +183,27 @@ class Controller:
             return None
         return self.start(resume_run_id=run_id)
 
-    def start(self, live_confirmed: bool = False, resume_run_id: str | None = None) -> str | None:
-        """Startet einen Lauf im Hintergrund. Rückgabe: Fehlermeldung oder None."""
+    def level_plan(self, key: str, name_of=None):
+        """Vorschau für den Stufenwechsel ohne Ausverkauf (traid/levelswitch.py): was bleibt, was verkauft wird."""
+        from .engine import EngineState
+        from .levelswitch import plan_switch
+        snap = self.snapshot()
+        engine = self.engine
+        auto = None
+        if snap is not None and snap.run_id and engine is not None and engine.store is not None:
+            try:
+                auto = (engine.store.auto_traded_symbols(run_id=snap.run_id) if engine.is_sim else
+                        engine.store.auto_traded_symbols(mode=engine.mode.value, broker=engine.broker.name))
+            except Exception:                     # Vorschau darf nie stören – dann gelten alle als von TRAID gekauft
+                log.warning("Selbst gehandelte Werte nicht bestimmbar", exc_info=True)
+        running = self.is_running and snap is not None and snap.state is EngineState.RUNNING
+        return plan_switch(self.cfg, key, snap, auto, name_of, running)
+
+    def start(self, live_confirmed: bool = False, resume_run_id: str | None = None,
+              paused: bool = False) -> str | None:
+        """Startet einen Lauf im Hintergrund. Rückgabe: Fehlermeldung oder None.
+
+        ``paused``: Broker-Konto nach einem Stufenwechsel wieder so anlaufen lassen, wie es war (angehalten)."""
         if self.is_running:
             return "Es läuft bereits ein Lauf (ein zweiter Start ist gesperrt)."
         cfg = effective_config(self.cfg)
@@ -228,6 +247,9 @@ class Controller:
                                        kill_file=app_home() / "STOP")
                 if resume_run_id:
                     engine.resume_run(resume_run_id)
+                elif paused:
+                    engine.start_run()
+                    engine._do_pause()            # vor dem ersten Abfragezyklus: kein einziger Auftrag
                 self.engine = engine
                 self._starting = False
                 if shared is not None:
@@ -629,8 +651,8 @@ class Controller:
         """Aktuelle Kurse NUR für die Anzeige (alle 20 s, im Hintergrund). Handelsentscheidungen nutzen weiter die
         Kurse der Engine – das hier zeigt nur schneller, wo die Werte gerade stehen."""
         import time
-        if snap is None or not self.is_running or snap.mode is Mode.BACKTEST:
-            return self.display_quotes
+        if snap is None or not self.is_running or snap.mode is Mode.BACKTEST or self.cfg.data_provider == "synthetic":
+            return self.display_quotes          # künstliche Demo-Kurse nie mit echten Yahoo-Kursen mischen
         busy = self._quotes_thread is not None and self._quotes_thread.is_alive()
         if busy or time.monotonic() - self._quotes_at < every:
             return self.display_quotes

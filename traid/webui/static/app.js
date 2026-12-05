@@ -166,6 +166,65 @@
     });
   }
 
+  // ---- Stufe wechseln (Version 4.1): ohne alles zu verkaufen, mit Vorschau auf den eigenen Bestand
+  const PLAN_MARK = { sell: "−", keep: "=", new: "+", manual: "·", info: "i" };
+  async function levelDialog(preselect, after) {
+    let levels;
+    try { levels = (await api("levels")).levels; } catch (e) { toast("Nicht möglich", e.message, "neg"); return; }
+    const current = (levels.find((l) => l.current) || {}).key || null;
+    let key = preselect || current || (levels.find((l) => l.recommended) || levels[0]).key;
+    const root = document.getElementById("modal-root");
+    const list = h("div", { class: "pick-list", role: "radiogroup", "aria-label": "Stufe" });
+    const preview = h("div", { class: "plan", "aria-live": "polite" });
+    const okBtn = h("button", { class: "btn primary", text: "Wechseln", disabled: true });
+    let seq = 0;
+    const onKey = (e) => { if (e.key === "Escape") close(); };
+    function close() { clear(root); document.removeEventListener("keydown", onKey); }
+    function mark() { list.querySelectorAll("label").forEach((r) => r.classList.toggle("sel", r.dataset.key === key)); }
+    async function load() {
+      const mine = ++seq;
+      okBtn.disabled = true;
+      clear(preview);
+      preview.append(h("p", { class: "muted", text: "Vorschau wird berechnet …" }));
+      let plan;
+      try { plan = await api("level/plan?key=" + encodeURIComponent(key)); } catch (e) {
+        if (mine !== seq) return;
+        clear(preview); preview.append(h("p", { text: e.message })); return;
+      }
+      if (mine !== seq) return;
+      clear(preview);
+      for (const ln of plan.lines) preview.append(h("div", { class: "line " + ln.kind }, h("i", { text: PLAN_MARK[ln.kind] || "·", "aria-hidden": "true" }), h("span", { text: ln.text })));
+      okBtn.disabled = plan.same;
+      okBtn.textContent = plan.same ? "Schon eingestellt" : plan.broker ? "Im klassischen Fenster bestätigen" : `Zu „${plan.title}“ wechseln`;
+    }
+    for (const l of levels) {
+      const radio = h("input", { type: "radio", name: "lvl", value: l.key, checked: l.key === key, "aria-label": l.name });
+      radio.addEventListener("change", () => { key = l.key; mark(); load(); });
+      list.append(h("label", { class: "pick", "data-key": l.key }, radio,
+        h("span", { class: "grow" }, h("b", { text: l.name + (l.current ? " · jetzt" : l.recommended ? " · empfohlen" : "") }), h("small", { text: l.what })),
+        h("span", { class: "num small" }, h("span", { text: l.from2018 }), h("small", { class: "neg", text: l.dd2018 }))));
+    }
+    okBtn.addEventListener("click", async () => {
+      okBtn.disabled = true;
+      const res = await run(() => api("level", { key }), "Stufe");
+      if (res) { close(); if (after) after(); } else okBtn.disabled = false;
+    });
+    document.addEventListener("keydown", onKey);
+    const box = h("div", { class: "backdrop", onclick: (e) => { if (e.target === box) close(); } },
+      h("div", { class: "dialog wide", role: "dialog", "aria-modal": "true", "aria-label": "Stufe wechseln" },
+        h("h3", { text: "Stufe wechseln" }),
+        h("p", { text: "Dein Bestand bleibt – TRAID verkauft nur, was nicht zur neuen Stufe gehört, und handelt sonst nur die Unterschiede." }),
+        list,
+        h("h4", { text: "Was mit deinem Depot passiert" }),
+        preview,
+        h("p", { class: "faint small", text: "Zahlen: was aus 10.000 € von 2018 bis Ende November 2026 wurde und der größte Rückgang (Live-Simulation, vor Steuern). Vergangenheit – keine Vorhersage. Gewinn ist nicht garantiert." }),
+        h("div", { class: "actions" }, h("button", { class: "btn", text: "Abbrechen", onclick: close }), okBtn)));
+    root.append(box);
+    mark();
+    load();
+    okBtn.focus();
+  }
+
   async function run(fn, okTitle) {
     try {
       const res = await fn();
@@ -507,7 +566,8 @@
       } }));
     }
     const statusText = h("span", { class: "grow" });
-    const levelTag = h("span", { class: "tag accent" });
+    const levelTag = h("button", { class: "tag accent link", type: "button", title: "Stufe wechseln – ohne alles zu verkaufen",
+      onclick: () => levelDialog() });
     const markets = h("span", { class: "muted small" });
     const hero = h("section", { class: "card" },
       h("div", { class: "hero" },
@@ -542,7 +602,7 @@
       if (st.updated) lines.append(h("div", { class: "faint", text: "Kurse " + st.updated }));
       statusText.textContent = st.status;
       document.getElementById("ov-dot").className = "dot" + (st.trading ? " on" : "");
-      levelTag.textContent = st.level;
+      levelTag.textContent = st.levelKey ? `Stufe ${st.level} · wechseln` : `${st.level} · Stufe wählen`;
       markets.textContent = st.markets;
       document.getElementById("ov-cash").textContent = st.cashText ? "Bargeld " + st.cashText : "";
       // Kurve
@@ -564,15 +624,17 @@
       }
       // Bestand
       clear(holdBody);
-      if (!st.holdings.length) holdBody.append(h("div", { class: "empty", text: st.trading ? "Noch nichts gekauft – TRAID wartet auf ein Kaufsignal." : "Noch nichts gekauft." }));
+      if (!st.holdings.length) holdBody.append(h("div", { class: "empty", text: st.pendingText || (st.trading ? "Noch nichts gekauft – TRAID wartet auf ein Kaufsignal." : "Noch nichts gekauft.") }));
       else {
         const rows = st.holdings.map((x) => h("tr", { class: "click", onclick: () => { S.chartSymbol = x.symbol; showPage("charts"); }, title: x.reason || "" },
-          h("td", {}, h("div", { class: "name", text: x.name + (x.short ? " · Short" : "") }), h("div", { class: "sub", text: x.venue + (x.since ? " · seit " + x.since : "") })),
+          h("td", {}, h("div", { class: "name", text: x.name + (x.short ? " · Short" : "") }), h("div", { class: "sub", text: x.venue + (x.since ? " · seit " + x.since : "") }),
+            x.leaving ? h("div", { class: "sub warn", text: x.leaving }) : null),
           h("td", { class: "num", text: x.costText }),
           h("td", { class: "num", text: x.valueText }),
           h("td", { class: "num " + tone(x.pnl) }, h("div", { text: x.pnlText }), h("div", { class: "small", text: x.pctText }))));
         holdBody.append(h("table", { class: "t" }, h("thead", {}, h("tr", {}, h("th", { text: "Wert" }), h("th", { class: "num", text: "Einstand" }), h("th", { class: "num", text: "Jetzt" }), h("th", { class: "num", text: "Ergebnis" }))), h("tbody", {}, rows)));
         if (st.holdings.some((x) => x.short)) holdBody.append(h("p", { class: "muted small", text: "Short = Wette auf fallende Kurse; der Betrag zählt gegen das Depot. Bestand und Bargeld ergeben zusammen den Depotwert." }));
+        if (st.pendingText) holdBody.append(h("p", { class: "muted small", text: st.pendingText }));
       }
       // Aufteilung
       allocCard.classList.toggle("hidden", !st.allocation.length);
@@ -920,16 +982,15 @@
           h("td", { class: "num", text: l.from2022 }), h("td", { class: "num neg", text: l.dd2022 }));
         tbody.append(tr);
       }
-      const saveLevel = h("button", { class: "btn primary", text: "Stufe übernehmen", disabled: !d.canChangeLevel, onclick: async () => {
+      const saveLevel = h("button", { class: "btn primary", text: "Wechseln …", disabled: !d.canChangeLevel, onclick: () => {
         const sel = tbody.querySelector("input:checked");
-        if (!sel) return;
-        await run(() => api("settings", { level: sel.value }), "Stufe");
+        levelDialog(sel ? sel.value : null, () => showPage("settings"));
       } });
       page.append(h("section", { class: "card" }, h("div", { class: "body" },
         h("h2", { class: "section-title", text: "Risikostufe" }),
-        h("p", { class: "section-note", text: d.live ? "Bei echtem Geld änderst du die Stufe in der klassischen Ansicht – geschützt mit deiner PIN." : "Was aus 10.000 € bis Ende November 2026 wurde (Live-Simulation, Gebühren eingerechnet, vor Steuern) und der größte Rückgang zwischendurch. Vergangenheit – keine Vorhersage." }),
+        h("p", { class: "section-note", text: "Wechseln geht jederzeit, auch mit gekauftem Bestand: TRAID verkauft nur, was nicht zur neuen Stufe gehört, und handelt sonst nur die Unterschiede. Zahlen: was aus 10.000 € bis Ende November 2026 wurde (Live-Simulation, Gebühren eingerechnet, vor Steuern) und der größte Rückgang zwischendurch. Vergangenheit – keine Vorhersage." + (d.broker ? " Broker-Konto: Bestätigung im klassischen Fenster mit PIN" + (d.live ? " und ECHTGELD." : ".") : "") }),
         h("table", { class: "t levels" }, h("thead", {}, h("tr", {}, h("th"), h("th", { text: "Stufe" }), h("th", { class: "num", text: "Start 2018" }), h("th", { class: "num", text: "Rückgang" }), h("th", { class: "num", text: "Start 2022" }), h("th", { class: "num", text: "Rückgang" }))), tbody),
-        h("div", { class: "row between mt" }, h("span", { class: "muted small", text: d.running ? "Das Konto ist geöffnet – TRAID lädt es mit der neuen Stufe kurz neu, dein Bestand bleibt." : "" }), saveLevel))));
+        h("div", { class: "row between mt" }, h("span", { class: "muted small", text: d.running ? "Vor dem Wechsel siehst du, was bleibt und was verkauft wird." : "" }), saveLevel))));
       // Benachrichtigungen
       const n = d.notify;
       const box = (key, label, hint) => {

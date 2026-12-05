@@ -181,6 +181,16 @@ class Bridge:
             return 200, data.analysis(curve, fills, start, a.fees_paid, a.financing_paid)
         if path == "settings":
             return 200, self._settings(ctl)
+        if path == "level/plan":
+            # Stufenwechsel ohne Ausverkauf (Version 4.1): was bleibt, was verkauft wird, was neu dazukommt
+            from ..config import OFFERED_PRESETS
+            key = str(q.get("key") or "")
+            if key not in OFFERED_PRESETS:
+                return 400, {"error": "Unbekannte Stufe."}
+            plan = ctl.level_plan(key, lambda s: plain_name(snap, s))
+            out = plan.as_dict()
+            out["broker"] = ctl.cfg.mode != "paper"
+            return 200, out
         if path == "reports":
             return 200, {"reports": self._reports()}
         return 404, {"error": "unbekannt"}
@@ -190,7 +200,7 @@ class Bridge:
         cfg = ctl.cfg
         n = cfg.notify
         return {"levels": data.levels(cfg), "level": data.level_name(cfg), "live": cfg.mode == "live",
-                "canChangeLevel": cfg.mode == "paper", "running": ctl.is_running,
+                "broker": cfg.mode != "paper", "canChangeLevel": True, "running": ctl.is_running,
                 "notify": {"channel": n.channel, "trades": n.trades, "problems": n.problems,
                            "daily": n.daily_report, "paused": n.paused},
                 "theme": colors(), "alerts": self._alert_status(cfg),
@@ -264,7 +274,7 @@ class Bridge:
             return 200, {"message": "Gespeichert." if "farben" in body else "Gespeichert – gilt ab dem nächsten Start."}
         if path.startswith("tt/"):
             return self._timetravel(path[3:], body)
-        if path in ("autopilot", "notaus", "settings", "alerts", "classic", "logout", "quit", "report",
+        if path in ("autopilot", "notaus", "settings", "level", "alerts", "classic", "logout", "quit", "report",
                     "reports/open", "folder"):
             return self._call(path, body)
         return 404, {"error": "unbekannt"}
@@ -351,7 +361,14 @@ class Bridge:
 
 def data_name(snap, symbol: str) -> str:
     from ..ui import texts
-    return texts.short_name(snap, symbol, 40) if snap is not None else symbol
+    return texts.short_name(snap, symbol, 40) if snap is not None else texts.FRIENDLY.get(symbol, symbol)
+
+
+def plain_name(snap, symbol: str) -> str:
+    """Kurzer Alltagsname („Nasdaq-100“, „Bitcoin“) – wie in der Bestandsliste."""
+    from ..ui.simple_overview import _plain_name
+    name = data_name(snap, symbol)
+    return _plain_name(name) if name != symbol else name
 
 
 def markdown_page(text: str) -> str:

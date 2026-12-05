@@ -48,6 +48,9 @@ class SimpleOverview(ttk.Frame):
         self.button.pack(side="left")
         self.hint = ttk.Label(bar, text="", style="MutedBg.TLabel")
         self.hint.pack(side="left", padx=(L, 0))
+        # Version 4.1: Stufe wechseln, ohne alles zu verkaufen – mit Vorschau auf den Bestand
+        self.level_btn = ttk.Button(bar, text="Stufe wechseln …", command=app.open_level_switch)
+        self.level_btn.pack(side="right")
         self.page = ScrollFrame(self, pal, stretch=True, autohide=True)
         self.page.pack(fill="both", expand=True)
         body = self.page.inner
@@ -126,6 +129,9 @@ class SimpleOverview(ttk.Frame):
                               style="TButton" if working else "Accent.TButton")
         text, _ = status_sentence(snap, ctl.is_running)
         self.hint.configure(text="" if working else text)
+        from ..levelswitch import current_level, level_title
+        key = current_level(ctl.cfg)
+        self.level_btn.configure(text=f"Stufe {level_title(key)} · wechseln …" if key else "Stufe wählen …")
         if snap is None:
             self.l_value.configure(text="–")
             self.l_change.configure(text="Noch keine Zahlen – nach dem Start erscheinen sie hier.", fg=pal["muted"])

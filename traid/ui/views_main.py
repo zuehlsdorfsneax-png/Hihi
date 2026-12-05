@@ -607,6 +607,8 @@ def important_event(e) -> bool:
     """Für „Wichtiges“: Käufe/Verkäufe, Warnungen, Fehler, Risiko-Sperren, Start/Stopp – keine Daten-/Signalzeilen."""
     if e.category == "fill" or e.level in ("warn", "error") or e.category == "risk":
         return True
+    if (getattr(e, "data", None) or {}).get("kind") == "umstellung":
+        return True                                   # Stufenwechsel: was verkauft wird und wann er fertig ist
     return e.category == "system" and any(w in e.message for w in ("gestartet", "gestoppt", "angehalten",
                                                                    "fortgesetzt", "NOT-AUS"))
 

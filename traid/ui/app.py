@@ -457,9 +457,28 @@ class TraidApp(tk.Tk):
             self.title_label.configure(text=self.nav_labels.get(self.current, self.views[self.current].title))
 
     def open_wizard(self, start_step: int = 0):
-        if self.controller.is_running:
-            messagebox.showinfo("Einrichten", "Bitte zuerst den laufenden Autopiloten stoppen.")
+        ctl = self.controller
+        if ctl.is_running:
+            if not ctl.account_mode:
+                messagebox.showinfo("Einrichten", "Bitte zuerst den Autopiloten mit „Stopp“ anhalten – dein Bestand "
+                                                  "bleibt beim Broker.\n\nNur die Stufe ändern geht auch im laufenden "
+                                                  "Betrieb: „Stufe wechseln …“.")
+                return
+            # Konto (Simulation): kurz anhalten statt „Alles verkaufen“ – Bestand und Kasse bleiben (Version 4.1)
+            snap = ctl.snapshot()
+            trade = snap is not None and snap.state is EngineState.RUNNING
+            ctl.stop(flatten=False)
+            self._when_stopped(lambda: self._run_wizard(start_step, reload_trade=trade))
             return
+        self._run_wizard(start_step)
+
+    def _when_stopped(self, then, tries: int = 0) -> None:
+        if self.controller.is_running and tries < 150:
+            self.after(200, lambda: self._when_stopped(then, tries + 1))
+            return
+        then()
+
+    def _run_wizard(self, start_step: int = 0, reload_trade: bool | None = None):
         if self.web_ui is not None:
             self.deiconify()                     # Assistent braucht ein sichtbares Hauptfenster
         dlg = SetupWizard(self, start_step=start_step)
@@ -476,6 +495,8 @@ class TraidApp(tk.Tk):
             self.strategy_view.load_from_config()
             self.show("overview")
             self.start_run()
+        elif reload_trade is not None and self.controller.account_mode:
+            self._reload_account(reload_trade)  # abgebrochen: Depot wieder laden – wie vorher
 
     def open_connect(self):
         if self.controller.is_running:
@@ -919,6 +940,9 @@ class TraidApp(tk.Tk):
             return 200, {"message": "NOT-AUS ausgelöst: Aufträge storniert, Positionen werden geschlossen."}
         if name == "settings":
             return self._web_settings(p)
+        if name == "level":
+            code, message = self.web_level(str(p.get("key", "")))
+            return code, ({"message": message} if code in (200, 202) else {"error": message})
         if name == "alerts":
             new = copy.deepcopy(cfg)
             try:
@@ -982,24 +1006,121 @@ class TraidApp(tk.Tk):
         elif trade:
             self._want_trading = True            # handelt weiter, sobald der Bestand geprüft ist
 
-    def _web_settings(self, p: dict) -> tuple[int, dict]:
-        from ..config import OFFERED_PRESETS, apply_risk_preset, matching_preset
+    # ------------------------------------------------------------------ Stufe wechseln (Version 4.1)
+    def switch_level(self, key: str, live_confirmed: bool = False, saved: bool = False) -> tuple[int, str]:
+        """Stufe wechseln, ohne alles zu verkaufen: speichern und das Depot mit derselben Kasse neu laden.
+
+        Gemeinsame Werte bleiben, Werte der alten Stufe verkauft TRAID zum nächsten Handelszeitpunkt, gehandelt werden
+        nur die Unterschiede (traid/levelswitch.py, traid/engine.py). Läuft nichts, gilt die Stufe ab dem nächsten
+        Start. Echtes Geld nur mit ``live_confirmed`` (ECHTGELD-Bestätigung im klassischen Fenster).
+        Rückgabe: (HTTP-Status, Meldung) – auch für die neue Oberfläche."""
+        from ..config import OFFERED_PRESETS
+        from ..levelswitch import current_level, level_title, with_level
         ctl = self.controller
-        cfg = copy.deepcopy(ctl.cfg)
-        note = ""
+        if key not in OFFERED_PRESETS:
+            return 400, "Unbekannte Stufe."
+        if not saved and current_level(ctl.cfg) == key:
+            return 200, f"„{level_title(key)}“ ist schon eingestellt."
+        snap = ctl.snapshot()
+        running = ctl.is_running
+        trading = running and snap is not None and snap.state is EngineState.RUNNING
+        if running and ctl.cfg.mode_enum is Mode.LIVE and not live_confirmed:
+            return 403, "Echtes Geld: Stufenwechsel nur mit ECHTGELD-Bestätigung im klassischen Fenster."
+        if not saved:
+            errors = ctl.save(with_level(ctl.cfg, key))
+            if errors:
+                return 400, "; ".join(errors)
+        self._settings_changed()
+        title = level_title(key)
+        if not running:
+            return 200, f"Stufe „{title}“ gespeichert – gilt ab dem nächsten Start des Autopiloten."
+        ctl.stop(flatten=False)
+        if ctl.account_mode:
+            self.after(300, lambda: self._reload_account(trading))
+        else:
+            self.after(300, lambda: self._restart_after_level(trading, live_confirmed))
+        return 200, (f"Stufe „{title}“ eingestellt. Dein Bestand bleibt – TRAID verkauft nur, was nicht zur neuen "
+                     "Stufe gehört, und handelt sonst nur die Unterschiede.")
+
+    def _restart_after_level(self, trading: bool, live_confirmed: bool, tries: int = 0) -> None:
+        """Broker-Konto nach dem Stufenwechsel wieder anlaufen lassen – angehalten, wenn es vorher angehalten war."""
+        if self.controller.is_running and tries < 150:
+            self.after(200, lambda: self._restart_after_level(trading, live_confirmed, tries + 1))
+            return
+        err = self.controller.start(live_confirmed=live_confirmed, paused=not trading)
+        if err:
+            self._toast("Stufenwechsel", f"Neustart fehlgeschlagen: {err}", "warn", seconds=12)
+
+    def _settings_changed(self) -> None:
+        """Nach geänderten Einstellungen: Ansichten und Kontenauswahl auf den neuen Stand bringen."""
+        for view in (getattr(self, "settings_view", None), getattr(self, "strategy_view", None)):
+            try:
+                if view is not None:
+                    view.load_from_config()
+            except Exception:
+                pass
+        if self.account is not None:
+            from .. import accounts as acc
+            self.account = acc.get_account(self.account.id) or self.account
+            try:
+                self._refresh_account_box()
+            except Exception:
+                pass
+
+    def open_level_switch(self, preselect: str | None = None) -> None:
+        """Klassisches Fenster: Stufe mit Vorschau wählen (auch aus der neuen Oberfläche für Broker-Konten)."""
+        from .level_dialog import LevelSwitchDialog
+        from ..levelswitch import current_level, level_title, with_level
+        if self.web_ui is not None:
+            self.deiconify()
+            self.lift()
+        dlg = LevelSwitchDialog(self, preselect)
+        if self.web_ui is not None and self._web_window_alive():
+            self.withdraw()
+        key = dlg.result
+        if not key:
+            return
+        ctl = self.controller
+        if ctl.cfg.mode_enum is Mode.LIVE and ctl.is_running:
+            # erst speichern (die Bestätigung zeigt so die neue Stufe), dann ECHTGELD bestätigen – sonst zurück
+            old = copy.deepcopy(ctl.cfg)
+            before = current_level(old)
+            errors = ctl.save(with_level(ctl.cfg, key))
+            if errors:
+                messagebox.showerror("Stufe wechseln", "Bitte korrigieren:\n\n- " + "\n- ".join(errors), parent=self)
+                return
+            if not LiveConfirmDialog(self).result:
+                ctl.save(old)
+                self._settings_changed()
+                self._toast("Stufenwechsel abgebrochen", f"Es bleibt bei „{level_title(before)}“.", "sim")
+                return
+            code, message = self.switch_level(key, live_confirmed=True, saved=True)
+        else:
+            code, message = self.switch_level(key)
+        self._toast("Stufe gewechselt" if code == 200 else "Stufe wechseln", message,
+                    "pos" if code == 200 else "warn", seconds=10)
+
+    def web_level(self, key: str) -> tuple[int, str]:
+        """Stufe wechseln aus der neuen Oberfläche: Simulation direkt, Broker-Konten im klassischen Fenster (PIN,
+        bei echtem Geld zusätzlich ECHTGELD-Bestätigung) – die neue Oberfläche startet nie selbst echtes Geld."""
+        from ..config import OFFERED_PRESETS
+        if key not in OFFERED_PRESETS:
+            return 400, "Unbekannte Stufe."
+        if self.controller.cfg.mode_enum is not Mode.PAPER:
+            self.after(50, lambda: self.open_level_switch(key))
+            return 202, "Bitte im klassischen Fenster bestätigen (Broker-Konto, mit PIN-Schutz)."
+        return self.switch_level(key)
+
+    def _web_settings(self, p: dict) -> tuple[int, dict]:
+        ctl = self.controller
         if "level" in p:
-            level = str(p["level"])
-            if level not in OFFERED_PRESETS:
-                return 400, {"error": "Unbekannte Stufe."}
-            if cfg.mode_enum is not Mode.PAPER:
-                return 403, {"error": "Bei Echtgeld und Demokonto die Stufe in der klassischen Ansicht ändern "
-                                      "(mit PIN-Schutz)."}
-            apply_risk_preset(cfg.autopilot, level)
-            changed = level != matching_preset(ctl.cfg.autopilot)
-            if changed and ctl.is_running and ctl.account_mode:
-                note = " TRAID lädt das Konto mit der neuen Stufe neu."
-            elif changed and ctl.is_running:
-                note = " Gilt ab dem nächsten Start des Autopiloten."
+            # Stufe wechseln (Version 4.1): eigener Weg, damit nichts anderes dabei überschrieben wird
+            code, message = self.web_level(str(p["level"]))
+            if code not in (200, 202):
+                return code, {"error": message}
+            if len(p) == 1:
+                return code, {"message": message}
+        cfg = copy.deepcopy(ctl.cfg)
         if "notify" in p and isinstance(p["notify"], dict):
             n = p["notify"]
             for key, attr in (("trades", "trades"), ("problems", "problems"), ("daily", "daily_report"),
@@ -1008,15 +1129,9 @@ class TraidApp(tk.Tk):
                     setattr(cfg.notify, attr, bool(n[key]))
         if "theme" in p and p["theme"] in ("light", "dark", "system", "hell", "dunkel"):
             cfg.theme = {"hell": "light", "dunkel": "dark"}.get(p["theme"], p["theme"])
-        reload = "neu" in note
         errors = ctl.save(cfg)
         if errors:
             return 400, {"error": "; ".join(errors)}
-        if reload:                               # Konto mit der neuen Stufe neu laden (Bestand bleibt)
-            snap = ctl.snapshot()
-            trade = snap is not None and snap.state is EngineState.RUNNING
-            ctl.stop(flatten=False)
-            self.after(300, lambda: self._reload_account(trade))
         if self.account is not None:
             from .. import accounts as acc
             self.account = acc.get_account(self.account.id) or self.account
@@ -1024,7 +1139,7 @@ class TraidApp(tk.Tk):
             self.apply_theme(cfg.theme)
         except Exception:
             pass
-        return 200, {"message": "Gespeichert." + note}
+        return 200, {"message": "Gespeichert."}
 
     def _on_close(self):
         if self.web_ui is not None and self._web_window_alive():

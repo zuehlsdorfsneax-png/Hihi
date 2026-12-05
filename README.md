@@ -156,6 +156,29 @@ Was geändert wurde:
 - Beides steht im Kassenbuch. Auch das Fortsetzen nach einem Absturz rechnet es korrekt nach.
 - **Budget-Deckel bei Broker-Konten:** Das bisherige Ergebnis von TRAID wird dauerhaft gespeichert (je Broker und Konto-Art). Ein Neustart „vergisst“ also keine Verluste. Anzeigen und zurücksetzen: *Einstellungen → Echtes Geld / Broker verbinden*.
 
+### Neu in Version 4.1: Stufe wechseln, ohne alles zu verkaufen
+
+**Vorher:**
+- Im Konto ließ sich die Stufe nur ändern, wenn der Autopilot ganz gestoppt war – und das ging nur über „Alles verkaufen“. Der Einrichtungsassistent meldete sonst „Bitte zuerst den laufenden Autopiloten stoppen“.
+- Werte, die nicht zur neuen Stufe gehörten, blieben danach für immer im Depot liegen: ohne neue Kurse (bewertet mit dem Kurs ihres Kaufs) und nie verkauft. Das darin gebundene Geld fehlte der neuen Stufe.
+
+**Jetzt:**
+- **Ein Klick:** *Stufe … wechseln* in der Übersicht (neue und klassische Oberfläche) und in den Einstellungen. Kein Stoppen, kein Ausverkauf.
+- **Vorschau vorher:** was bleibt, was verkauft wird (mit Wert und Ergebnis), was neu dazukommt und was von Hand gekauft wurde und unberührt bleibt.
+- **Gehandelt werden nur die Unterschiede:**
+  - Werte, die beide Stufen haben, bleiben im Depot. Die neue Stufe passt nur ihre Größe an.
+  - Werte der alten Stufe verkauft TRAID zum nächsten Handelszeitpunkt (Krypto rund um die Uhr, Aktien und ETFs bei offener Börse), solange der Autopilot arbeitet. Short-Positionen werden zurückgekauft.
+  - Käufe der neuen Stufe warten, bis diese Verkäufe ausgeführt sind – so scheitern sie nicht am noch gebundenen Geld.
+  - Ist die Haltefrist eingeschaltet, wartet Krypto oder Gold mit Gewinn kurz vor der steuerfreien Jahresfrist wie sonst auch.
+- **Beispiele:** Von „Maximal“ zu „Clever“ wird nichts komplett verkauft – Nasdaq-100, Bitcoin und Ether bleiben (kleiner), Geldmarkt, Staatsanleihen und Gold kommen dazu. Von „Clever“ zu „Sicher“ werden nur Nasdaq-100, Bitcoin und Ether verkauft.
+- **Gleiches Depot:** Kassenbuch, Verlauf, Gewinn und Verlust und Berichte laufen weiter – kein Neuanfang.
+- **Was TRAID nicht anfasst:** von Hand gekaufte Werte (*Handel von Hand*) und eigene Bestände beim Broker. Sie bekommen aber weiter aktuelle Kurse.
+- **Broker-Konten:** Demokonto mit PIN, echtes Geld zusätzlich mit ECHTGELD-Bestätigung – immer im klassischen Fenster, die neue Oberfläche schickt dich dorthin. Der Budget-Deckel zählt die alten Werte mit, bis sie verkauft sind.
+- **Einrichtungsassistent und Experten-Einstellungen:** Im Konto hält TRAID den Autopiloten dafür kurz an, statt alles zu verkaufen. Geänderte Handelseinstellungen gelten sofort – das Konto wird neu geladen, der Bestand bleibt.
+- **Kosten:** Gebühren fallen nur für die Unterschiede an. Verkäufe mit Gewinn können Steuer kosten; die Vorschau weist darauf hin.
+
+Gewinn ist nicht garantiert. Der Wechsel ändert nichts an den Regeln der Stufen und an den gemessenen Zahlen.
+
 ### Neu in Version 4.0: neue Oberfläche, Zeitreise repariert, Alarme und Schutzregeln
 
 Recherche dazu, was ein Trading-Programm können muss, mit allen Quellen: [docs/RECHERCHE_40.md](docs/RECHERCHE_40.md).

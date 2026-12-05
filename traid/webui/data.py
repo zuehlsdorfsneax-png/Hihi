@@ -115,6 +115,13 @@ def overview(cfg, snap, account=None, baseline=(None, None), running: bool = Fal
                       else f"{snap.ts.astimezone():%d.%m. %H:%M}")
     rows = holding_rows(snap, quotes or {})
     out["holdings"] = holdings(snap, rows)
+    # beschlossene Käufe, die auf die Börsenöffnung warten (z. B. direkt nach einem Stufenwechsel)
+    from ..ui import texts
+    from ..ui.simple_overview import _plain_name
+    waiting = [s for s, t in (snap.pending or {}).items() if t and t > 0 and not a.positions.get(s)]
+    if waiting and snap.state is EngineState.RUNNING:
+        names = ", ".join(_plain_name(texts.short_name(snap, s, 30)) for s in waiting)
+        out["pendingText"] = f"Kauft zum nächsten Handelszeitpunkt: {names}."
     out["watch"] = [{"symbol": r["symbol"], "name": r["name"], "price": num(r["price"]),
                      "priceText": fmt_price(r["price"]) if r["price"] is not None else "–",
                      "dayPct": num(r["day_pct"]),
@@ -147,6 +154,8 @@ def holdings(snap, rows: list[dict]) -> list[dict]:
             "pct": num(r.get("pct")), "pctText": fmt_pct(r["pct"], True, 1) if r.get("pct") is not None else "",
             "dayPct": num(r.get("day_pct")), "since": r.get("since") or "", "reason": r.get("reason") or "",
             "share": num(r.get("share")),
+            # Stufenwechsel (Version 4.1): Wert der alten Stufe, den TRAID gerade verkauft
+            "leaving": (getattr(snap, "leftover", None) or {}).get(r["symbol"], ""),
         })
     return out
 

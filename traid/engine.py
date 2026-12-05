@@ -88,6 +88,8 @@ class EngineSnapshot:
     protection: float | None = None                    # Gewinnsicherung: riskant investierbarer Anteil (0–1)
     protection_limit: float = 0.0                      # eingestellter max. Verlust
     ticks: int = 0                                     # erfolgreiche Kursabrufe seit dem Start (0 = Kurse laden)
+    #: Stufenwechsel (Version 4.1): Werte der alten Stufe, die TRAID gerade verkauft – Symbol -> Hinweis
+    leftover: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -226,6 +228,13 @@ class TradingEngine:
         self._report_day = None
         self._thread_alive_hint = False
         self._last_signal: dict[str, Signal] = {}
+        #: Stufenwechsel ohne Ausverkauf (Version 4.1): gehaltene Werte außerhalb der Stufe bekommen weiter Kurse
+        #: (_extra); was TRAID selbst gekauft hat, wird zum nächsten Handelszeitpunkt verkauft (_leftover: Menge)
+        self._extra: set[str] = set()
+        self._extra_closes: dict[str, list[float]] = {}       # geprüfte Schlusskurse (Plausibilität)
+        self._extra_bar_ts: dict[str, datetime] = {}
+        self._leftover: dict[str, Decimal] = {}
+        self._leftover_started = False
         self._data_warned: set[str] = set()
         from .priceguard import PriceGuard
         #: Kursprüfung (Schutz vor Datenfehlern der Kursquelle), traid/priceguard.py
@@ -332,6 +341,8 @@ class TradingEngine:
             pos_text = ", ".join(f"{s}: {fmt_qty(p.qty)}" for s, p in snap.positions.items())
             self.emit("warn", "system", f"Bestehende Positionen beim Broker: {pos_text}. Positionen in den "
                                         f"konfigurierten Symbolen werden von der Strategie verwaltet.", ts=ts)
+        if not self.is_sim:
+            self._find_leftovers(ts)
         return self.run_id
 
     def _own_view(self, snap: AccountSnapshot) -> AccountSnapshot:
@@ -373,6 +384,179 @@ class TradingEngine:
         for fill in self.store.fills_for_account(self.mode.value, self.broker.name) if self.store else []:
             acct.apply_fill(fill)
         return {s: p for s, p in acct.positions.items() if p.qty != 0}
+
+    # ================================================================== Stufenwechsel ohne Ausverkauf (Version 4.1)
+    def level_name(self) -> str | None:
+        """Name der eingestellten Stufe („Clever“) – None bei eigener Auswahl."""
+        from .config import RISK_PRESETS, matching_preset
+        ap = getattr(self.cfg, "autopilot", None)
+        key = matching_preset(ap) if ap is not None and ap.enabled else None
+        return RISK_PRESETS[key]["name"].split(" (")[0] if key else None
+
+    def _not_in_level(self) -> str:
+        name = self.level_name()
+        return f"nicht zur Stufe „{name}“" if name else "nicht zu den eingestellten Werten"
+
+    def _find_leftovers(self, ts: datetime | None = None) -> None:
+        """Gehaltene Werte, die nicht (mehr) zu den eingestellten Werten gehören – z. B. nach einem Stufenwechsel.
+
+        Alle bekommen weiter aktuelle Kurse (sonst stünden sie mit dem Kurs ihres Kaufs im Depot). Was TRAID selbst
+        gekauft hat (nicht „Handel von Hand“), verkauft es zum nächsten Handelszeitpunkt – nur diese Werte. Gemeinsame
+        Werte bleiben im Depot; die neue Stufe passt nur ihre Größe an. Eigene Bestände im Broker-Konto bleiben
+        unberührt (gezählt wird nur, was TRAID selbst gekauft hat)."""
+        current = set(self.symbols)
+        held: dict[str, Decimal] = {}
+        if self.is_sim or self._own_only:
+            held = {s: q for s, q in self._seen_pos.items() if q != 0 and s not in current}
+        elif self.store is not None:
+            try:
+                snap = self._account()
+                mine = self._own_positions()
+            except Exception as exc:               # Broker gerade nicht erreichbar: beim nächsten Start wieder
+                log.warning("Altbestand nicht bestimmbar: %s", exc)
+                mine, snap = {}, None
+            for symbol, pos in mine.items():
+                at_broker = snap.positions[symbol].qty if snap and symbol in snap.positions else ZERO
+                if symbol in current or at_broker == 0 or sign(at_broker) != sign(pos.qty):
+                    continue
+                held[symbol] = min(abs(pos.qty), abs(at_broker)) * sign(pos.qty)
+        auto: set[str] = set()
+        if held and self.store is not None:
+            auto = (self.store.auto_traded_symbols(run_id=self.run_id) if self.is_sim else
+                    self.store.auto_traded_symbols(mode=self.mode.value, broker=self.broker.name))
+        self._leftover = {s: q for s, q in held.items() if s in auto}
+        # Bewertung: im Simulator und beim eigenen TRAID-Anteil alle gehaltenen Werte; sonst bewertet der Broker
+        self._extra = set(held) if (self.is_sim or self._own_only) else set(self._leftover)
+        from .market_calendar import trades_around_the_clock
+        crypto = {s for s in self._extra if trades_around_the_clock(s)}
+        if crypto and not self.calendar.always_open:
+            self._always_open |= crypto                      # Krypto rund um die Uhr verkaufen, nicht erst Montag
+            self.risk.always_open_symbols |= crypto
+        if self._leftover:
+            self.risk.managed_symbols |= set(self._leftover)   # zählt beim Budget-Deckel mit, bis verkauft
+            self._leftover_started = True
+            names = ", ".join(self.display_name(s) for s in sorted(self._leftover))
+            one = len(self._leftover) == 1
+            self.emit("info", "system",
+                      f"Stufenwechsel: {names} {'gehört' if one else 'gehören'} {self._not_in_level()} – "
+                      f"TRAID verkauft nur {'diesen Wert' if one else 'diese Werte'} zum nächsten Handelszeitpunkt "
+                      "(solange der Autopilot arbeitet). Alles andere bleibt im Depot und wird an die neue Stufe "
+                      "angepasst – gehandelt werden nur die Unterschiede.",
+                      {"kind": "umstellung", "symbols": sorted(self._leftover)}, ts=ts)
+        manual = sorted(self._extra - set(self._leftover))
+        if manual:
+            self.emit("info", "system", "Von Hand gekaufte Werte außerhalb der Stufe bleiben unberührt: "
+                      + ", ".join(self.display_name(s) for s in manual) + " (TRAID verfolgt nur ihre Kurse).", ts=ts)
+
+    def leftover_status(self) -> dict[str, str]:
+        """Für die Oberfläche: Symbol -> kurzer Hinweis, was mit dem Wert der alten Stufe passiert."""
+        out = {}
+        busy = {o.symbol for o in self._open_orders() if o.tag == "umstellung"}
+        for symbol in self._leftover:
+            if symbol in busy:
+                out[symbol] = "wird gerade verkauft (Stufenwechsel)"
+            elif self.state is not EngineState.RUNNING:
+                out[symbol] = "gehört nicht zur Stufe – wird verkauft, sobald der Autopilot arbeitet"
+            elif not self._open_for(symbol):
+                out[symbol] = "gehört nicht zur Stufe – wird zur nächsten Börsenöffnung verkauft"
+            else:
+                out[symbol] = "gehört nicht zur Stufe – wird verkauft"
+        return out
+
+    def _update_extra_prices(self, now: datetime, count: int = 3) -> None:
+        """Kurse für gehaltene Werte außerhalb der Stufe – nur für Bewertung und Umschichtung, nie für die Strategie
+        (sie kommen deshalb nicht in die Kurshistorie, die Portfolio-Regeln wie die Rotation sehen)."""
+        if self.data is None or not self._extra:
+            return
+        from .priceguard import plausible
+        for symbol in sorted(self._extra):
+            try:
+                bars = self.data.recent(symbol, self.interval, count, now)
+                quote = self.data.latest_quote(symbol)
+            except DataError as exc:
+                if symbol not in self._data_warned:
+                    self._data_warned.add(symbol)
+                    self.emit("warn", "data", f"{symbol}: keine Kurse ({exc})", ts=now)
+                continue
+            if symbol in self._data_warned:
+                self._data_warned.discard(symbol)
+                self.emit("info", "data", f"{symbol}: Kurse wieder verfügbar", ts=now)
+            if quote is not None:
+                self.quotes[symbol] = quote
+            if not bars:
+                continue
+            last = bars[-1]
+            price, pts = last.close, min(now, last.ts + self.delta)
+            if quote is not None and quote.ts >= last.ts:
+                price, pts = quote.last, quote.ts
+            closes = self._extra_closes.setdefault(symbol, [])
+            if self.price_guard is not None and not plausible(float(price), closes[-80:]):
+                key = f"guard-now:{symbol}"
+                if key not in self._data_warned:
+                    self._data_warned.add(key)
+                    self.emit("warn", "data", f"{symbol}: aktueller Kurs {fmt_money(price, self.cfg.currency)} ist "
+                                              "unplausibel – wird für Bewertung und Aufträge nicht verwendet (Schutz "
+                                              "vor Datenfehlern).", ts=now)
+                continue
+            for bar in bars:
+                last_ts = self._extra_bar_ts.get(symbol)
+                if bar.final and (last_ts is None or bar.ts > last_ts):
+                    closes.append(float(bar.close))
+                    self._extra_bar_ts[symbol] = bar.ts
+            del closes[:-120]
+            self.last_prices[symbol] = (price, pts)
+
+    def _unwind_leftovers(self, now: datetime) -> bool:
+        """Werte der alten Stufe verkaufen (Short: eindecken) – nur bei laufendem Autopiloten und offener Börse.
+
+        Rückgabe: True, solange Verkaufsaufträge dafür offen sind – Käufe der neuen Stufe warten dann, damit sie nicht
+        am noch gebundenen Geld scheitern (im Simulator sind die Verkäufe sofort ausgeführt)."""
+        busy = {o.symbol for o in self._open_orders()}
+        submitted = False
+        for symbol in sorted(self._leftover):
+            want = self._leftover[symbol]
+            current = self._pos(symbol)
+            if current == 0 or sign(current) != sign(want):
+                self._leftover_done(symbol)
+                continue
+            if self.state is not EngineState.RUNNING or symbol in busy or not self._open_for(symbol):
+                continue
+            price, pts = self.last_prices.get(symbol, (None, None))
+            if price is None:
+                continue
+            reason = f"gehört {self._not_in_level()}"
+            if self._tax_hold(symbol, Signal(0.0, reason), 0.0, now, price):
+                continue
+            qty = min(abs(want), abs(current)) * sign(current)
+            min_qty = self._min_qty(symbol)
+            if min_qty and abs(qty) < min_qty:
+                self._note_once(symbol, now, f"{symbol}: Restbestand {fmt_qty(qty)} liegt unter der Mindestmenge "
+                                             f"{min_qty} und kann beim Broker nicht verkauft werden")
+                self._leftover_done(symbol)
+                continue
+            order = self._new_order(symbol, -qty, "umstellung", now)
+            order.reason = f"Stufenwechsel: {self.display_name(symbol)} {reason}"
+            self.emit("info", "strategy", f"Stufenwechsel: {self.display_name(symbol)} {reason} -> "
+                                          f"{order.describe()}", ts=now)
+            submitted |= self._submit(order, price, pts, now)
+        if submitted and self.is_sim:
+            self._sim_fill_at_prices(now)                 # Simulator: sofort zum aktuellen Kurs ausführen
+            self._collect_fills()
+            for symbol in list(self._leftover):
+                if self._pos(symbol) == 0:
+                    self._leftover_done(symbol)
+        if self._leftover_started and not self._leftover:
+            self._leftover_started = False
+            name = self.level_name()
+            self.emit("info", "system", "Stufenwechsel abgeschlossen – das Depot folgt jetzt ganz "
+                      + (f"der Stufe „{name}“." if name else "den eingestellten Werten."), {"kind": "umstellung"},
+                      ts=now)
+        return any(o.tag == "umstellung" for o in self._open_orders())
+
+    def _leftover_done(self, symbol: str) -> None:
+        self._leftover.pop(symbol, None)
+        if self._pos(symbol) == 0:
+            self._extra.discard(symbol)
 
     def resume_run(self, run_id: str, announce: bool = True) -> None:
         """Setzt einen gespeicherten Simulationslauf fort (nach Absturz/Neustart).
@@ -426,10 +610,11 @@ class TradingEngine:
         if not announce:
             self.emit("info", "system", f"Depot geladen – Kassenbuch geprüft (Cash {fmt_money(acct.cash, acct.currency)}"
                                         f", Positionen: {positions})")
-            return
-        self.emit("warn", "system", f"Lauf {run_id} wiederhergestellt – Kassenbuch geprüft "
-                                    f"(Cash {fmt_money(acct.cash, acct.currency)}, Positionen: {positions}). "
-                                    "Lauf ist PAUSIERT – zum Weiterhandeln 'Fortsetzen' drücken.")
+        else:
+            self.emit("warn", "system", f"Lauf {run_id} wiederhergestellt – Kassenbuch geprüft "
+                                        f"(Cash {fmt_money(acct.cash, acct.currency)}, Positionen: {positions}). "
+                                        "Lauf ist PAUSIERT – zum Weiterhandeln 'Fortsetzen' drücken.")
+        self._find_leftovers()                 # nach einem Stufenwechsel: Werte der alten Stufe
 
     def finish_run(self, status: str = "finished", result: dict | None = None) -> None:
         self._flush_equity()
@@ -720,6 +905,13 @@ class TradingEngine:
             before = self._pos(fill.symbol)
             after = before + fill.signed_qty
             self._seen_pos[fill.symbol] = after
+            want = self._leftover.get(fill.symbol)
+            if want is not None and sign(fill.signed_qty) != sign(want):
+                rest = want + fill.signed_qty            # Altbestand (Stufenwechsel) ist um diese Menge kleiner
+                if rest == 0 or sign(rest) != sign(want):
+                    self._leftover_done(fill.symbol)
+                else:
+                    self._leftover[fill.symbol] = rest
             realized = None
             if isinstance(self.broker, SimBroker):
                 realized = self.broker.realized_by_fill.get(fill.fill_id)
@@ -1710,6 +1902,7 @@ class TradingEngine:
             universe = self._universe()
             for bar in group:
                 self._strategy_step(bar, ts + self.delta, live=True, warmup=True, append=False, universe=universe)
+        self._update_extra_prices(now, count=60)      # Werte außerhalb der Stufe: aktuelle Kurse statt Kaufkurs
         if self._resumed:
             self._restore_after_resume()
         if isinstance(self.broker, SimBroker):
@@ -1834,6 +2027,7 @@ class TradingEngine:
         if failures and len(failures) == len(self.symbols):
             raise DataError(f"Keine Kurse für {', '.join(failures)}")
         self._ticks += 1                       # aktuelle Kurse sind da (Anzeige „Kurse werden geladen“ endet)
+        self._update_extra_prices(now)         # Werte außerhalb der Stufe (Stufenwechsel, von Hand gekauft)
 
         # Dividenden und Splits (Ex-Tag erreicht) buchen; nach einem Split Kurshistorie neu laden
         split = False
@@ -1849,6 +2043,9 @@ class TradingEngine:
         self._sim_fill_at_prices(now)
         self._after_prices(now, live=True)
 
+        # 1b) Stufenwechsel: Werte der alten Stufe zuerst verkaufen – Käufe der neuen Stufe warten, bis das Geld frei ist
+        waiting = self._unwind_leftovers(now)
+
         # 2) Signale aus der Zeit, als der Markt geschlossen war, jetzt zur Eröffnung ausführen
         if self.state is EngineState.RUNNING:
             max_age = float(self.cfg.risk.max_data_age_seconds)
@@ -1861,6 +2058,8 @@ class TradingEngine:
                 if price is None:
                     continue
                 signal = self._pending_signals[symbol]
+                if waiting and not self._reduces(symbol, signal, price):
+                    continue  # Kauf wartet, bis die Verkäufe der alten Stufe ausgeführt sind
                 if max_age > 0 and pts is not None and (now - pts).total_seconds() > max_age \
                         and not self._reduces(symbol, signal, price):
                     # Kurs noch vom Vortag (z. B. Yahoo ~15 Min. verzögert nach Börsenstart): Kauf wartet weiter,
@@ -1894,7 +2093,10 @@ class TradingEngine:
                                          universe=universe)
             if signal is None or signal.target is None:
                 continue
-            if self._open_for(symbol):
+            # Stufenwechsel: Käufe warten, solange Verkäufe der alten Stufe offen sind (Geld noch gebunden)
+            held_back = waiting and not self._reduces(symbol, signal,
+                                                      self.last_prices.get(symbol, (bar.close, None))[0])
+            if self._open_for(symbol) and not held_back:
                 self._pending_signals.pop(symbol, None)
                 decided.append((bar, signal))
             else:
@@ -2262,6 +2464,7 @@ class TradingEngine:
         import json
         state = self.strategy.export_state()
         values = {"strategy_state": json.dumps(state, sort_keys=True) if state else "",
+                  "strategy_key": self.strategy.key,       # nach einem Stufenwechsel: fremden Zustand nicht laden
                   "savings_budget": str(self._savings_budget),
                   "risk_lock": f"{self.risk.lock_kind}|{self.risk.lock_reason}"
                   if self.risk.lock_kind in ("drawdown", "manual", "kill", "margin") else ""}
@@ -2275,6 +2478,11 @@ class TradingEngine:
         import json
         self._resumed = False
         raw = self.store.get_checkpoint(self.run_id, "strategy_state") if self.store else None
+        saved_key = self.store.get_checkpoint(self.run_id, "strategy_key") if self.store else None
+        if raw and saved_key and saved_key != self.strategy.key:
+            log.info("Strategie-Zustand von „%s“ passt nicht zu „%s“ (Stufenwechsel) – wird neu bestimmt",
+                     saved_key, self.strategy.key)
+            raw = None
         if raw:
             try:
                 self.strategy.import_state(json.loads(raw))
@@ -2422,13 +2630,14 @@ class TradingEngine:
             signals=dict(self.signals), risk=self.risk.status(), market_open=self._market_open,
             max_leverage=D(str(self.cfg.risk.max_leverage)), strategy_info=self.strategy_info(),
             history={s: [(b.ts, b.close) for b in list(h)[-400:]] for s, h in self.history.items()},
-            names={s: self.display_name(s) for s in self.symbols},
+            names={s: self.display_name(s) for s in [*self.symbols, *sorted(self._extra)]},
             pending={s: sig.target for s, sig in self._pending_signals.items()}, interval=self.interval,
             strategy_key=self.strategy.key, strategy_label=getattr(self.strategy, "current_label", ""),
             choices=list(getattr(self.strategy, "history_of_choices", []))[-20:],
             shadow=self._shadow(),
             protection=self.protection_factor() if self.cfg.trading.protection > 0 else None,
-            protection_limit=float(self.cfg.trading.protection), ticks=self._ticks)
+            protection_limit=float(self.cfg.trading.protection), ticks=self._ticks,
+            leftover=self.leftover_status())
 
     def _shadow(self) -> list:
         fn = getattr(self.strategy, "shadow_summary", None)

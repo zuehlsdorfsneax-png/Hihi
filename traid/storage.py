@@ -364,6 +364,21 @@ class Store:
                      qty=D(r["qty"]), price=D(r["price"]), fee=D(r["fee"]), ts=_parse_ts(r["ts"]),
                      tag=r["tag"] or "") for r in rows]
 
+    def auto_traded_symbols(self, run_id: str | None = None, mode: str | None = None,
+                            broker: str | None = None) -> set[str]:
+        """Werte, die TRAID selbst gehandelt hat (Strategie, Schutz, Umschichtung – nicht „Handel von Hand“), in einem
+        Lauf oder über alle Läufe eines Brokers und einer Konto-Art. Grundlage für den Stufenwechsel (Version 4.1):
+        nur solche Werte verkauft TRAID, wenn sie nicht mehr zur Stufe gehören."""
+        if run_id is not None:
+            where, args = "o.run_id=?", (run_id,)
+        else:
+            where, args = "r.mode=? AND r.broker=?", (mode, broker)
+        with self._lock:                   # auch aus dem Server-Thread der Oberfläche (Vorschau)
+            rows = self.conn.execute(
+                "SELECT DISTINCT o.symbol, o.filled_qty FROM orders o JOIN runs r ON o.run_id = r.id "
+                f"WHERE {where} AND COALESCE(o.tag, '') NOT IN ('', 'manuell')", args).fetchall()
+        return {r["symbol"] for r in rows if D(r["filled_qty"] or "0") > 0}
+
     def fills_for_account(self, mode: str, broker: str) -> list[Fill]:
         """Alle eigenen Ausführungen über alle Läufe mit diesem Broker und dieser Konto-Art (für eigene Bestände)."""
         rows = self.conn.execute(
