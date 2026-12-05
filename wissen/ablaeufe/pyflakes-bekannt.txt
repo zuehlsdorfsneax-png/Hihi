@@ -1,0 +1,37 @@
+tests/test_algorithm_v13.py: 'datetime.timedelta' imported but unused
+tests/test_algorithm_v13.py: 'decimal.Decimal' imported but unused
+tests/test_algorithm_v13.py: local variable 'res' is assigned to but never used
+tests/test_classic_strategies.py: 'traid.config.AutopilotConfig' imported but unused
+tests/test_engine.py: 'traid.models.Mode' imported but unused
+tests/test_engine.py: 'traid.models.OrderStatus' imported but unused
+tests/test_engine.py: 'traid.models.Quote' imported but unused
+tests/test_live_and_autopilot.py: 'decimal.Decimal' imported but unused
+tests/test_live_and_autopilot.py: local variable 'res' is assigned to but never used
+tests/test_real_money_v16.py: 'decimal.Decimal' imported but unused
+tests/test_risk.py: 'decimal.Decimal' imported but unused
+tests/test_simulator.py: local variable 'o' is assigned to but never used
+tests/test_ui_v24.py: local variable 'b' is assigned to but never used
+traid/brokers/ibkr.py: undefined name 'Decimal'
+traid/cli.py: 'ib_async' imported but unused
+traid/cli.py: 'keyring' imported but unused
+traid/cli.py: 'matplotlib.backends.backend_tkagg.FigureCanvasTkAgg' imported but unused
+traid/cli.py: 'pystray' imported but unused
+traid/data/ibkr_data.py: '.base.interval_delta' imported but unused
+traid/engine.py: local variable 'snap' is assigned to but never used
+traid/factory.py: '.strategies.create_strategy' imported but unused
+traid/report.py: 'dataclasses.asdict' imported but unused
+traid/ui/components.py: '..summary.holding_rows' imported but unused
+traid/ui/simple_overview.py: '..summary.event_sentences' imported but unused
+traid/ui/texts.py: 'datetime.datetime' imported but unused
+traid/ui/texts.py: 'datetime.timezone' imported but unused
+traid/ui/theme.py: local variable 'fam' is assigned to but never used
+traid/ui/tray.py: 'pystray' imported but unused
+traid/ui/views_main.py: '..config.drawdown_limit' imported but unused
+traid/ui/views_main.py: redefinition of unused 'drawdown_limit' from line 11
+traid/ui/views_settings.py: '..config.PRESETS' imported but unused
+traid/ui/views_settings.py: '..config.PROFILE_TEXT' imported but unused
+traid/ui/views_simple.py: '.theme.XS' imported but unused
+traid/ui/views_simple.py: '.theme.ui_font' imported but unused
+traid/ui/views_simple.py: '.views_main.local' imported but unused
+traid/ui/views_simple.py: 'datetime.datetime' imported but unused
+traid/ui/views_simple.py: local variable 'pal' is assigned to but never used
