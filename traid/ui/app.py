@@ -63,6 +63,15 @@ class LiveConfirmDialog(tk.Toplevel):
             "• Der Rechner muss laufen und online sein; prüfe Aufträge regelmäßig beim Broker.\n"
             "• Du bist für Kontoberechtigung, Steuern und die Einhaltung der Broker-Bedingungen verantwortlich.\n"
             f"• NOT-AUS jederzeit im Dashboard oder durch Anlegen der Datei {app_home() / 'STOP'}.")
+        try:                       # Version 4.1: Verkäufe nach einem Stufenwechsel nie überraschend mit echtem Geld
+            from ..levelswitch import leftover_candidates
+            leaving = leftover_candidates(app.controller.store, app.controller.cfg)
+        except Exception:
+            leaving = []
+        if leaving:
+            text += ("\n\nStufenwechsel: Diese von TRAID gekauften Werte gehören nicht mehr zu den Einstellungen und "
+                     f"werden beim nächsten Handelszeitpunkt verkauft: {', '.join(leaving)}. Deine eigenen Bestände "
+                     "beim Broker bleiben unberührt.")
         ttk.Label(frame, text=text, style="Panel.TLabel", justify="left", wraplength=620).pack(anchor="w", pady=(12, 10))
         self.understood = tk.BooleanVar()
         ttk.Checkbutton(frame, text="Ich habe das verstanden und handle auf eigenes Risiko.",

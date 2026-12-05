@@ -176,6 +176,7 @@ Was geändert wurde:
 - **Broker-Konten:** Demokonto mit PIN, echtes Geld zusätzlich mit ECHTGELD-Bestätigung – immer im klassischen Fenster, die neue Oberfläche schickt dich dorthin. Der Budget-Deckel zählt die alten Werte mit, bis sie verkauft sind.
 - **Einrichtungsassistent und Experten-Einstellungen:** Im Konto hält TRAID den Autopiloten dafür kurz an, statt alles zu verkaufen. Geänderte Handelseinstellungen gelten sofort – das Konto wird neu geladen, der Bestand bleibt.
 - **Kosten:** Gebühren fallen nur für die Unterschiede an. Verkäufe mit Gewinn können Steuer kosten; die Vorschau weist darauf hin.
+- **Nach dem Update auf 4.1:** Simulationen, die TRAID 3.5 auf eine Nachfolge-Stufe umgestellt hat (z. B. „Mehr Wachstum“ → „Ruhig“), hatten seitdem Werte der alten Stufe ohne neue Kurse im Depot. Diese verkauft TRAID jetzt beim nächsten Handelszeitpunkt. Bei echtem Geld steht vor dem Start in der ECHTGELD-Bestätigung, welche selbst gekauften Werte verkauft würden.
 
 Gewinn ist nicht garantiert. Der Wechsel ändert nichts an den Regeln der Stufen und an den gemessenen Zahlen.
 

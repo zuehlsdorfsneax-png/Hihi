@@ -159,3 +159,18 @@ def plan_switch(cfg: AppConfig, key: str, snap=None, auto_symbols: set[str] | No
     for group in (plan.keep, plan.sell, plan.manual):
         group.sort(key=lambda i: -abs(i.value))
     return plan
+
+
+def leftover_candidates(store, cfg: AppConfig) -> list[str]:
+    """Broker-Konto vor dem Start (ohne Verbindung): Werte, die TRAID selbst gekauft hat und die nicht (mehr) zu den
+    eingestellten Werten gehören – die verkauft der Lauf zum nächsten Handelszeitpunkt. Für die ECHTGELD-Bestätigung,
+    damit kein Verkauf mit echtem Geld überrascht. Wie viel davon noch beim Broker liegt, prüft erst der Lauf."""
+    if store is None or cfg.mode not in ("broker_paper", "live"):
+        return []
+    from .portfolio import Account
+    acct = Account(ZERO, cfg.currency)
+    for fill in store.fills_for_account(cfg.mode, cfg.broker):
+        acct.apply_fill(fill)
+    current = set(effective_config(cfg).symbols)
+    auto = store.auto_traded_symbols(mode=cfg.mode, broker=cfg.broker)
+    return sorted(s for s, p in acct.positions.items() if p.qty and s not in current and s in auto)

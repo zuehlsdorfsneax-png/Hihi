@@ -16,6 +16,10 @@
   - Käufe der neuen Stufe warten, solange diese Verkäufe offen sind. Budget-Deckel zählt die alten Werte mit.
   - Gespeicherter Strategie-Zustand wird nur bei gleicher Regel übernommen (`strategy_key`).
   - Oberfläche zeigt je Wert „wird verkauft (Stufenwechsel)“ und Käufe, die auf die Börsenöffnung warten.
+- **ECHTGELD-Bestätigung:** listet selbst gekaufte Werte, die nicht mehr zu den Einstellungen gehören und beim Start
+  verkauft würden (`levelswitch.leftover_candidates`).
+- **Nach dem Update:** Simulationen, die 3.5 auf eine Nachfolge-Stufe umgestellt hat, verkaufen die seitdem
+  liegengebliebenen Werte der alten Stufe beim nächsten Handelszeitpunkt.
 - **Einrichtungsassistent:** Im Konto hält er den Autopiloten kurz an, statt „erst stoppen“ zu verlangen.
 - **Experten-Einstellungen:** Geänderte Handelseinstellungen gelten im Konto sofort (Depot wird neu geladen).
 - **Behoben:** Konten mit künstlichen Demo-Kursen wurden in der klassischen Übersicht mit echten Yahoo-Kursen bewertet.

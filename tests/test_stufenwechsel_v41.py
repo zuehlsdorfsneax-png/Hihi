@@ -273,6 +273,27 @@ def test_store_knows_what_traid_traded_itself():
     assert store.auto_traded_symbols(mode="paper", broker=e1.broker.name) == {"A"}
 
 
+def test_real_money_confirmation_lists_what_a_switch_will_sell():
+    """Broker-Konto: Vor dem Start mit echtem Geld steht in der Bestätigung, welche selbst gekauften Werte nach einem
+    Stufenwechsel verkauft werden – von Hand gekaufte Werte nicht."""
+    from traid.levelswitch import leftover_candidates
+    from traid.models import Fill, Order, OrderStatus, Side
+    store = Store()
+    now = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
+    run = store.create_run(mode="broker_paper", broker="ibkr", data_provider="-", strategy="x", config={},
+                           config_hash="h", starting_cash=1000, currency="EUR", ts=now)
+    for i, (symbol, tag) in enumerate((("VBTC.DE", "strategie:supertrend"), ("SAP.DE", "manuell"),
+                                       ("XEON.DE", "strategie:autopilot"))):
+        order = Order(f"o{i}", symbol, Side.BUY, D(2), created_at=now, status=OrderStatus.FILLED, filled_qty=D(2),
+                      tag=tag)
+        store.upsert_order(run, order)
+        store.record_fill(run, Fill(f"f{i}", order.id, symbol, Side.BUY, D(2), D(50), D(0), now, tag))
+    cfg = AppConfig(mode="broker_paper", broker="ibkr")
+    apply_risk_preset(cfg.autopilot, "sicher")                        # Geldmarkt, Anleihen, Gold
+    assert leftover_candidates(store, cfg) == ["VBTC.DE"]              # SAP von Hand, XEON gehört zur Stufe
+    assert leftover_candidates(store, AppConfig()) == []               # Simulation: Vorschau im Konto genügt
+
+
 # ---------------------------------------------------------------------------------------------- Oberfläche
 @pytest.fixture
 def home(tmp_home, monkeypatch):
